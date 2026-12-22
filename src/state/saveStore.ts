@@ -15,12 +15,13 @@ import type {
   RaidSummary,
   SaveState,
   StrongholdRecord,
+  UnlockedFeatures,
   WeaponId,
   ZombieClass,
 } from '../types';
 
-const STORAGE_KEY = 'alpha_z_save_v2';
-const SAVE_VERSION = 2;
+const STORAGE_KEY = 'alpha_z_save_v3';
+const SAVE_VERSION = 3;
 
 const GRADE_RANK: Record<'S' | 'A' | 'B' | 'C', number> = {
   S: 4,
@@ -37,10 +38,12 @@ export interface ApplyRaidResultParams {
   retreated: boolean;
   durationSec: number;
   humansBitten: number;
+  civiliansTurned?: number;
   humansShot: number;
   crawlersCreatedFromBlast: number;
   bonusSuppliesLooted?: number;
   spottedDuringScout: boolean;
+  alarmTriggered?: boolean;
   nemesisBitten?: boolean;
   nemesisEscaped?: boolean;
 }
@@ -53,19 +56,28 @@ function createZeroHorde(): HordeCounts {
   };
 }
 
+function createInitialUnlockedFeatures(): UnlockedFeatures {
+  return {
+    lairHub: false,
+    blueprintDrops: false,
+    mutagenBench: false,
+    explosives: true,
+    firearms: false,
+  };
+}
+
 function createInitialState(): SaveState {
   return {
     version: SAVE_VERSION,
-    supplies: 45,
-    mutagen: 25,
-    roster: {
-      normie: 4,
-      crawler: 1,
-      brute: 1,
-    },
+    introSeen: false,
+    supplies: 20,
+    mutagen: 10,
+    c4Stock: 1,
+    roster: createZeroHorde(),
     upgrades: [],
     unlockedWeapons: ['none'],
     equippedWeapon: 'none',
+    unlockedFeatures: createInitialUnlockedFeatures(),
     records: {},
     adaptation: {
       classDeployCounts: createZeroHorde(),
@@ -80,7 +92,7 @@ function createInitialState(): SaveState {
       autoSkipCinematics: false,
       invertCameraX: false,
     },
-    lastRadioTicker: 'OAKRIDGE NET: Curfew 20:00 sharp. Stay off the lawns.',
+    lastRadioTicker: 'CH. 4 VANCE: Outpost Zero locked down. Keep your manifests signed.',
   };
 }
 
@@ -99,12 +111,15 @@ function cloneState(state: SaveState): SaveState {
   }
   return {
     version: state.version,
+    introSeen: state.introSeen,
     supplies: state.supplies,
     mutagen: state.mutagen,
+    c4Stock: state.c4Stock,
     roster: cloneHorde(state.roster),
     upgrades: [...state.upgrades],
     unlockedWeapons: [...state.unlockedWeapons],
     equippedWeapon: state.equippedWeapon,
+    unlockedFeatures: { ...state.unlockedFeatures },
     records: recordsCopy,
     adaptation: {
       classDeployCounts: cloneHorde(state.adaptation.classDeployCounts),
@@ -174,8 +189,14 @@ export class SaveStore {
       };
       mergedAdaptation.activeCounters = computeActiveCounters(mergedAdaptation);
 
+      const mergedFeatures: UnlockedFeatures = {
+        ...createInitialUnlockedFeatures(),
+        ...(parsed.unlockedFeatures ?? {}),
+      };
+
       return {
         version: SAVE_VERSION,
+        introSeen: Boolean(parsed.introSeen),
         supplies:
           typeof parsed.supplies === 'number' && Number.isFinite(parsed.supplies)
             ? Math.max(0, Math.floor(parsed.supplies))
@@ -184,10 +205,15 @@ export class SaveStore {
           typeof parsed.mutagen === 'number' && Number.isFinite(parsed.mutagen)
             ? Math.max(0, Math.floor(parsed.mutagen))
             : fallback.mutagen,
+        c4Stock:
+          typeof parsed.c4Stock === 'number' && Number.isFinite(parsed.c4Stock)
+            ? Math.max(0, Math.floor(parsed.c4Stock))
+            : fallback.c4Stock,
         roster: parsed.roster ? cloneHorde(parsed.roster) : cloneHorde(fallback.roster),
         upgrades: Array.isArray(parsed.upgrades) ? [...parsed.upgrades] : [],
         unlockedWeapons,
         equippedWeapon,
+        unlockedFeatures: mergedFeatures,
         records: parsed.records && typeof parsed.records === 'object' ? { ...parsed.records } : {},
         adaptation: mergedAdaptation,
         settings: {
@@ -232,6 +258,29 @@ export class SaveStore {
     };
   }
 
+  markIntroSeen(): void {
+    if (this.state.introSeen) return;
+    this.state.introSeen = true;
+    this.persist();
+    this.notify();
+  }
+
+  consumeC4(): boolean {
+    if (this.state.c4Stock < 1) return false;
+    this.state.c4Stock -= 1;
+    this.persist();
+    this.notify();
+    return true;
+  }
+
+  addC4(n: number): void {
+    const delta = Math.max(0, Math.floor(n));
+    if (delta === 0) return;
+    this.state.c4Stock = Math.min(9, this.state.c4Stock + delta);
+    this.persist();
+    this.notify();
+  }
+
   resetCampaign(): void {
     const preservedSettings = { ...this.state.settings };
     this.state = createInitialState();
@@ -267,12 +316,25 @@ export class SaveStore {
     return upkeep;
   }
 
+  /**
+   * Strictly sequential campaign unlocks so the War Table starts clean and uncluttered:
+   * - Mission 1 (Outpost Zero) is always unlocked.
+   * - Region 1 Straggler Hunts unlock after clearing Mission 1.
+   * - Region 2 Straggler Hunt unlocks after clearing Mission 3.
+   * - Campaign strongholds unlock strictly one-by-one as the previous stronghold is cleared.
+   */
   isStrongholdUnlocked(levelId: string): boolean {
     const level = getLevelById(levelId);
     if (!level) return false;
-    if (level.isStragglerHunt) return true;
-    if (level.order <= 1) return true;
 
+    if (level.isStragglerHunt) {
+      if (level.region === 1) {
+        return Boolean(this.state.records['r1_s1_oakridge']?.cleared);
+      }
+      return Boolean(this.state.records['r1_s3_pinecrest_hoa']?.cleared);
+    }
+
+    if (level.order <= 1) return true;
     const prevLevel = CAMPAIGN_LEVELS.find((lvl) => lvl.order === level.order - 1);
     if (!prevLevel) return true;
     return Boolean(this.state.records[prevLevel.id]?.cleared);
@@ -334,6 +396,10 @@ export class SaveStore {
     this.state.mutagen -= spec.mutagenCost;
     this.state.upgrades.push(spec.id);
 
+    if (spec.id === 'c4_satchel') {
+      this.state.c4Stock = Math.min(9, this.state.c4Stock + 2);
+    }
+
     if (spec.unlocksWeapon) {
       if (!this.state.unlockedWeapons.includes(spec.unlocksWeapon)) {
         this.state.unlockedWeapons.push(spec.unlocksWeapon);
@@ -370,6 +436,8 @@ export class SaveStore {
     const deployed = cloneHorde(params.deployed);
     const surviving = cloneHorde(params.surviving);
     const bonusSuppliesLooted = Math.max(0, Math.floor(params.bonusSuppliesLooted ?? 0));
+    const civiliansTurned = Math.max(0, Math.floor(params.civiliansTurned ?? 0));
+    const alarmTriggered = Boolean(params.alarmTriggered);
 
     const deployedTotal = this.getTotalRosterCount(deployed);
     const survivingTotal = this.getTotalRosterCount(surviving);
@@ -379,7 +447,6 @@ export class SaveStore {
     const gainedCrawlers = Math.max(0, Math.floor(crawlersCreatedFromBlast));
     const gainedNormies = Math.max(0, Math.floor(humansBitten) - gainedCrawlers);
 
-    // Remaining un-deployed + surviving deployed + newly recruited Normies & legless Crawlers
     const nextRoster = createZeroHorde();
     for (const cls of ZOMBIE_CLASS_ORDER) {
       const undeployed = Math.max(0, this.state.roster[cls] - deployed[cls]);
@@ -388,7 +455,6 @@ export class SaveStore {
     nextRoster.normie += gainedNormies;
     nextRoster.crawler += gainedCrawlers;
 
-    // Rewards (+ indoor supply_cache loot!)
     const existingRecord = this.state.records[level.id];
     const wasClearedBefore = Boolean(existingRecord?.cleared);
 
@@ -408,7 +474,7 @@ export class SaveStore {
     let nextSupplies = this.state.supplies + suppliesEarned;
     const nextMutagen = this.state.mutagen + mutagenEarned;
 
-    // Horde Upkeep deduction: if Supplies would drop below 0, unfed Normies wander off
+    // Horde Upkeep deduction: unfed Normies wander off if Supplies run dry
     let unfedLost = 0;
     let currentUpkeep = this.getRosterUpkeep(nextRoster);
     while (nextSupplies < currentUpkeep && nextRoster.normie > 0) {
@@ -426,7 +492,8 @@ export class SaveStore {
 
     if (victory) {
       let score = 100;
-      if (spottedDuringScout) score -= 15;
+      if (spottedDuringScout) score -= 12;
+      if (alarmTriggered) score -= 18;
       score -= zombiesLost * 8;
       const parSec = level.isStragglerHunt ? 110 : 210;
       if (durationSec > parSec) score -= 10;
@@ -440,6 +507,7 @@ export class SaveStore {
 
       if (soloRun) badges.push('SOLO GHOST');
       if (!soloRun && zombiesLost === 0) badges.push('ZERO LOSSES');
+      if (!alarmTriggered) badges.push('NO ALARM');
       if (!spottedDuringScout) badges.push('UNSEEN');
       if (gainedCrawlers > 0) badges.push('BLAST CRAWLER');
       if (bonusSuppliesLooted > 0) badges.push('LOOTED');
@@ -465,6 +533,24 @@ export class SaveStore {
       };
     }
 
+    // Progressive Feature Unlocks!
+    let newlyUnlockedFeature: string | undefined;
+    if (victory) {
+      if (level.id === 'r1_s1_oakridge' && !this.state.unlockedFeatures.lairHub) {
+        this.state.unlockedFeatures.lairHub = true;
+        this.state.unlockedFeatures.blueprintDrops = true;
+        newlyUnlockedFeature = 'LAIR HUB & 360° HORDE DROPS UNLOCKED';
+      } else if (level.id === 'r1_s2_strip_mall' && !this.state.unlockedFeatures.mutagenBench) {
+        this.state.unlockedFeatures.mutagenBench = true;
+        this.state.unlockedFeatures.firearms = true;
+        newlyUnlockedFeature = 'MUTAGEN BENCH & SUPPRESSED PISTOL UNLOCKED';
+      } else if (level.id === 'r1_s3_pinecrest_hoa' && !wasClearedBefore) {
+        newlyUnlockedFeature = 'SECTOR 2: MUNICIPAL CONTAINMENT UNLOCKED';
+      } else if (level.id === 'r2_s4_substation' && !wasClearedBefore) {
+        newlyUnlockedFeature = 'BREACH SHOTGUN BLUEPRINT UNLOCKED';
+      }
+    }
+
     // Adaptation updates
     for (const cls of ZOMBIE_CLASS_ORDER) {
       this.state.adaptation.classDeployCounts[cls] += deployed[cls];
@@ -473,21 +559,15 @@ export class SaveStore {
       this.state.adaptation.soloClears += 1;
     }
 
-    let nemesisOutcome: string | undefined;
     if (level.nemesisId === 'dale') {
       if (nemesisBitten) {
         this.state.adaptation.daleStatus = 'bitten';
-        nemesisOutcome = 'Dale Vance turned. Clipboard unaccounted for.';
-      } else if (nemesisEscaped || victory) {
-        if (this.state.adaptation.daleStatus !== 'bitten') {
-          this.state.adaptation.daleStatus = 'escaped';
-        }
-        nemesisOutcome = 'Dale Vance fled toward Civic HQ.';
+      } else if ((nemesisEscaped || victory) && this.state.adaptation.daleStatus !== 'bitten') {
+        this.state.adaptation.daleStatus = 'escaped';
       }
     } else if (level.nemesisId === 'mara') {
       if (nemesisBitten || victory) {
         this.state.adaptation.maraStatus = 'bitten';
-        nemesisOutcome = 'Lt. Mara Kess turned. Valley is yours.';
       } else if (this.state.adaptation.maraStatus === 'unmet') {
         this.state.adaptation.maraStatus = 'active';
       }
@@ -495,7 +575,7 @@ export class SaveStore {
 
     if (
       victory &&
-      (level.id === 'r1_s2_strip_mall' || level.id === 'r1_s3_pinecrest_hoa') &&
+      (level.id === 'r1_s1_oakridge' || level.id === 'r1_s2_strip_mall' || level.id === 'r1_s3_pinecrest_hoa') &&
       this.state.adaptation.maraStatus === 'unmet'
     ) {
       this.state.adaptation.maraStatus = 'active';
@@ -514,7 +594,14 @@ export class SaveStore {
       }
     }
 
-    // Debrief & Radio Headline
+    // Restock at least 1 C4 after victory so player always has tactical explosives ready
+    if (victory) {
+      const minC4 = this.state.upgrades.includes('c4_satchel') ? 3 : 1;
+      if (this.state.c4Stock < minC4) {
+        this.state.c4Stock = minC4;
+      }
+    }
+
     let alphaDebrief: string;
     if (victory) {
       alphaDebrief = soloRun ? SOLO_DEBRIEF_LINE : pickRandom(ALPHA_DEBRIEF_LINES[grade]);
@@ -526,7 +613,7 @@ export class SaveStore {
 
     const radioHeadline = victory
       ? level.radioAftermath
-      : `${level.shortName.toUpperCase()}: Perimeter contact repelled. Patrols doubled.`;
+      : `${level.shortName.toUpperCase()}: Perimeter contact repelled. Alarms tightened.`;
 
     this.state.roster = nextRoster;
     this.state.supplies = nextSupplies;
@@ -543,6 +630,7 @@ export class SaveStore {
       soloRun,
       durationSec: Math.round(durationSec),
       humansBitten,
+      civiliansTurned,
       humansShot,
       crawlersCreatedFromBlast: gainedCrawlers,
       zombiesLost,
@@ -551,6 +639,7 @@ export class SaveStore {
       gainedCrawlers,
       bonusSuppliesLooted,
       spottedDuringScout,
+      alarmTriggered,
       suppliesEarned,
       mutagenEarned,
       upkeepPaid,
@@ -559,7 +648,8 @@ export class SaveStore {
       badges,
       alphaDebrief,
       radioHeadline,
-      nemesisOutcome,
+      victoryBeats: victory ? level.victoryBeats : undefined,
+      newlyUnlockedFeature,
       newlyUnlockedWeapon,
     };
   }

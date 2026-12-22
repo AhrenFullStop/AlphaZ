@@ -166,8 +166,8 @@ export class LairDioramaScene {
   private readonly ownedTextures: THREE.Texture[] = [];
 
   constructor() {
-    this.scene.background = new THREE.Color(0x111b2c);
-    this.scene.fog = new THREE.FogExp2(0x111b2c, 0.028);
+    this.scene.background = new THREE.Color(0x1b2d47);
+    this.scene.fog = new THREE.FogExp2(0x1b2d47, 0.022);
 
     this.camera = new THREE.PerspectiveCamera(38, 16 / 9, 0.2, 60);
     this.camera.position.copy(this.camPos);
@@ -176,18 +176,23 @@ export class LairDioramaScene {
     this.scene.add(this.dioramaRoot);
     this.dioramaRoot.add(this.rosterGroup);
 
-    // Rich twilight ambient fill matching 04_lair_hub_diorama.jpg
-    const hemi = new THREE.HemisphereLight(0x4c6e99, 0x1a2332, 0.92);
+    // Brighter vibrant twilight ambient fill so sculpted toon characters & props pop crisply
+    const hemi = new THREE.HemisphereLight(0x88baf2, 0x2f4158, 1.42);
     this.scene.add(hemi);
 
-    // Warm golden-amber hanging caged work-lamp pooling over the wooden War Table
-    this.lampLight = new THREE.SpotLight(0xffbe55, 19, 14, Math.PI * 0.44, 0.66, 1.3);
+    // Subtle silver-blue directional fill for crisp 3-band toon shading across the garage
+    const fillDir = new THREE.DirectionalLight(0xcbe2ff, 0.72);
+    fillDir.position.set(-6, 10, 8);
+    this.scene.add(fillDir);
+
+    // Warm golden-amber hanging caged work-lamp pooling over Cole Mercer's War Table
+    this.lampLight = new THREE.SpotLight(0xffbe55, 22, 15, Math.PI * 0.46, 0.66, 1.25);
     this.lampLight.castShadow = true;
     this.lampLight.shadow.mapSize.set(1024, 1024);
     this.lampLight.shadow.bias = -0.0009;
 
     // Cool blue moonlight pouring under the half-open roll-up garage door onto wet concrete
-    this.moonlightSpot = new THREE.SpotLight(0x7dd3fc, 18, 16, Math.PI * 0.36, 0.62, 1.15);
+    this.moonlightSpot = new THREE.SpotLight(0x8ad8ff, 21, 17, Math.PI * 0.38, 0.62, 1.1);
     this.moonlightSpot.position.set(1.6, 2.35, -5.8);
     this.moonlightSpot.target.position.set(1.15, 0, 1.5);
     this.moonlightSpot.castShadow = true;
@@ -195,7 +200,7 @@ export class LairDioramaScene {
     this.scene.add(this.moonlightSpot, this.moonlightSpot.target);
 
     // Vibrant emerald glow from Mutagen Workbench glass jars
-    this.mutagenLight = new THREE.PointLight(0x4ade80, 6.2, 7.2, 1.45);
+    this.mutagenLight = new THREE.PointLight(0x4ade80, 7.2, 7.8, 1.4);
     this.mutagenLight.position.set(3.8, 1.75, 0.25);
     this.scene.add(this.mutagenLight);
 
@@ -449,6 +454,23 @@ export class LairDioramaScene {
     mapMesh.position.set(0, 1.028, 0);
     mapMesh.receiveShadow = true;
     tableGroup.add(mapMesh);
+
+    // Scattered Polaroid intel photos (Elena / stronghold recon snapshots) on Cole's War Table
+    const photoBorderMat = new THREE.MeshStandardMaterial({ color: 0xf1ede4, roughness: 0.72 });
+    const photoFaceMat = new THREE.MeshStandardMaterial({ color: 0x38506b, roughness: 0.5 });
+    for (const [px, pz, rot] of [
+      [0.86, 0.42, -0.35],
+      [1.06, -0.18, 0.28],
+      [-0.98, 0.48, 0.42],
+    ]) {
+      const border = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.01, 0.28), photoBorderMat);
+      border.position.set(px, 1.032, pz);
+      border.rotation.y = rot;
+      const pic = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.012, 0.19), photoFaceMat);
+      pic.position.set(px, 1.034, pz - 0.02);
+      pic.rotation.y = rot;
+      tableGroup.add(border, pic);
+    }
 
     const pinPositions: Array<{ p: THREE.Vector3; col: number }> = [
       { p: new THREE.Vector3(-0.62, 1.07, -0.30), col: 0x4ade80 },

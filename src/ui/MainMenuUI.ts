@@ -82,13 +82,6 @@ export class MainMenuUI {
     this.modalLayer.remove();
   }
 
-  private hasCampaignProgress(): boolean {
-    if (!this.save) return false;
-    if (Object.values(this.save.records).some((r) => r.cleared)) return true;
-    if (this.save.upgrades.length > 0) return true;
-    return this.save.roster.crawler + this.save.roster.brute > 0;
-  }
-
   private openModal(modal: ActiveModal): void {
     this.activeModal = modal;
     this.renderModal();
@@ -100,11 +93,54 @@ export class MainMenuUI {
   }
 
   private renderMain(): void {
-    const hasProgress = this.hasCampaignProgress();
-    const cleared = this.save
+    const introSeen = Boolean(this.save?.introSeen);
+    const anyCleared = this.save
+      ? Object.values(this.save.records).some((r) => r.cleared)
+      : false;
+    const clearedStrongholds = this.save
       ? this.levels.filter((l) => !l.isStragglerHunt && this.save?.records[l.id]?.cleared).length
       : 0;
-    const total = this.levels.filter((l) => !l.isStragglerHunt).length;
+    const totalStrongholds = this.levels.filter((l) => !l.isStragglerHunt).length;
+
+    // Brand new player: ONLY ALPHA Z title + ONE prominent emerald START STORY button + tiny gear icon!
+    const buttonsHtml = !introSeen
+      ? `
+        <button type="button" class="az-btn az-btn-go" data-action="continue" style="min-height:50px;">
+          <span style="display:inline-flex;align-items:center;gap:8px;">
+            <span>START STORY</span>
+          </span>
+          ${iconSvg('play', 16)}
+        </button>
+      `
+      : `
+        <button type="button" class="az-btn az-btn-go" data-action="continue">
+          <span style="display:inline-flex;align-items:center;gap:8px;">
+            ${iconSvg('play', 15)}
+            <span>CONTINUE</span>
+          </span>
+          ${
+            totalStrongholds > 0
+              ? `<span class="az-mono" style="font-size:11px;opacity:0.85;">${clearedStrongholds}/${totalStrongholds}</span>`
+              : ''
+          }
+        </button>
+
+        <button type="button" class="az-btn" data-action="new">
+          <span>NEW</span>
+          <span style="font-size:10px;color:var(--az-ink-muted);">RESET</span>
+        </button>
+
+        ${
+          anyCleared
+            ? `<button type="button" class="az-btn az-btn-ghost" data-action="archive">
+                <span style="display:inline-flex;align-items:center;gap:8px;">
+                  ${iconSvg('archive', 16)}
+                  <span>ARCHIVE</span>
+                </span>
+              </button>`
+            : ''
+        }
+      `;
 
     this.root.innerHTML = `
       <div class="az-menu-topbar">
@@ -121,33 +157,7 @@ export class MainMenuUI {
       </div>
 
       <div class="az-menu-rail">
-        <button type="button" class="az-btn az-btn-go" data-action="continue">
-          <span style="display:inline-flex;align-items:center;gap:8px;">
-            ${iconSvg('play', 16)}
-            <span>PLAY</span>
-          </span>
-          ${
-            hasProgress && total > 0
-              ? `<span class="az-mono" style="font-size:11px;opacity:0.85;">${cleared}/${total}</span>`
-              : ''
-          }
-        </button>
-
-        ${
-          hasProgress
-            ? `<button type="button" class="az-btn" data-action="new">
-                <span>NEW</span>
-                <span style="font-size:10px;color:var(--az-ink-muted);">RESET</span>
-              </button>`
-            : ''
-        }
-
-        <button type="button" class="az-btn az-btn-ghost" data-action="archive">
-          <span style="display:inline-flex;align-items:center;gap:8px;">
-            ${iconSvg('archive', 16)}
-            <span>ARCHIVE</span>
-          </span>
-        </button>
+        ${buttonsHtml}
       </div>
     `;
 
@@ -286,12 +296,14 @@ export class MainMenuUI {
     }
 
     if (this.activeModal === 'archive') {
-      const sorted = [...this.levels].sort((a, b) => {
-        if (Boolean(a.isStragglerHunt) !== Boolean(b.isStragglerHunt)) {
-          return a.isStragglerHunt ? 1 : -1;
-        }
-        return a.order - b.order;
-      });
+      const unlockedLevels = this.levels
+        .filter((l) => Boolean(this.save?.records[l.id]?.cleared))
+        .sort((a, b) => {
+          if (Boolean(a.isStragglerHunt) !== Boolean(b.isStragglerHunt)) {
+            return a.isStragglerHunt ? 1 : -1;
+          }
+          return a.order - b.order;
+        });
 
       this.modalLayer.innerHTML = `
         <div class="az-modal" style="width:min(620px, 100%);">
@@ -303,14 +315,13 @@ export class MainMenuUI {
           </div>
           <div class="az-modal-body az-scroll">
             <div class="az-archive-grid">
-              ${sorted
+              ${unlockedLevels
                 .map((lvl) => {
                   const rec = this.save?.records[lvl.id];
-                  const cleared = Boolean(rec?.cleared);
                   const grade = rec?.bestGrade;
                   const label = lvl.shortName || lvl.name;
                   return `
-                    <div class="az-archive-tile ${cleared ? 'az-cleared' : ''}">
+                    <div class="az-archive-tile az-cleared">
                       <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;">
                         <span class="az-mono" style="font-size:10px;font-weight:800;color:${
                           lvl.isStragglerHunt ? 'var(--az-lamp)' : 'var(--az-ink-muted)'
@@ -325,7 +336,7 @@ export class MainMenuUI {
                         </div>
                       </div>
                       <div style="font-size:13px;font-weight:900;letter-spacing:0.04em;">${esc(label)}</div>
-                      <button type="button" class="az-btn az-btn-sm ${cleared ? 'az-btn-brass' : 'az-btn-go'}" data-archive-id="${esc(lvl.id)}">
+                      <button type="button" class="az-btn az-btn-sm az-btn-brass" data-archive-id="${esc(lvl.id)}">
                         ${iconSvg('play', 13)} GO
                       </button>
                     </div>

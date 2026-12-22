@@ -60,7 +60,14 @@ export class DebriefUI {
           </div>`
         : '';
 
-    const unlockHtml =
+    const featureUnlockHtml = summary.newlyUnlockedFeature
+      ? `<div class="az-tag" style="padding:6px 10px;border-color:var(--az-brass);color:var(--az-lamp);background:rgba(120,53,15,0.34);gap:7px;">
+          ${iconSvg('auto', 15)}
+          <span>UNLOCKED: ${esc(summary.newlyUnlockedFeature)}</span>
+        </div>`
+      : '';
+
+    const weaponUnlockHtml =
       summary.newlyUnlockedWeapon && summary.newlyUnlockedWeapon !== 'none'
         ? `<div class="az-tag" style="padding:6px 10px;border-color:var(--az-emerald);color:var(--az-emerald);background:rgba(20,83,45,0.34);gap:7px;">
             ${iconSvg(WEAPON_META[summary.newlyUnlockedWeapon].icon, 16)}
@@ -85,6 +92,8 @@ export class DebriefUI {
       );
     }
 
+    const totalTurned = summary.humansBitten + summary.civiliansTurned;
+
     this.root.innerHTML = `
       <section class="az-debrief-card">
         <header class="az-debrief-hdr">
@@ -93,6 +102,7 @@ export class DebriefUI {
               <span>${statusLabel}</span>
               <span class="az-mono" style="color:var(--az-ink-muted);">${fmtTime(summary.durationSec)}</span>
               ${summary.soloRun ? `<span style="color:var(--az-cyan);display:inline-flex;align-items:center;gap:3px;">${iconSvg('solo', 12)} SOLO</span>` : ''}
+              ${summary.alarmTriggered ? `<span style="color:var(--az-crimson);display:inline-flex;align-items:center;gap:3px;">${iconSvg('alarm', 12)}</span>` : ''}
             </div>
             <h2 style="margin:3px 0 0;font-size:18px;font-weight:900;letter-spacing:0.04em;">${esc(summary.levelName)}</h2>
           </div>
@@ -103,14 +113,15 @@ export class DebriefUI {
 
         <div class="az-debrief-body az-scroll">
           ${badgesHtml}
-          ${unlockHtml}
+          ${featureUnlockHtml}
+          ${weaponUnlockHtml}
 
           <!-- Minimal Icon Telemetry Grid -->
           <div class="az-stat-grid">
             <div class="az-stat-tile">
               <span style="color:var(--az-emerald);">${iconSvg('bite', 18)}</span>
-              <span class="az-stat-val az-mono">${summary.humansBitten}</span>
-              <span class="az-stat-lbl">BITTEN</span>
+              <span class="az-stat-val az-mono">${totalTurned}</span>
+              <span class="az-stat-lbl">TURNED</span>
             </div>
             <div class="az-stat-tile">
               <span style="color:var(--az-lamp);">${iconSvg('shoot', 18)}</span>

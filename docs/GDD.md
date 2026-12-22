@@ -197,20 +197,30 @@ Alpha Z starts as a fast, cunning stealth predator and evolves into a terrifying
 
 ## 5. Storyline, 6-Stronghold Campaign & Dialogue Voice
 
-### 5.1 Premise (Grounded Dark Comedy)
-Three weeks after a contaminated regional freight spill turned the valley undead, **Alpha Z** (formerly a mid-level logistics coordinator who somehow kept his prefrontal cortex after getting bit) realizes two things: (1) humans are going to shoot him on sight anyway, and (2) the local neighborhood watch is run by the exact insufferable people who fined him for leaving his bins out. Taking over the valley isn't grand supervillainy—it's hostile urban renewal with terrible staff.
+### 5.1 Premise & Backstory (Grounded Dark Comedy + Personal Stakes)
+**Sgt. Cole Mercer ("Alpha Z")** is a former 4th Recon NCO who took a bite holding the valley evacuation gate—and kept his mind thanks to partial immunity. His wife, virologist **Dr. Elena Mercer**, was pulled onto the last military transport out of Sector 1. Now the quarantine outposts standing between Cole and Civic Emergency HQ are commanded by his own former officers:
+- **Capt. Dale Vance** *(Region 1 Nemesis)* — Petty ex-supply officer who treats martial law like an HOA clipboard empire and runs the suburban checkpoints.
+- **Maj. Mara Kess** *(Region 2 Nemesis & Finale)* — Cole's cold, methodical ex-Recon XO who holds the evacuation manifest on the Civic HQ rooftop.
 
-### 5.2 Campaign Map (2 Regions • 6 Handcrafted Strongholds + 3 Straggler Hunts)
+The tone stays dry, deadpan military dark comedy—minimal text, icon-first UI, and short punchy story beats that unlock features progressively rather than dumping menus on turn one.
+
+### 5.2 Progressive Onboarding & Far Cry 3 Outpost Sandbox
+- **Brand-New Save Flow:** Clean main menu (`START STORY ▶`) → 5-beat illustrated opening story → drops straight into **Mission 1: Outpost Zero (Oakridge)** **solo** (0 starting zombies) with no Lair or Blueprint clutter yet.
+- **Mission 1 Loop:** Avoid guard patrols, sneak up on civilians warming hands by glowing campfires, bite them to turn them into your first Normies, climb ladders to rooftops/sniper posts, cut the alarm post, loot the armory, and plant C4 on weak walls.
+- **Sequential Unlocks:** Clearing Mission 1 unlocks **The Lair Hub** + **360° Clash-of-Clans Blueprint Drops** (drop zombies from any perimeter side onto scanned map pins with A* pathfinding); clearing Mission 2 unlocks the **Mutagen Bench** + **Suppressed Pistol**; clearing Mission 3 opens **Region 2**.
+- **Movement & Combat:** Mobile-first crouch toggle, sprint toggle / full-stick sprint, MGSV-style **crouch-dive** (crouch while sprinting), crisp 3D bite reticle with hitstop/lunge/camera punch, persistent scanned intel pins (alarms, armories, weak walls, ladders, gates), interactive gates, and remote-detonated C4.
+
+### 5.3 Campaign Map (2 Regions • 6 Handcrafted Strongholds + 3 Straggler Hunts)
 - **Region 1 — Suburban Quarantine Zone**
-  1. **Oakridge Cul-de-Sac Checkpoint** *(Intro / Solo-Friendly)* — Teaches 3rd-person stealth, volumetric flashlights, generator sabotage, cracked wood wall (Brute), and `[GO-A]` breach.
-  2. **Millbrook Strip Mall Depot** — Introduces locked security gate + crawl vent (Legless Crawler) and Screamer distraction alleys. Unlocks **Suppressed Pistol**.
-  3. **Pinecrest HOA Watch Compound** *(Nemesis Debut: Dale Vance)* — Layered yard with watchtower floodlight, propane tanks, and Dale Vance barking HOA citations over a megaphone.
+  1. **Outpost Zero — Oakridge Checkpoint** *(Forced Solo Intro)* — Campfires & civilians to bite into your first squad, 2 climbable ladders (Watch House roof & sniper tower), alarm post, armory, and 1 starting C4 charge.
+  2. **Millbrook Strip Mall Depot** — Unlocks 360° Blueprint drops, locked security gate + legless Crawler vents, rooftop overwatch, and **Suppressed Pistol**.
+  3. **Pinecrest Watch Compound** *(Nemesis Debut: Capt. Dale Vance)* — Layered yard with floodlight tower, alarm posts, propane tanks, and Vance barking regulations over a megaphone.
 - **Region 2 — Municipal Containment Sector**
-  4. **Substation 4 Power Yard** *(Solo-Friendly / High Lighting Payoff)* — Pitch-dark rainstorm yard crisscrossed by heavy searchlights; shutting down 3 breakers plunges sectors into darkness. Unlocks **Trench Shotgun**.
+  4. **Substation 4 Power Yard** *(Solo-Friendly / High Lighting Payoff)* — Rainstorm yard with heavy searchlights, climbable catwalks/roofs, and breaker sabotage. Unlocks **Trench Shotgun**.
   5. **County Supply Freight Yard** — Multi-entry industrial puzzle-box with armored Shotgunners, explosive fuel pallets, and active Layer-2 counter-tactics.
-  6. **Civic Emergency HQ** *(Campaign Finale — Lt. Mara Kess & Dale Vance)* — Full 5-class heist climax combining synchronized `[GO-A]` / `[GO-B]` breaches, sniper towers, firearms, and adaptive defenses.
+  6. **Civic Emergency HQ** *(Campaign Finale — Maj. Mara Kess)* — Full 3-class heist climax combining synchronized `[GO-A]` / `[GO-B]` 360° breaches, rooftop sniper duels, firearms, and the rooftop reunion with Dr. Elena Mercer.
 - **Always-Available Straggler Hunts (Rebuild Loop):**
-  - *Highway 9 Overpass*, *Dead-End Gas Station*, *Canal Footbridge* — 60-second stealth-bite vignettes to recruit fresh Shamblers/Crawlers and scavenge Supplies whenever your horde takes heavy losses.
+  - *Highway 9 Overpass*, *Dead-End Gas Station*, *Canal Footbridge* — 60-second stealth-bite vignettes to recruit fresh Normies/Crawlers and scavenge Supplies whenever your horde takes heavy losses.
 
 ---
 

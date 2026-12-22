@@ -1,18 +1,40 @@
-// Shared immutable contracts for ALPHA Z — 3-class overhaul + explorable building interiors.
+// Shared immutable contracts for ALPHA Z — 5/5 Story, Living Far Cry Outposts, Verticality & Clash-of-Clans Drop Overhaul.
 
 export type ZombieClass = 'normie' | 'crawler' | 'brute';
-export type HumanArchetype = 'guard' | 'shotgunner' | 'sniper' | 'pyro' | 'nemesis_dale' | 'nemesis_mara';
+export type HumanArchetype =
+  | 'civilian'
+  | 'guard'
+  | 'shotgunner'
+  | 'sniper'
+  | 'pyro'
+  | 'nemesis_dale'
+  | 'nemesis_mara';
 export type WeaponId = 'none' | 'pistol' | 'shotgun';
 export type GoCode = 'start' | 'A' | 'B';
 export type GraphicsQuality = 'low' | 'medium' | 'high';
 
-export type AppScreen = 'main_menu' | 'lair_hub' | 'mission' | 'debrief';
+export type AppScreen = 'main_menu' | 'story_intro' | 'lair_hub' | 'mission' | 'debrief';
 export type LairTab = 'war_table' | 'mutagen_bench' | 'roster';
-export type MissionPhase = 'scout' | 'blueprint' | 'raid' | 'tactical_pause' | 'go_cinematic' | 'victory' | 'defeat';
+export type MissionPhase =
+  | 'scout'
+  | 'blueprint'
+  | 'raid'
+  | 'tactical_pause'
+  | 'go_cinematic'
+  | 'victory'
+  | 'defeat';
 
 export interface Vec2 {
   x: number;
   z: number;
+}
+
+export interface StoryBeat {
+  id: string;
+  speaker: string;
+  roleTag: string;
+  portrait: 'cole' | 'elena' | 'dale' | 'mara' | 'radio';
+  text: string;
 }
 
 export interface ZombieClassSpec {
@@ -39,28 +61,34 @@ export interface AlphaUpgradeSpec {
   mutagenCost: number;
   requiresStrongholdId?: string;
   unlocksWeapon?: WeaponId;
-  category: 'stealth' | 'body' | 'optics' | 'firearm';
+  category: 'stealth' | 'body' | 'optics' | 'firearm' | 'explosive';
 }
+
+export type ObstacleKind =
+  | 'wall_concrete'
+  | 'wall_wood_weak'
+  | 'fence_chainlink'
+  | 'gate'
+  | 'vent'
+  | 'hedge'
+  | 'dumpster'
+  | 'crate'
+  | 'building'
+  | 'watchtower'
+  | 'generator'
+  | 'propane'
+  | 'vehicle'
+  | 'desk'
+  | 'locker'
+  | 'supply_cache'
+  | 'campfire'
+  | 'alarm_post'
+  | 'armory'
+  | 'ladder';
 
 export interface ObstacleDef {
   id: string;
-  kind:
-    | 'wall_concrete'
-    | 'wall_wood_weak'
-    | 'fence_chainlink'
-    | 'gate'
-    | 'vent'
-    | 'hedge'
-    | 'dumpster'
-    | 'crate'
-    | 'building'
-    | 'watchtower'
-    | 'generator'
-    | 'propane'
-    | 'vehicle'
-    | 'desk'
-    | 'locker'
-    | 'supply_cache';
+  kind: ObstacleKind;
   x: number;
   z: number;
   w: number;
@@ -71,30 +99,32 @@ export interface ObstacleDef {
   powersIds?: string[];
   /** For gates: ID of nearby crawl vent/latch that unlocks it */
   linkedVentId?: string;
-  /** Whether initially locked (can be unlocked by legless Crawler or broken if wooden) */
+  /** Whether initially locked (can be unlocked by Alpha Z / legless Crawler or blown with C4) */
   locked?: boolean;
   /** Optional building ID if this obstacle is inside an enterable building */
   interiorOfBuildingId?: string;
-  /** Optional short label */
+  /** For ladders: target elevation Y and landing position at top of rooftop/watchtower */
+  climbTargetY?: number;
+  climbTopPos?: Vec2;
+  /** Optional short map tag */
   tagLabel?: string;
 }
 
 /**
- * Defines an enterable building with a roof cutaway that smoothly fades out
- * when Alpha Z steps inside (or enters Top-Down Blueprint / Tactical Pause).
- * Actual wall segments with doorways & interior props live in LevelDef.obstacles.
+ * Defines an enterable building with a roof cutaway (when Alpha Z enters)
+ * AND a walkable rooftop elevation (when Alpha Z climbs a ladder onto it!).
  */
 export interface BuildingInteriorDef {
   id: string;
   label: string;
-  /** Footprint bounds (world X/Z) used for floor slab, roof mesh, and player-inside detection */
   x: number;
   z: number;
   w: number;
   d: number;
   wallHeight: number;
   roofStyle: 'pitched' | 'flat_industrial';
-  /** Warm interior lamp position inside the building */
+  /** Whether Alpha Z can climb onto and walk across this building's roof */
+  rooftopWalkable?: boolean;
   lampOffset?: Vec2;
 }
 
@@ -103,22 +133,15 @@ export interface GuardDef {
   archetype: HumanArchetype;
   name?: string;
   patrol: Vec2[];
-  /** Alternate patrol used if base enters ALERT after spotting Alpha Z scouting */
   alertPatrol?: Vec2[];
   visionRange: number;
   visionHalfAngleDeg: number;
   watchtowerId?: string;
-  /** If guard patrols inside an enterable building */
   interiorOfBuildingId?: string;
-}
-
-export interface StagingZoneDef {
-  id: string;
-  label: string;
-  x: number;
-  z: number;
-  facingX: number;
-  facingZ: number;
+  /** Optional rooftop elevation Y if stationed on a walkable building roof */
+  rooftopBuildingId?: string;
+  /** For civilians warming at a campfire */
+  campfireId?: string;
 }
 
 export interface LevelDef {
@@ -129,21 +152,26 @@ export interface LevelDef {
   name: string;
   shortName: string;
   isStragglerHunt?: boolean;
+  /** Mission 1 forces solo start (0 zombies) so player bites civilians/guards to build first horde */
+  forceSoloStart?: boolean;
   soloFriendly: boolean;
   mapWidth: number;
   mapDepth: number;
-  /** World map pin coordinates in percentage (0..100) for War Table UI */
   mapPin: { x: number; y: number };
   recommendedClasses: ZombieClass[];
   rewardSupplies: number;
   rewardMutagen: number;
+  /** Starting C4 charges granted/available on this mission */
+  startingC4?: number;
   unlocksWeaponNote?: string;
   nemesisId?: 'dale' | 'mara';
-  /** Crisp 1-line punchy flavor note */
   briefingLine: string;
+  introBeats?: StoryBeat[];
+  victoryBeats?: StoryBeat[];
   radioAftermath: string;
   playerSpawn: Vec2;
-  stagingZones: StagingZoneDef[];
+  /** Compound perimeter bounds for Clash-of-Clans 360-degree drop validation */
+  compoundBounds: { minX: number; maxX: number; minZ: number; maxZ: number };
   buildings: BuildingInteriorDef[];
   obstacles: ObstacleDef[];
   guards: GuardDef[];
@@ -178,34 +206,64 @@ export interface GameSettings {
   invertCameraX: boolean;
 }
 
+export interface UnlockedFeatures {
+  lairHub: boolean;
+  blueprintDrops: boolean;
+  mutagenBench: boolean;
+  explosives: boolean;
+  firearms: boolean;
+}
+
 export interface SaveState {
   version: number;
+  introSeen: boolean;
   supplies: number;
   mutagen: number;
+  c4Stock: number;
   roster: HordeCounts;
   upgrades: string[];
   unlockedWeapons: WeaponId[];
   equippedWeapon: WeaponId;
+  unlockedFeatures: UnlockedFeatures;
   records: Record<string, StrongholdRecord>;
   adaptation: AdaptationState;
   settings: GameSettings;
   lastRadioTicker: string;
 }
 
+/**
+ * Clash-of-Clans style direct drop order:
+ * Drop any zombie class ANYWHERE along the outer perimeter (dropPos) and optionally aim at a scanned target!
+ */
 export interface BlueprintOrder {
   id: string;
   zombieClass: ZombieClass;
   count: number;
-  stagingZoneId: string;
+  dropPos: Vec2;
   targetPos: Vec2;
   targetObstacleId?: string;
+  targetLabel?: string;
   goCode: GoCode;
+}
+
+/**
+ * Persistent scanned intel pin shown on the Top-Down Map once Alpha Z spots/scans it!
+ */
+export interface ScannedIntelPin {
+  id: string;
+  kind: 'alarm' | 'armory' | 'weak_wall' | 'gate' | 'vent' | 'generator' | 'propane' | 'campfire' | 'ladder' | 'sniper' | 'nemesis';
+  label: string;
+  x: number;
+  z: number;
+  screenX: number; // 0..1 normalized viewport
+  screenY: number; // 0..1 normalized viewport
+  disabled?: boolean;
 }
 
 export interface ActiveBark {
   speaker: string;
   text: string;
-  tone: 'alpha' | 'human' | 'nemesis' | 'alert';
+  tone: 'alpha' | 'human' | 'nemesis' | 'alert' | 'story';
   expiresAt: number;
 }
 
@@ -217,6 +275,7 @@ export interface RaidSummary {
   soloRun: boolean;
   durationSec: number;
   humansBitten: number;
+  civiliansTurned: number;
   humansShot: number;
   crawlersCreatedFromBlast: number;
   zombiesLost: number;
@@ -225,6 +284,7 @@ export interface RaidSummary {
   gainedCrawlers: number;
   bonusSuppliesLooted: number;
   spottedDuringScout: boolean;
+  alarmTriggered: boolean;
   suppliesEarned: number;
   mutagenEarned: number;
   upkeepPaid: number;
@@ -233,33 +293,60 @@ export interface RaidSummary {
   badges: string[];
   alphaDebrief: string;
   radioHeadline: string;
-  nemesisOutcome?: string;
+  victoryBeats?: StoryBeat[];
+  newlyUnlockedFeature?: string;
   newlyUnlockedWeapon?: WeaponId;
 }
 
+export type InteractKind =
+  | 'generator'
+  | 'gate'
+  | 'cache'
+  | 'propane'
+  | 'alarm'
+  | 'armory'
+  | 'ladder'
+  | 'plant_c4'
+  | null;
+
 export interface MissionHUDState {
   phase: MissionPhase;
+  levelId: string;
   levelName: string;
+  isTutorialMission: boolean;
+  tutorialHint: string | null;
   alphaHp: number;
   alphaMaxHp: number;
   suspicion: number; // 0..1
   baseAlerted: boolean;
+  alarmTriggered: boolean;
+  alarmsRemaining: number;
   isCrouching: boolean;
+  isSprinting: boolean;
+  isDiving: boolean;
+  elevationY: number;
   inShadow: boolean;
   insideBuildingLabel: string | null;
   humansRemaining: number;
   humansTotal: number;
+  civiliansRemaining: number;
   hordeAlive: HordeCounts;
   totalHordeAlive: number;
   stagedUnassigned: HordeCounts;
   orders: BlueprintOrder[];
+  scannedPins: ScannedIntelPin[];
   goACount: number;
   goBCount: number;
   goAFired: boolean;
   goBFired: boolean;
   canBite: boolean;
-  canSabotage: boolean;
-  sabotageKind: 'generator' | 'gate' | 'cache' | 'propane' | null;
+  biteIsStealth: boolean;
+  biteTargetLabel: string;
+  canInteract: boolean;
+  interactKind: InteractKind;
+  interactLabel: string;
+  c4Available: number;
+  c4PlantedCount: number;
   equippedWeapon: WeaponId;
   unlockedWeapons: WeaponId[];
   ammo: number;
@@ -269,11 +356,13 @@ export interface MissionHUDState {
   activeCounters: string[];
   slowMoActive: boolean;
   goCinematicLabel: string;
+  blueprintUnlocked: boolean;
 }
 
 export interface InputState {
   moveX: number; // -1..1
   moveY: number; // -1..1
+  sprintHeld: boolean;
   crouchHeld: boolean;
   scanHeld: boolean;
   cameraDeltaX: number;

@@ -1,28 +1,71 @@
-// Ultra-tight, grounded, dry dark comedy (max 6-9 words per line).
+import type { StoryBeat } from '../types';
+
+// Grounded military / dry deadpan dark comedy (Shaun of the Dead / Hot Fuzz / Far Cry 3).
+// Protagonist: Sgt. Cole Mercer ("Alpha Z"), former 4th Recon Squad NCO looking for his wife Dr. Elena Mercer.
+
+export const OPENING_STORY_BEATS: StoryBeat[] = [
+  {
+    id: 'intro_1',
+    speaker: 'Sgt. Cole Mercer',
+    roleTag: 'ALPHA Z • 4TH RECON',
+    portrait: 'cole',
+    text: "Halcyon strain took my pulse, skipped my brain. My own unit bolted the quarantine gate behind me and airlifted my wife out of the valley.",
+  },
+  {
+    id: 'intro_2',
+    speaker: 'Dr. Elena Mercer',
+    roleTag: 'VOICEMAIL • 14 DAYS AGO',
+    portrait: 'elena',
+    text: "Cole—Major Kess put me on the Sector 2 evacuation manifest. I'm keeping my notes on your partial immunity. Don't do anything reckless.",
+  },
+  {
+    id: 'intro_3',
+    speaker: 'Capt. Dale Vance',
+    roleTag: 'RADIO CH. 4 • SUPPLY OFFICER',
+    portrait: 'dale',
+    text: "Outpost Zero, stop burning ration crates in the campfire. And if anyone sees a dead NCO in a recon parka, shoot first and file Form 12-B.",
+  },
+];
+
+export const CIVILIAN_PANIC_BARKS: string[] = [
+  'Oh god—one of them is right by the fire!',
+  'Help! Get to the alarm post!',
+  'Guard! It came out of the bushes!',
+  'Stay back! Somebody ring the siren!',
+  'That thing just grabbed Miller—run!',
+  'Alarm! Hit the red box!',
+];
+
+export const ALARM_TRIGGERED_BARKS: string[] = [
+  'Siren is hot! Reinforcements rolling in!',
+  'Alarm tripped! All units converge on the yard!',
+  'Perimeter blown! Scramble the reserve squad!',
+  'Loud and clear—truckload inbound from Sector 2!',
+];
 
 export const GUARD_SUSPICIOUS_BARKS: string[] = [
-  'Hey—night shift? Stop moving.',
-  'Step into the light. Where is your lanyard?',
-  'Who is behind the hedge? Show yourself.',
-  'Curfew started at eight. Move along.',
-  'Not filing paperwork over a raccoon.',
-  'Hold it. You are not maintenance.',
+  'Hey—night watch? Step into the beam.',
+  'Who is crouching by the wall? Sound off.',
+  'Hold it. You are not on my shift roster.',
+  'Movement on the roof? Keep your eyes up.',
+  'Not filing an incident form over a stray.',
+  'Stop right there. Show me your tags.',
 ];
 
 export const GUARD_ALERT_BARKS: string[] = [
-  "Someone's inside the fence. Calling it in.",
-  'Contact! Lock the inner gate now!',
-  'Smart one in the yard! Eyes up!',
-  'Dispatch—breach at the perimeter. Send backup!',
-  'Drop the clipboard! Grab the shotgun!',
-  'Movement by the office! Sweep the doors!',
+  "Contact! That's Mercer—he's inside the fence!",
+  'Breach! Hit the alarm and lock the doors!',
+  'Smart one in the yard! Watch your flanks!',
+  'Sniper! Sweep the roofline—he climbed up!',
+  'Drop the coffee and grab a shotgun!',
+  'Dispatch—outpost under attack! Send backup!',
 ];
 
 export const GUARD_LURE_BARKS: string[] = [
   'Heard gravel by the fence. Checking.',
-  'Loose bin lid? Taking a quick look.',
-  'Something moved down the alley. Standby.',
-  'Stay on channel two. Checking the shed.',
+  'Something rattled the gate. Going to look.',
+  'Noise near the shed. Cover my six.',
+  'Probably a coyote. Give me twenty seconds.',
 ];
 
 export const DALE_VANCE_BARKS: {
@@ -31,10 +74,10 @@ export const DALE_VANCE_BARKS: {
   escaping: string;
   returnFinale: string;
 } = {
-  intro: 'Keep off the lawn. HOA policy.',
-  alerted: 'Lock the gate! Move my truck!',
-  escaping: 'Filing a variance! Hold the fence!',
-  returnFinale: 'Steel plates this time. Try me.',
+  intro: 'Mercer! You still owe me three signed rifle slips!',
+  alerted: 'Lock the compound! Do not scratch my truck!',
+  escaping: 'Filing an emergency variance! Hold him off!',
+  returnFinale: 'Major Kess gave me steel plates. Try again!',
 };
 
 export const MARA_KESS_BARKS: {
@@ -42,46 +85,46 @@ export const MARA_KESS_BARKS: {
   alerted: string;
   finale: string;
 } = {
-  radioIntro: 'One smart one runs them. Lock breakers.',
-  alerted: 'Visual on coordinator. Rotate patrols now.',
-  finale: 'Hold Civic HQ. Keep the lights on.',
+  radioIntro: 'All outposts: Mercer is alive. Watch the roofs and alarms.',
+  alerted: 'Visual on Cole. Rotate patrols—do not bunch up.',
+  finale: 'Hold Civic HQ. Keep the med-pad clear until dawn.',
 };
 
 export const ALPHA_DEBRIEF_LINES: Record<'S' | 'A' | 'B' | 'C', string[]> = {
   S: [
-    'Clean sweep. Barely lost anyone.',
-    'Textbook raid. Zero wasted bodies.',
-    'Quiet, tidy, ours. Good shift.',
+    'Clean sweep. Just like 4th Recon, minus the payroll.',
+    'Textbook breach. Not a single wasted body.',
+    'Silent, tidy, ours. Vance is going to hate the paperwork.',
   ],
   A: [
-    'Solid takeover. Minor drywall damage.',
-    'Mostly on schedule. New management installed.',
-    'Efficient enough. Good haul inside.',
+    'Solid hit. One step closer to Elena.',
+    'Mostly by the book. Good haul from the armory.',
+    'Outpost flipped. My dead crew beats Vance on a good day.',
   ],
   B: [
-    'Messy middle, solid finish. Classic shift.',
-    'Got the yard. Brute broke extra furniture.',
-    'Not quiet, still ours. Moving on.',
+    'Got loud in the middle. Still took the yard.',
+    'Messy fight, solid manifest. Moving up the valley.',
+    'Not pretty, still ours. Keep the alarms cut next time.',
   ],
   C: [
-    'Technically a win. Expensive staffing bill.',
-    'Rough night. We survived their ammo.',
-    'Took the compound. Keep losses lower.',
+    'Survived on stubbornness and bad aim.',
+    'Heavy losses. Recon doctrine is crying right now.',
+    'Took the checkpoint. We need cleaner entries.',
   ],
 };
 
-export const SOLO_DEBRIEF_LINE = 'Zero horde, zero upkeep. Delegation is overrated.';
+export const SOLO_DEBRIEF_LINE = 'Solo sweep. Just a recon sergeant, a campfire, and bad intentions.';
 
 export const RETREAT_DEBRIEF_LINES: string[] = [
-  'Pulling back. Better odds next run.',
-  'Tactical exit. Regroup at the garage.',
-  'Calling it early. Save the roster.',
+  'Breaking contact. Regroup at the garage.',
+  'Too much heat. Pulling back to plan it right.',
+  'Tactical exit. Save the roster for round two.',
 ];
 
 export const DEFEAT_DEBRIEF_LINES: string[] = [
-  'Woke up back in the garage.',
-  'Partial immunity has limits. Scout first.',
-  'Too much lead. Check the floodlights.',
+  'Woke up back in the garage. Partial immunity hurts.',
+  'Ate too much buckshot. Cut the alarms first.',
+  'Regenerated by the workbench. Scout the sniper next time.',
 ];
 
 export function pickRandom<T>(arr: T[]): T {

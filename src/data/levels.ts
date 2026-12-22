@@ -1,7 +1,6 @@
 import type { BuildingInteriorDef, LevelDef, ObstacleDef } from '../types';
 
 interface WallOpening {
-  /** Offset along the wall from center (X for north/south, Z for west/east) */
   offset?: number;
   width: number;
   kind: 'door' | 'wall_wood_weak' | 'vent';
@@ -96,7 +95,6 @@ function buildRoomWalls(b: BuildingInteriorDef, spec: RoomWallSpec): ObstacleDef
   };
 
   const addVerticalSide = (side: 'west' | 'east', xPos: number, opening?: WallOpening) => {
-    // Butt cleanly between north & south walls so corners never overlap
     const minZ = b.z - halfD + WALL_T + 0.05;
     const maxZ = b.z + halfD - WALL_T - 0.05;
     const span = maxZ - minZ;
@@ -184,7 +182,8 @@ const OAK_BUILDINGS: BuildingInteriorDef[] = [
     w: 14,
     d: 10,
     wallHeight: 3.6,
-    roofStyle: 'pitched',
+    roofStyle: 'flat_industrial',
+    rooftopWalkable: true,
     lampOffset: { x: 0, z: 0 },
   },
   {
@@ -210,6 +209,7 @@ const MALL_BUILDINGS: BuildingInteriorDef[] = [
     d: 10,
     wallHeight: 3.8,
     roofStyle: 'flat_industrial',
+    rooftopWalkable: true,
     lampOffset: { x: 0, z: 0 },
   },
   {
@@ -221,6 +221,7 @@ const MALL_BUILDINGS: BuildingInteriorDef[] = [
     d: 10,
     wallHeight: 3.8,
     roofStyle: 'flat_industrial',
+    rooftopWalkable: true,
     lampOffset: { x: 0, z: 0 },
   },
 ];
@@ -228,7 +229,7 @@ const MALL_BUILDINGS: BuildingInteriorDef[] = [
 const HOA_BUILDINGS: BuildingInteriorDef[] = [
   {
     id: 'hoa_bldg_clubhouse',
-    label: 'HOA Clubhouse',
+    label: 'Officer Clubhouse',
     x: 0,
     z: -11,
     w: 20,
@@ -245,7 +246,8 @@ const HOA_BUILDINGS: BuildingInteriorDef[] = [
     w: 10,
     d: 9,
     wallHeight: 3.4,
-    roofStyle: 'pitched',
+    roofStyle: 'flat_industrial',
+    rooftopWalkable: true,
     lampOffset: { x: 0, z: 0 },
   },
 ];
@@ -260,6 +262,7 @@ const SUB_BUILDINGS: BuildingInteriorDef[] = [
     d: 10,
     wallHeight: 3.8,
     roofStyle: 'flat_industrial',
+    rooftopWalkable: true,
     lampOffset: { x: 0, z: 0 },
   },
   {
@@ -271,6 +274,7 @@ const SUB_BUILDINGS: BuildingInteriorDef[] = [
     d: 10,
     wallHeight: 3.4,
     roofStyle: 'flat_industrial',
+    rooftopWalkable: true,
     lampOffset: { x: 0, z: 0 },
   },
 ];
@@ -283,8 +287,9 @@ const FREIGHT_BUILDINGS: BuildingInteriorDef[] = [
     z: -13,
     w: 22,
     d: 11,
-    wallHeight: 4.4,
+    wallHeight: 4.2,
     roofStyle: 'flat_industrial',
+    rooftopWalkable: true,
     lampOffset: { x: 0, z: 0 },
   },
   {
@@ -296,6 +301,7 @@ const FREIGHT_BUILDINGS: BuildingInteriorDef[] = [
     d: 9,
     wallHeight: 3.5,
     roofStyle: 'flat_industrial',
+    rooftopWalkable: true,
     lampOffset: { x: 0, z: 0 },
   },
   {
@@ -319,8 +325,9 @@ const CIVIC_BUILDINGS: BuildingInteriorDef[] = [
     z: -14,
     w: 24,
     d: 11,
-    wallHeight: 4.8,
+    wallHeight: 4.6,
     roofStyle: 'flat_industrial',
+    rooftopWalkable: true,
     lampOffset: { x: 0, z: 0 },
   },
   {
@@ -332,6 +339,7 @@ const CIVIC_BUILDINGS: BuildingInteriorDef[] = [
     d: 10,
     wallHeight: 3.6,
     roofStyle: 'flat_industrial',
+    rooftopWalkable: true,
     lampOffset: { x: 0, z: 0 },
   },
   {
@@ -343,6 +351,7 @@ const CIVIC_BUILDINGS: BuildingInteriorDef[] = [
     d: 10,
     wallHeight: 3.6,
     roofStyle: 'flat_industrial',
+    rooftopWalkable: true,
     lampOffset: { x: 0, z: 0 },
   },
 ];
@@ -351,12 +360,13 @@ const OVERPASS_BUILDINGS: BuildingInteriorDef[] = [
   {
     id: 'ov_bldg_booth',
     label: 'Roadside Shed',
-    x: -9,
-    z: -4,
+    x: -8.5,
+    z: -4.5,
     w: 8,
     d: 7,
     wallHeight: 3.2,
     roofStyle: 'flat_industrial',
+    rooftopWalkable: true,
     lampOffset: { x: 0, z: 0 },
   },
 ];
@@ -366,11 +376,12 @@ const GAS_BUILDINGS: BuildingInteriorDef[] = [
     id: 'gas_bldg_mart',
     label: 'Mini-Mart',
     x: 0,
-    z: -8,
+    z: -7.5,
     w: 13,
-    d: 8,
-    wallHeight: 3.5,
+    d: 7,
+    wallHeight: 3.4,
     roofStyle: 'flat_industrial',
+    rooftopWalkable: true,
     lampOffset: { x: 0, z: 0 },
   },
 ];
@@ -379,46 +390,79 @@ const CANAL_BUILDINGS: BuildingInteriorDef[] = [
   {
     id: 'can_bldg_pump',
     label: 'Pump House',
-    x: -9,
-    z: -6,
+    x: -8.5,
+    z: -5.5,
     w: 9,
-    d: 8,
+    d: 7,
     wallHeight: 3.3,
     roofStyle: 'flat_industrial',
+    rooftopWalkable: true,
     lampOffset: { x: 0, z: 0 },
   },
 ];
 
 // =========================================================================
-// 6 HANDCRAFTED CAMPAIGN STRONGHOLDS (64x52 -> 80x62 WITH INTERIORS)
+// 6 HANDCRAFTED LIVING OUTPOSTS (FAR CRY 3 VERTICALITY + CLASH 360° DROPS)
 // =========================================================================
 export const CAMPAIGN_LEVELS: LevelDef[] = [
-  // 1. OAKRIDGE CUL-DE-SAC (64x52)
+  // -----------------------------------------------------------------------
+  // MISSION 1: OUTPOST ZERO: HIGHWAY CHECK (SOLO START — BUILD FIRST HORDE!)
+  // -----------------------------------------------------------------------
   {
     id: 'r1_s1_oakridge',
     region: 1,
-    regionName: 'Suburban Quarantine Zone',
+    regionName: 'Sector 1 • Highway Quarantine',
     order: 1,
-    name: 'Oakridge Cul-de-Sac',
-    shortName: 'Oakridge',
+    name: 'Outpost Zero: Highway Check',
+    shortName: 'Outpost Zero',
+    forceSoloStart: true,
     soloFriendly: true,
     mapWidth: 64,
     mapDepth: 52,
     mapPin: { x: 20, y: 78 },
-    recommendedClasses: ['normie', 'brute'],
+    recommendedClasses: ['normie'],
     rewardSupplies: 45,
     rewardMutagen: 25,
-    briefingLine: 'Cut the shed generator or breach the west hoarding.',
-    radioAftermath: 'OAKRIDGE NET: Checkpoint One silent. Generator offline.',
-    playerSpawn: { x: 0, z: 22 },
-    stagingZones: [
-      { id: 'sz_oak_south', label: 'South Road', x: -5, z: 21, facingX: 0, facingZ: -1 },
-      { id: 'sz_oak_west', label: 'West Hedge', x: -27, z: 16, facingX: 0.4, facingZ: -1 },
-      { id: 'sz_oak_east', label: 'East Path', x: 27, z: 16, facingX: -0.4, facingZ: -1 },
+    startingC4: 1,
+    briefingLine: 'Go solo. Bite civilians by the campfires, cut the alarm, climb the roof.',
+    introBeats: [
+      {
+        id: 'm1_intro_1',
+        speaker: 'Sgt. Cole Mercer',
+        roleTag: 'ALPHA Z • SOLO INFILTRATION',
+        portrait: 'cole',
+        text: "Vance's highway roadblock. Unarmed work crews warming up by the campfires, three guards, one sniper on the tower. Easy start.",
+      },
+      {
+        id: 'm1_intro_2',
+        speaker: 'Sgt. Cole Mercer',
+        roleTag: 'TACTICAL NOTE',
+        portrait: 'cole',
+        text: "Slip past the guards, bite the civilians to turn my first squad, and disable that red alarm box before anyone calls reinforcements.",
+      },
     ],
+    victoryBeats: [
+      {
+        id: 'm1_win_1',
+        speaker: 'Sgt. Cole Mercer',
+        roleTag: 'MANIFEST RECOVERED',
+        portrait: 'cole',
+        text: "Got Vance's supply ledger. He moved the evacuation paperwork up to Millbrook Depot—and left my freshly turned volunteers without a supervisor.",
+      },
+      {
+        id: 'm1_win_2',
+        speaker: 'Maj. Mara Kess',
+        roleTag: 'ENCRYPTED RADIO CH. 1',
+        portrait: 'mara',
+        text: "Outpost Zero just went dark, Vance. Cut alarm wire, rooftop entry... that's Cole Mercer. Double the watch at Millbrook.",
+      },
+    ],
+    radioAftermath: 'CH. 1 KESS: Outpost Zero is down. Confirm Mercer is active in Sector 1.',
+    playerSpawn: { x: 0, z: 21.5 },
+    compoundBounds: { minX: -22, maxX: 22, minZ: -18, maxZ: 14 },
     buildings: OAK_BUILDINGS,
     obstacles: [
-      // Outer compound perimeter (x: -22..22, z: -18..14)
+      // Compound perimeter (x: -22..22, z: -18..14)
       { id: 'oak_wall_n', kind: 'wall_concrete', x: 0, z: -18, w: 44, d: 0.8, h: 3 },
       { id: 'oak_fence_wn', kind: 'fence_chainlink', x: -22, z: -10, w: 0.6, d: 14.8, h: 2.6 },
       {
@@ -429,7 +473,7 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         w: 0.8,
         d: 5,
         h: 2.6,
-        tagLabel: 'Cracked Hoarding',
+        tagLabel: 'Weak Timber Wall',
       },
       { id: 'oak_fence_ws', kind: 'fence_chainlink', x: -22, z: 8, w: 0.6, d: 10.8, h: 2.6 },
       { id: 'oak_fence_en', kind: 'fence_chainlink', x: 22, z: -9.5, w: 0.6, d: 15.8, h: 2.6 },
@@ -444,22 +488,48 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         d: 0.6,
         h: 2.6,
         locked: false,
-        tagLabel: 'Main Gate',
+        tagLabel: 'Checkpoint Gate',
       },
       { id: 'oak_fence_se', kind: 'fence_chainlink', x: 12.6, z: 14, w: 18.8, d: 0.6, h: 2.6 },
 
-      // Enterable building walls
+      // Enterable buildings
       ...buildRoomWalls(OAK_BUILDINGS[0], {
         south: { kind: 'door', width: 3.0, offset: 0 },
         east: { kind: 'door', width: 2.8, offset: 1 },
-        west: { kind: 'wall_wood_weak', width: 3.4, offset: 0, id: 'oak_house_weak', tagLabel: 'Boarded Window' },
+        west: { kind: 'wall_wood_weak', width: 3.4, offset: 0, id: 'oak_house_weak', tagLabel: 'Boarded Wall' },
       }),
       ...buildRoomWalls(OAK_BUILDINGS[1], {
         south: { kind: 'door', width: 2.8, offset: 0 },
         west: { kind: 'vent', width: 2.2, offset: 0, id: 'oak_shed_vent', tagLabel: 'Shed Vent' },
       }),
 
-      // Watch House interior props
+      // Climbable Ladders (Roof + Watchtower Sniper Post!)
+      {
+        id: 'oak_ladder_roof',
+        kind: 'ladder',
+        x: -4.2,
+        z: -3.5,
+        w: 1.0,
+        d: 0.6,
+        h: 3.6,
+        climbTargetY: 3.6,
+        climbTopPos: { x: -4.2, z: -5.5 },
+        tagLabel: 'Roof Ladder',
+      },
+      {
+        id: 'oak_ladder_tower',
+        kind: 'ladder',
+        x: 15,
+        z: 7.2,
+        w: 1.0,
+        d: 0.6,
+        h: 3.8,
+        climbTargetY: 3.8,
+        climbTopPos: { x: 15, z: 5 },
+        tagLabel: 'Sniper Tower Ladder',
+      },
+
+      // Watch House interior (Armory + Desk + Supply Cache)
       {
         id: 'oak_desk_1',
         kind: 'desk',
@@ -471,14 +541,15 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         interiorOfBuildingId: 'oak_bldg_house',
       },
       {
-        id: 'oak_locker_1',
-        kind: 'locker',
+        id: 'oak_armory_1',
+        kind: 'armory',
         x: -4.2,
         z: -12.2,
         w: 2.2,
-        d: 1.0,
-        h: 2.2,
+        d: 1.4,
+        h: 2.0,
         interiorOfBuildingId: 'oak_bldg_house',
+        tagLabel: 'Outpost Armory (C4)',
       },
       {
         id: 'oak_cache_1',
@@ -489,10 +560,10 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         d: 1.4,
         h: 1.1,
         interiorOfBuildingId: 'oak_bldg_house',
-        tagLabel: 'Clinic Stash',
+        tagLabel: 'Supply Stash',
       },
 
-      // Utility Shed interior props (Generator inside!)
+      // Utility Shed interior (Generator powering Sniper Watchtower)
       {
         id: 'oak_gen_1',
         kind: 'generator',
@@ -516,11 +587,37 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         interiorOfBuildingId: 'oak_bldg_shed',
       },
 
-      // Courtyard & Exterior cover
-      { id: 'oak_hedge_sw', kind: 'hedge', x: -11, z: 17.8, w: 6, d: 1.4, h: 1.3 },
-      { id: 'oak_hedge_se', kind: 'hedge', x: 11, z: 17.8, w: 6, d: 1.4, h: 1.3 },
-      { id: 'oak_hedge_e', kind: 'hedge', x: 25.5, z: 1, w: 1.6, d: 4.5, h: 1.3 },
-      { id: 'oak_dumpster_ext', kind: 'dumpster', x: -26, z: 5, w: 2.4, d: 3.6, h: 1.7 },
+      // Living Outpost Props: 2 Campfires, 1 Alarm Post, Watchtower, Propane, Cover
+      {
+        id: 'oak_fire_w',
+        kind: 'campfire',
+        x: -15,
+        z: 5.5,
+        w: 1.8,
+        d: 1.8,
+        h: 0.5,
+        tagLabel: 'West Campfire',
+      },
+      {
+        id: 'oak_fire_e',
+        kind: 'campfire',
+        x: 9,
+        z: -1.5,
+        w: 1.8,
+        d: 1.8,
+        h: 0.5,
+        tagLabel: 'East Campfire',
+      },
+      {
+        id: 'oak_alarm_1',
+        kind: 'alarm_post',
+        x: -0.5,
+        z: -1.5,
+        w: 1.0,
+        d: 1.0,
+        h: 2.6,
+        tagLabel: 'Outpost Alarm',
+      },
       {
         id: 'oak_tower_1',
         kind: 'watchtower',
@@ -529,23 +626,62 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         w: 3.2,
         d: 3.2,
         h: 5.8,
-        tagLabel: 'Spotlight Tower',
+        tagLabel: 'Sniper Post',
       },
       {
         id: 'oak_propane_1',
         kind: 'propane',
-        x: -12,
-        z: 4,
+        x: -10,
+        z: 3.5,
         w: 1.2,
         d: 1.2,
         h: 1.4,
-        tagLabel: 'Propane',
+        tagLabel: 'Propane Tank',
       },
-      { id: 'oak_suv', kind: 'vehicle', x: 6.5, z: 4.5, w: 4.6, d: 2.2, h: 1.8 },
-      { id: 'oak_crates', kind: 'crate', x: -5.5, z: 6.5, w: 2.6, d: 2.2, h: 1.6 },
+      { id: 'oak_suv', kind: 'vehicle', x: 6.5, z: 5.5, w: 4.6, d: 2.2, h: 1.8 },
+      { id: 'oak_crates', kind: 'crate', x: -5.5, z: 8, w: 2.6, d: 2.2, h: 1.6 },
       { id: 'oak_dumpster_in', kind: 'dumpster', x: -18.5, z: -13, w: 2.4, d: 3.2, h: 1.6 },
+      { id: 'oak_hedge_sw', kind: 'hedge', x: -11, z: 17.6, w: 6, d: 1.4, h: 1.3 },
+      { id: 'oak_hedge_se', kind: 'hedge', x: 11, z: 17.6, w: 6, d: 1.4, h: 1.3 },
+      { id: 'oak_hedge_e', kind: 'hedge', x: 25.5, z: 1, w: 1.6, d: 4.5, h: 1.3 },
+      { id: 'oak_dumpster_ext', kind: 'dumpster', x: -26, z: 5, w: 2.4, d: 3.6, h: 1.7 },
     ],
     guards: [
+      // 3 Unarmed Civilians (prime targets to silently bite and start your horde!)
+      {
+        id: 'oak_civ_1',
+        archetype: 'civilian',
+        campfireId: 'oak_fire_w',
+        patrol: [
+          { x: -17.5, z: 5.5 },
+          { x: -17.5, z: 8.5 },
+        ],
+        visionRange: 7.5,
+        visionHalfAngleDeg: 34,
+      },
+      {
+        id: 'oak_civ_2',
+        archetype: 'civilian',
+        campfireId: 'oak_fire_w',
+        patrol: [
+          { x: -15, z: 9.2 },
+          { x: -11.5, z: 9.2 },
+        ],
+        visionRange: 7.5,
+        visionHalfAngleDeg: 34,
+      },
+      {
+        id: 'oak_civ_3',
+        archetype: 'civilian',
+        campfireId: 'oak_fire_e',
+        patrol: [
+          { x: 11.8, z: -1.5 },
+          { x: 11.8, z: 1.5 },
+        ],
+        visionRange: 7.5,
+        visionHalfAngleDeg: 34,
+      },
+      // 3 Armed Guards + 1 Watchtower Sniper
       {
         id: 'oak_g_indoor',
         archetype: 'guard',
@@ -563,93 +699,99 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         id: 'oak_g1',
         archetype: 'guard',
         patrol: [
-          { x: -2, z: 11 },
-          { x: 3, z: 11 },
-          { x: 3, z: 0.5 },
-          { x: -2, z: 0.5 },
+          { x: -2.2, z: 11 },
+          { x: 2.5, z: 11 },
+          { x: 2.5, z: 1.5 },
+          { x: -2.2, z: 1.5 },
         ],
         alertPatrol: [
           { x: 0, z: 11.5 },
-          { x: 3, z: 8 },
-          { x: -2.5, z: 8 },
+          { x: 2.5, z: 8 },
+          { x: -2.2, z: 8 },
         ],
-        visionRange: 11,
+        visionRange: 10.5,
         visionHalfAngleDeg: 32,
       },
       {
         id: 'oak_g2',
         archetype: 'guard',
         patrol: [
-          { x: -16.5, z: 9 },
-          { x: -16.5, z: -1.5 },
-          { x: -9, z: -1.5 },
-          { x: -16.5, z: -1.5 },
-        ],
-        visionRange: 11,
-        visionHalfAngleDeg: 32,
-      },
-      {
-        id: 'oak_g3',
-        archetype: 'guard',
-        patrol: [
-          { x: 12.5, z: -3.5 },
-          { x: 12.5, z: 1.2 },
-          { x: 6, z: 1.2 },
-          { x: 12.5, z: 1.2 },
-        ],
-        visionRange: 10.5,
-        visionHalfAngleDeg: 32,
-      },
-      {
-        id: 'oak_g4',
-        archetype: 'guard',
-        patrol: [
-          { x: 1, z: -9 },
+          { x: 1.5, z: -9 },
           { x: 5.5, z: -9 },
-          { x: 5.5, z: -2.5 },
-          { x: 1, z: -2.5 },
+          { x: 5.5, z: -3.5 },
+          { x: 1.5, z: -3.5 },
         ],
         visionRange: 10.5,
         visionHalfAngleDeg: 30,
       },
       {
-        id: 'oak_g_tower',
-        archetype: 'guard',
+        id: 'oak_sniper_tower',
+        archetype: 'sniper',
         watchtowerId: 'oak_tower_1',
         patrol: [{ x: 15, z: 5 }],
-        visionRange: 16,
-        visionHalfAngleDeg: 26,
+        visionRange: 16.5,
+        visionHalfAngleDeg: 24,
       },
     ],
   },
 
-  // 2. MILLBROOK STRIP MALL DEPOT (68x54)
+  // -----------------------------------------------------------------------
+  // MISSION 2: MILLBROOK SUPPLY DEPOT (UNLOOOKS MUTAGEN BENCH + PISTOL!)
+  // -----------------------------------------------------------------------
   {
     id: 'r1_s2_strip_mall',
     region: 1,
-    regionName: 'Suburban Quarantine Zone',
+    regionName: 'Sector 1 • Highway Quarantine',
     order: 2,
-    name: 'Millbrook Strip Mall',
+    name: 'Millbrook Supply Depot',
     shortName: 'Millbrook',
     soloFriendly: true,
     mapWidth: 68,
     mapDepth: 54,
     mapPin: { x: 38, y: 58 },
-    recommendedClasses: ['crawler', 'brute'],
+    recommendedClasses: ['normie', 'crawler'],
     rewardSupplies: 60,
     rewardMutagen: 35,
-    unlocksWeaponNote: 'Unlocks Suppressed .22 blueprint.',
-    briefingLine: 'Slip a Crawler through the west drain to pop the locked gate.',
-    radioAftermath: 'DISPATCH: Millbrook Depot dark. Armory cache gone.',
-    playerSpawn: { x: 0, z: 23 },
-    stagingZones: [
-      { id: 'sz_mall_front', label: 'Lot Median', x: -5, z: 21.8, facingX: 0, facingZ: -1 },
-      { id: 'sz_mall_vent', label: 'West Drain', x: -29, z: 16, facingX: 0.4, facingZ: -1 },
-      { id: 'sz_mall_alley', label: 'East Alley', x: 29, z: 16, facingX: -0.4, facingZ: -1 },
+    startingC4: 1,
+    unlocksWeaponNote: 'Unlocks Mutagen Bench & Suppressed .22 Pistol.',
+    briefingLine: 'Drop your first horde from any perimeter side. Raid the armory for Elena’s transfer log.',
+    introBeats: [
+      {
+        id: 'm2_intro_1',
+        speaker: 'Sgt. Cole Mercer',
+        roleTag: 'ALPHA Z • 360° PERIMETER DROP',
+        portrait: 'cole',
+        text: "Millbrook Depot. Vance's quartermasters built a locked yard around a strip mall—which means my new crew can hit any fence we want.",
+      },
+      {
+        id: 'm2_intro_2',
+        speaker: 'Capt. Dale Vance',
+        roleTag: 'INTERCEPTED RADIO',
+        portrait: 'dale',
+        text: "Millbrook, keep the security office bolted! If Mercer gets my suppressed sidearm out of the armory, I am docking everyone's coffee ration.",
+      },
     ],
+    victoryBeats: [
+      {
+        id: 'm2_win_1',
+        speaker: 'Sgt. Cole Mercer',
+        roleTag: 'ARMORY RECOVERED',
+        portrait: 'cole',
+        text: "Suppressed .22 schematic and a crate of Halcyon mutagen jars. Plus a shipping slip: Vance ran back to Pinecrest with Elena's evacuation folder.",
+      },
+      {
+        id: 'm2_win_2',
+        speaker: 'Sgt. Cole Mercer',
+        roleTag: 'LAIR UPDATE',
+        portrait: 'cole',
+        text: "Mutagen Bench is live back at the garage. Time to turn a few slow walkers into Crawlers and Brutes.",
+      },
+    ],
+    radioAftermath: 'SECTOR 1 NET: Millbrook Depot lost. Security armory stripped clean.',
+    playerSpawn: { x: 0, z: 22.5 },
+    compoundBounds: { minX: -24, maxX: 24, minZ: -19, maxZ: 15 },
     buildings: MALL_BUILDINGS,
     obstacles: [
-      // Outer compound perimeter (x: -24..24, z: -19..15)
       { id: 'mall_wall_n', kind: 'wall_concrete', x: 0, z: -19, w: 48, d: 0.8, h: 3.2 },
       { id: 'mall_fence_wn', kind: 'fence_chainlink', x: -24, z: -7.5, w: 0.6, d: 21.8, h: 2.6 },
       {
@@ -663,7 +805,6 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         tagLabel: 'Drain Vent → Gate',
       },
       { id: 'mall_fence_ws', kind: 'fence_chainlink', x: -24, z: 10.4, w: 0.6, d: 8.0, h: 2.6 },
-
       { id: 'mall_fence_en', kind: 'fence_chainlink', x: 24, z: -8, w: 0.6, d: 20.8, h: 2.6 },
       {
         id: 'mall_weak_east',
@@ -676,7 +817,6 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         tagLabel: 'Alley Barricade',
       },
       { id: 'mall_fence_es', kind: 'fence_chainlink', x: 24, z: 11, w: 0.6, d: 6.8, h: 2.6 },
-
       { id: 'mall_fence_sw', kind: 'fence_chainlink', x: -16.2, z: 15, w: 15.6, d: 0.6, h: 2.6 },
       {
         id: 'mall_gate_south',
@@ -693,7 +833,6 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
       { id: 'mall_fence_sm', kind: 'fence_chainlink', x: 8, z: 15, w: 19.2, d: 0.6, h: 2.6 },
       { id: 'mall_hedge_gap', kind: 'hedge', x: 20.8, z: 15, w: 5.6, d: 1.2, h: 1.2 },
 
-      // Enterable building walls
       ...buildRoomWalls(MALL_BUILDINGS[0], {
         south: { kind: 'door', width: 3.0, offset: 0 },
         east: { kind: 'door', width: 2.8, offset: 0 },
@@ -705,7 +844,33 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         north: { kind: 'vent', width: 2.2, offset: 2, id: 'mall_office_vent', tagLabel: 'Office Vent' },
       }),
 
-      // Dry Cleaners interior
+      // Climbable Ladders (Cleaners roof + Breezeway Sniper Tower)
+      {
+        id: 'mall_ladder_roof',
+        kind: 'ladder',
+        x: -16.5,
+        z: -4.5,
+        w: 1.0,
+        d: 0.6,
+        h: 3.8,
+        climbTargetY: 3.8,
+        climbTopPos: { x: -16.5, z: -6.5 },
+        tagLabel: 'Roof Ladder',
+      },
+      {
+        id: 'mall_ladder_tower',
+        kind: 'ladder',
+        x: 0,
+        z: -7.8,
+        w: 1.0,
+        d: 0.6,
+        h: 3.8,
+        climbTargetY: 3.8,
+        climbTopPos: { x: 0, z: -10 },
+        tagLabel: 'Tower Ladder',
+      },
+
+      // Interiors
       {
         id: 'mall_desk_1',
         kind: 'desk',
@@ -725,10 +890,8 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         d: 1.4,
         h: 1.1,
         interiorOfBuildingId: 'mall_bldg_cleaners',
-        tagLabel: 'Supply Crate',
+        tagLabel: 'Ration Crate',
       },
-
-      // Security Office interior (Generator + Armory Cache!)
       {
         id: 'mall_desk_2',
         kind: 'desk',
@@ -752,46 +915,66 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         tagLabel: 'Lot Breaker',
       },
       {
-        id: 'mall_cache_2',
-        kind: 'supply_cache',
-        x: 16.8,
+        id: 'mall_armory_1',
+        kind: 'armory',
+        x: 16.6,
         z: -7.2,
-        w: 1.8,
+        w: 2.2,
         d: 1.4,
-        h: 1.1,
+        h: 2.0,
         interiorOfBuildingId: 'mall_bldg_office',
-        tagLabel: 'Armory Stash',
+        tagLabel: 'Security Armory',
       },
 
-      // Exterior & Lot Props
+      // Campfires, Alarm, Watchtower & Lot Props
+      { id: 'mall_fire_1', kind: 'campfire', x: -16.5, z: 6.5, w: 1.8, d: 1.8, h: 0.5, tagLabel: 'West Fire' },
+      { id: 'mall_fire_2', kind: 'campfire', x: 15.5, z: 6.5, w: 1.8, d: 1.8, h: 0.5, tagLabel: 'East Fire' },
+      { id: 'mall_alarm_1', kind: 'alarm_post', x: 0.5, z: 3.5, w: 1.0, d: 1.0, h: 2.6, tagLabel: 'Lot Alarm' },
+      { id: 'mall_tower_1', kind: 'watchtower', x: 0, z: -10, w: 3.2, d: 3.2, h: 5.8, tagLabel: 'Sniper Tower' },
+      { id: 'mall_truck', kind: 'vehicle', x: -11, z: 1.5, w: 5.6, d: 2.6, h: 2.6 },
+      { id: 'mall_crates', kind: 'crate', x: 10.5, z: 1.5, w: 3.4, d: 2.6, h: 1.9 },
+      { id: 'mall_propane_1', kind: 'propane', x: 4.5, z: 1.5, w: 1.2, d: 1.2, h: 1.4, tagLabel: 'Propane' },
+      { id: 'mall_dumpster_in', kind: 'dumpster', x: -20, z: 11.5, w: 2.4, d: 3.2, h: 1.6 },
       { id: 'mall_sedan_ext', kind: 'vehicle', x: -13, z: 19.2, w: 4.6, d: 2.2, h: 1.6 },
       { id: 'mall_hedge_ext', kind: 'hedge', x: 9, z: 19.2, w: 6, d: 1.4, h: 1.3 },
       { id: 'mall_dumpster_ext', kind: 'dumpster', x: 28, z: 5, w: 2.4, d: 3.6, h: 1.7 },
-      {
-        id: 'mall_tower_1',
-        kind: 'watchtower',
-        x: 0,
-        z: -10,
-        w: 3.2,
-        d: 3.2,
-        h: 5.8,
-        tagLabel: 'Breezeway Tower',
-      },
-      { id: 'mall_truck', kind: 'vehicle', x: -12, z: 2.5, w: 5.6, d: 2.6, h: 2.6 },
-      { id: 'mall_crates', kind: 'crate', x: 11, z: 2.5, w: 3.4, d: 2.6, h: 1.9 },
-      {
-        id: 'mall_propane_1',
-        kind: 'propane',
-        x: 4.5,
-        z: 1.5,
-        w: 1.2,
-        d: 1.2,
-        h: 1.4,
-        tagLabel: 'Propane',
-      },
-      { id: 'mall_dumpster_in', kind: 'dumpster', x: -19, z: 10.5, w: 2.4, d: 3.2, h: 1.6 },
     ],
     guards: [
+      // 3 Civilians
+      {
+        id: 'mall_civ_1',
+        archetype: 'civilian',
+        campfireId: 'mall_fire_1',
+        patrol: [
+          { x: -19.5, z: 6.5 },
+          { x: -19.5, z: 3.5 },
+        ],
+        visionRange: 7.5,
+        visionHalfAngleDeg: 34,
+      },
+      {
+        id: 'mall_civ_2',
+        archetype: 'civilian',
+        campfireId: 'mall_fire_2',
+        patrol: [
+          { x: 18.5, z: 6.5 },
+          { x: 18.5, z: 9.5 },
+        ],
+        visionRange: 7.5,
+        visionHalfAngleDeg: 34,
+      },
+      {
+        id: 'mall_civ_3',
+        archetype: 'civilian',
+        campfireId: 'mall_fire_2',
+        patrol: [
+          { x: 15.5, z: 9.8 },
+          { x: 12, z: 9.8 },
+        ],
+        visionRange: 7.5,
+        visionHalfAngleDeg: 34,
+      },
+      // Indoor + Courtyard Defenders
       {
         id: 'mall_g_in1',
         archetype: 'guard',
@@ -839,10 +1022,10 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         id: 'mall_g1',
         archetype: 'guard',
         patrol: [
-          { x: -19.5, z: 5 },
-          { x: -19.5, z: -2.2 },
-          { x: -6, z: -2.2 },
-          { x: -19.5, z: -2.2 },
+          { x: -19.5, z: -1.5 },
+          { x: -5, z: -1.5 },
+          { x: -5, z: -3.2 },
+          { x: -19.5, z: -3.2 },
         ],
         visionRange: 11,
         visionHalfAngleDeg: 32,
@@ -851,44 +1034,34 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         id: 'mall_g2',
         archetype: 'guard',
         patrol: [
-          { x: 18, z: 10.5 },
-          { x: 18, z: 0.5 },
-          { x: 16, z: -2.5 },
-          { x: 18, z: 0.5 },
+          { x: 4, z: -3.2 },
+          { x: 18.5, z: -3.2 },
+          { x: 18.5, z: -1.2 },
+          { x: 4, z: -1.2 },
         ],
         visionRange: 11,
         visionHalfAngleDeg: 32,
       },
       {
-        id: 'mall_g3',
-        archetype: 'guard',
-        patrol: [
-          { x: -2, z: -2.5 },
-          { x: 8, z: -2.5 },
-          { x: 8, z: -0.5 },
-          { x: -2, z: -0.5 },
-        ],
-        visionRange: 10.5,
-        visionHalfAngleDeg: 32,
-      },
-      {
-        id: 'mall_g_tower',
-        archetype: 'guard',
+        id: 'mall_sniper_tower',
+        archetype: 'sniper',
         watchtowerId: 'mall_tower_1',
         patrol: [{ x: 0, z: -10 }],
-        visionRange: 16,
-        visionHalfAngleDeg: 26,
+        visionRange: 17,
+        visionHalfAngleDeg: 24,
       },
     ],
   },
 
-  // 3. PINECREST HOA COMPOUND (72x56 — NEMESIS: DALE VANCE)
+  // -----------------------------------------------------------------------
+  // MISSION 3: PINECREST OFFICER COMPOUND (NEMESIS 1: CAPT. DALE VANCE)
+  // -----------------------------------------------------------------------
   {
     id: 'r1_s3_pinecrest_hoa',
     region: 1,
-    regionName: 'Suburban Quarantine Zone',
+    regionName: 'Sector 1 • Highway Quarantine',
     order: 3,
-    name: 'Pinecrest HOA Compound',
+    name: 'Pinecrest Officer Compound',
     shortName: 'Pinecrest',
     soloFriendly: false,
     mapWidth: 72,
@@ -897,18 +1070,46 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
     recommendedClasses: ['brute', 'crawler', 'normie'],
     rewardSupplies: 75,
     rewardMutagen: 45,
+    startingC4: 2,
     nemesisId: 'dale',
-    briefingLine: 'Dale Vance holds the clubhouse. Hit both wings before he bolts.',
-    radioAftermath: 'ALERT: Pinecrest Estates fallen. Lt. Kess taking Sector 2.',
-    playerSpawn: { x: 0, z: 24 },
-    stagingZones: [
-      { id: 'sz_hoa_main', label: 'Estate Arch', x: 0, z: 22, facingX: 0, facingZ: -1 },
-      { id: 'sz_hoa_west', label: 'West Berm', x: -31, z: 16, facingX: 0.4, facingZ: -1 },
-      { id: 'sz_hoa_east', label: 'East Drain', x: 31, z: 16, facingX: -0.4, facingZ: -1 },
+    briefingLine: 'Capt. Dale Vance holds Elena’s transfer folder inside the Clubhouse.',
+    introBeats: [
+      {
+        id: 'm3_intro_1',
+        speaker: 'Capt. Dale Vance',
+        roleTag: 'MEGAPHONE • PINECREST COMPOUND',
+        portrait: 'dale',
+        text: "Mercer! I know you're lurking in the hydrangeas! You never returned your range goggles in '22 and you're not getting into my clubhouse now!",
+      },
+      {
+        id: 'm3_intro_2',
+        speaker: 'Sgt. Cole Mercer',
+        roleTag: 'ALPHA Z • 4TH RECON',
+        portrait: 'cole',
+        text: "Two alarms, one sniper tower, and Dale hiding behind his own supply clerks. Cut the alarms or blow the cedar fence with C4.",
+      },
     ],
+    victoryBeats: [
+      {
+        id: 'm3_win_1',
+        speaker: 'Sgt. Cole Mercer',
+        roleTag: 'EVAC FOLDER RECOVERED',
+        portrait: 'cole',
+        text: "Found Elena's transfer orders. Major Kess moved her straight into Sector 2—past Substation 4's power fence.",
+      },
+      {
+        id: 'm3_win_2',
+        speaker: 'Maj. Mara Kess',
+        roleTag: 'RADIO CH. 1 • SECTOR 2',
+        portrait: 'mara',
+        text: "Good work dismantling Vance, Cole. I won't pretend I'm sad about the paperwork. Come to Sector 2—let's see if Recon still has it.",
+      },
+    ],
+    radioAftermath: 'SECTOR 1 FALLEN: Pinecrest Officer Compound breached. Sector 2 on high alert.',
+    playerSpawn: { x: 0, z: 23.5 },
+    compoundBounds: { minX: -26, maxX: 26, minZ: -20, maxZ: 16 },
     buildings: HOA_BUILDINGS,
     obstacles: [
-      // Outer compound perimeter (x: -26..26, z: -20..16)
       { id: 'hoa_wall_n', kind: 'wall_concrete', x: 0, z: -20, w: 52, d: 0.8, h: 3.2 },
       { id: 'hoa_wall_wn', kind: 'wall_concrete', x: -26, z: -11, w: 0.8, d: 16.8, h: 3.0 },
       {
@@ -922,7 +1123,6 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         tagLabel: 'Cedar Fence',
       },
       { id: 'hoa_fence_ws', kind: 'fence_chainlink', x: -26, z: 9.8, w: 0.6, d: 11.2, h: 2.8 },
-
       { id: 'hoa_fence_en', kind: 'fence_chainlink', x: 26, z: -9.5, w: 0.6, d: 19.8, h: 2.8 },
       {
         id: 'hoa_vent_east',
@@ -935,7 +1135,6 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         tagLabel: 'Pool Vent → Gate',
       },
       { id: 'hoa_fence_es', kind: 'fence_chainlink', x: 26, z: 10, w: 0.6, d: 10.8, h: 2.8 },
-
       { id: 'hoa_wall_sw', kind: 'wall_concrete', x: -14.8, z: 16, w: 22.4, d: 0.8, h: 2.8 },
       {
         id: 'hoa_gate_south',
@@ -947,11 +1146,10 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         h: 3.0,
         locked: true,
         linkedVentId: 'hoa_vent_east',
-        tagLabel: 'HOA Main Gate',
+        tagLabel: 'Compound Gate',
       },
       { id: 'hoa_wall_se', kind: 'wall_concrete', x: 14.8, z: 16, w: 22.4, d: 0.8, h: 2.8 },
 
-      // Enterable building walls
       ...buildRoomWalls(HOA_BUILDINGS[0], {
         south: { kind: 'door', width: 3.4, offset: 0 },
         west: { kind: 'door', width: 2.8, offset: 0 },
@@ -963,7 +1161,33 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         east: { kind: 'vent', width: 2.2, offset: 0, id: 'hoa_pool_vent', tagLabel: 'Pool Vent' },
       }),
 
-      // Clubhouse interior props
+      // Climbable Ladders (Pool House Roof + HOA Watchtower)
+      {
+        id: 'hoa_ladder_pool',
+        kind: 'ladder',
+        x: 17,
+        z: 9.0,
+        w: 1.0,
+        d: 0.6,
+        h: 3.4,
+        climbTargetY: 3.4,
+        climbTopPos: { x: 17, z: 6.5 },
+        tagLabel: 'Pool Roof Ladder',
+      },
+      {
+        id: 'hoa_ladder_tower',
+        kind: 'ladder',
+        x: -18,
+        z: -9.8,
+        w: 1.0,
+        d: 0.6,
+        h: 3.8,
+        climbTargetY: 3.8,
+        climbTopPos: { x: -18, z: -12 },
+        tagLabel: 'Tower Ladder',
+      },
+
+      // Clubhouse interior (Armory + Desk + Supply Cache)
       {
         id: 'hoa_desk_1',
         kind: 'desk',
@@ -975,14 +1199,15 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         interiorOfBuildingId: 'hoa_bldg_clubhouse',
       },
       {
-        id: 'hoa_locker_1',
-        kind: 'locker',
-        x: -7.5,
-        z: -14.5,
-        w: 2.4,
-        d: 1.0,
-        h: 2.2,
+        id: 'hoa_armory_1',
+        kind: 'armory',
+        x: -7.2,
+        z: -14.2,
+        w: 2.2,
+        d: 1.4,
+        h: 2.0,
         interiorOfBuildingId: 'hoa_bldg_clubhouse',
+        tagLabel: 'Officer Armory',
       },
       {
         id: 'hoa_cache_1',
@@ -993,10 +1218,10 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         d: 1.4,
         h: 1.1,
         interiorOfBuildingId: 'hoa_bldg_clubhouse',
-        tagLabel: 'HOA Treasury',
+        tagLabel: 'Evac Manifest',
       },
 
-      // Pool House interior props
+      // Pool House interior
       {
         id: 'hoa_cache_2',
         kind: 'supply_cache',
@@ -1019,20 +1244,12 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         interiorOfBuildingId: 'hoa_bldg_poolhouse',
       },
 
-      // Courtyard & Exterior cover
-      { id: 'hoa_hedge_sw', kind: 'hedge', x: -12, z: 20, w: 6.4, d: 1.4, h: 1.4 },
-      { id: 'hoa_hedge_se', kind: 'hedge', x: 12, z: 20, w: 6.4, d: 1.4, h: 1.4 },
-      { id: 'hoa_dumpster_ext', kind: 'dumpster', x: -30.5, z: 5, w: 2.4, d: 3.6, h: 1.7 },
-      {
-        id: 'hoa_tower_1',
-        kind: 'watchtower',
-        x: -18,
-        z: -12,
-        w: 3.2,
-        d: 3.2,
-        h: 6.0,
-        tagLabel: 'HOA Spotlight',
-      },
+      // Campfires, Dual Alarms, Watchtower, Props
+      { id: 'hoa_fire_w', kind: 'campfire', x: -18, z: 9, w: 1.8, d: 1.8, h: 0.5, tagLabel: 'West Campfire' },
+      { id: 'hoa_fire_e', kind: 'campfire', x: 16, z: -10, w: 1.8, d: 1.8, h: 0.5, tagLabel: 'Patio Fire' },
+      { id: 'hoa_alarm_w', kind: 'alarm_post', x: -11, z: 2.5, w: 1.0, d: 1.0, h: 2.6, tagLabel: 'West Alarm' },
+      { id: 'hoa_alarm_e', kind: 'alarm_post', x: 9.5, z: 4, w: 1.0, d: 1.0, h: 2.6, tagLabel: 'East Alarm' },
+      { id: 'hoa_tower_1', kind: 'watchtower', x: -18, z: -12, w: 3.2, d: 3.2, h: 6.0, tagLabel: 'Sniper Tower' },
       {
         id: 'hoa_gen_1',
         kind: 'generator',
@@ -1044,36 +1261,55 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         powersIds: ['hoa_tower_1'],
         tagLabel: 'Club Generator',
       },
-      { id: 'hoa_pickup', kind: 'vehicle', x: -7, z: -1, w: 4.8, d: 2.4, h: 2.0, tagLabel: "Dale's Truck" },
-      {
-        id: 'hoa_propane_1',
-        kind: 'propane',
-        x: -14,
-        z: 6.5,
-        w: 1.2,
-        d: 1.2,
-        h: 1.4,
-        tagLabel: 'BBQ Tank',
-      },
-      {
-        id: 'hoa_propane_2',
-        kind: 'propane',
-        x: 11,
-        z: -4,
-        w: 1.2,
-        d: 1.2,
-        h: 1.4,
-        tagLabel: 'Heater Tank',
-      },
+      { id: 'hoa_pickup', kind: 'vehicle', x: -7, z: -1, w: 4.8, d: 2.4, h: 2.0, tagLabel: "Vance's Rig" },
+      { id: 'hoa_propane_1', kind: 'propane', x: -14, z: 6.5, w: 1.2, d: 1.2, h: 1.4, tagLabel: 'BBQ Tank' },
+      { id: 'hoa_propane_2', kind: 'propane', x: 11, z: -4, w: 1.2, d: 1.2, h: 1.4, tagLabel: 'Heater Tank' },
       { id: 'hoa_hedge_in_w', kind: 'hedge', x: -8.5, z: 11, w: 4.6, d: 1.4, h: 1.3 },
       { id: 'hoa_hedge_in_e', kind: 'hedge', x: 8.5, z: 11, w: 4.6, d: 1.4, h: 1.3 },
-      { id: 'hoa_crates', kind: 'crate', x: 17, z: -12, w: 3.4, d: 2.6, h: 1.8 },
+      { id: 'hoa_hedge_sw', kind: 'hedge', x: -12, z: 19.8, w: 6.4, d: 1.4, h: 1.4 },
+      { id: 'hoa_hedge_se', kind: 'hedge', x: 12, z: 19.8, w: 6.4, d: 1.4, h: 1.4 },
+      { id: 'hoa_dumpster_ext', kind: 'dumpster', x: -30.5, z: 5, w: 2.4, d: 3.6, h: 1.7 },
     ],
     guards: [
+      // 3 Civilians
+      {
+        id: 'hoa_civ_1',
+        archetype: 'civilian',
+        campfireId: 'hoa_fire_w',
+        patrol: [
+          { x: -21, z: 9 },
+          { x: -21, z: 12.5 },
+        ],
+        visionRange: 7.5,
+        visionHalfAngleDeg: 34,
+      },
+      {
+        id: 'hoa_civ_2',
+        archetype: 'civilian',
+        campfireId: 'hoa_fire_e',
+        patrol: [
+          { x: 19, z: -10 },
+          { x: 19, z: -13 },
+        ],
+        visionRange: 7.5,
+        visionHalfAngleDeg: 34,
+      },
+      {
+        id: 'hoa_civ_3',
+        archetype: 'civilian',
+        campfireId: 'hoa_fire_e',
+        patrol: [
+          { x: 16, z: -13.2 },
+          { x: 12.5, z: -13.2 },
+        ],
+        visionRange: 7.5,
+        visionHalfAngleDeg: 34,
+      },
+      // Nemesis 1 + Defenders
       {
         id: 'hoa_dale',
         archetype: 'nemesis_dale',
-        name: 'Dale Vance',
+        name: 'Capt. Dale Vance',
         interiorOfBuildingId: 'hoa_bldg_clubhouse',
         patrol: [
           { x: -6.5, z: -10 },
@@ -1134,10 +1370,10 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         id: 'hoa_g2',
         archetype: 'guard',
         patrol: [
-          { x: -20, z: 10.5 },
-          { x: -20, z: 1.5 },
-          { x: -13.5, z: 1.5 },
-          { x: -20, z: 1.5 },
+          { x: -20, z: 4.5 },
+          { x: -20, z: 0.5 },
+          { x: -13.5, z: 0.5 },
+          { x: -20, z: 0.5 },
         ],
         visionRange: 11,
         visionHalfAngleDeg: 32,
@@ -1148,42 +1384,32 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         patrol: [
           { x: 14, z: -2.5 },
           { x: 22, z: -2.5 },
-          { x: 22, z: -7.5 },
-          { x: 14, z: -7.5 },
+          { x: 22, z: -6.5 },
+          { x: 14, z: -6.5 },
         ],
         visionRange: 11,
         visionHalfAngleDeg: 32,
       },
       {
-        id: 'hoa_g4',
-        archetype: 'guard',
-        patrol: [
-          { x: -14, z: -7.5 },
-          { x: -14, z: -15.5 },
-          { x: -12, z: -15.5 },
-          { x: -12, z: -7.5 },
-        ],
-        visionRange: 10.5,
-        visionHalfAngleDeg: 30,
-      },
-      {
-        id: 'hoa_g_tower',
-        archetype: 'guard',
+        id: 'hoa_sniper_tower',
+        archetype: 'sniper',
         watchtowerId: 'hoa_tower_1',
         patrol: [{ x: -18, z: -12 }],
-        visionRange: 17,
-        visionHalfAngleDeg: 26,
+        visionRange: 18,
+        visionHalfAngleDeg: 24,
       },
     ],
   },
 
-  // 4. SUBSTATION 4 POWER YARD (72x56 — SOLO-FRIENDLY LIGHTING)
+  // -----------------------------------------------------------------------
+  // MISSION 4: SUBSTATION 4 POWER GRID (SOLO-FRIENDLY, UNLOCKS SHOTGUN!)
+  // -----------------------------------------------------------------------
   {
     id: 'r2_s4_substation',
     region: 2,
-    regionName: 'Municipal Containment Sector',
+    regionName: 'Sector 2 • Municipal Containment',
     order: 4,
-    name: 'Substation 4 Power Yard',
+    name: 'Substation 4 Power Grid',
     shortName: 'Substation 4',
     soloFriendly: true,
     mapWidth: 72,
@@ -1192,18 +1418,46 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
     recommendedClasses: ['crawler', 'brute'],
     rewardSupplies: 85,
     rewardMutagen: 50,
-    unlocksWeaponNote: 'Unlocks Trench Shotgun blueprint.',
-    briefingLine: 'Kill both breakers to blind the sniper and searchlights.',
-    radioAftermath: 'GRID CONTROL: Substation 4 tripped offline. Redirect to Freight.',
-    playerSpawn: { x: 0, z: 24 },
-    stagingZones: [
-      { id: 'sz_sub_south', label: 'South Ditch', x: -6, z: 22, facingX: 0, facingZ: -1 },
-      { id: 'sz_sub_west', label: 'West Trench', x: -31, z: 16, facingX: 0.4, facingZ: -1 },
-      { id: 'sz_sub_east', label: 'East Cut', x: 31, z: 16, facingX: -0.4, facingZ: -1 },
+    startingC4: 2,
+    unlocksWeaponNote: 'Unlocks Breach Trench Shotgun.',
+    briefingLine: 'Black out both breakers, drop the rooftop sniper, loot the control armory.',
+    introBeats: [
+      {
+        id: 'm4_intro_1',
+        speaker: 'Maj. Mara Kess',
+        roleTag: 'RADIO CH. 1 • FORMER 4TH RECON XO',
+        portrait: 'mara',
+        text: "Welcome to Sector 2, Sergeant. I wired Substation 4 myself. Touch a floodlight and my rooftop sniper will put you back in the mud.",
+      },
+      {
+        id: 'm4_intro_2',
+        speaker: 'Sgt. Cole Mercer',
+        roleTag: 'ALPHA Z • 4TH RECON',
+        portrait: 'cole',
+        text: "Good to hear your voice too, Mara. Tell me where Elena is and I'll leave half your transformers standing.",
+      },
     ],
+    victoryBeats: [
+      {
+        id: 'm4_win_1',
+        speaker: 'Sgt. Cole Mercer',
+        roleTag: 'GRID BLACKOUT',
+        portrait: 'cole',
+        text: "Substation 4 is dark. Pulled a trench shotgun from the response cage—and spotted convoy lights moving out of County Freight Yard.",
+      },
+      {
+        id: 'm4_win_2',
+        speaker: 'Dr. Elena Mercer',
+        roleTag: 'INTERCEPTED SHORTWAVE',
+        portrait: 'elena',
+        text: "Cole? If that blackout was you—stop smashing the grid, I need power for the lab centrifuge! Meet me—[STATIC]",
+      },
+    ],
+    radioAftermath: 'GRID CONTROL: Substation 4 offline across all feeders. Freight Yard alerted.',
+    playerSpawn: { x: 0, z: 23.5 },
+    compoundBounds: { minX: -26, maxX: 26, minZ: -20, maxZ: 16 },
     buildings: SUB_BUILDINGS,
     obstacles: [
-      // Outer compound perimeter (x: -26..26, z: -20..16)
       { id: 'sub_fence_n', kind: 'fence_chainlink', x: 0, z: -20, w: 52, d: 0.6, h: 2.8 },
       { id: 'sub_fence_wn', kind: 'fence_chainlink', x: -26, z: -9, w: 0.6, d: 20.8, h: 2.8 },
       {
@@ -1217,11 +1471,9 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         tagLabel: 'Cable Vent → Gate',
       },
       { id: 'sub_fence_ws', kind: 'fence_chainlink', x: -26, z: 10.2, w: 0.6, d: 10.4, h: 2.8 },
-
       { id: 'sub_fence_en', kind: 'fence_chainlink', x: 26, z: -9.5, w: 0.6, d: 19.8, h: 2.8 },
       { id: 'sub_hedge_east_gap', kind: 'hedge', x: 26, z: 3, w: 1.4, d: 4.8, h: 1.2 },
       { id: 'sub_fence_es', kind: 'fence_chainlink', x: 26, z: 10.8, w: 0.6, d: 9.2, h: 2.8 },
-
       { id: 'sub_fence_sw', kind: 'fence_chainlink', x: -15.6, z: 16, w: 20.8, d: 0.6, h: 2.8 },
       {
         id: 'sub_gate_south',
@@ -1248,7 +1500,6 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
       },
       { id: 'sub_fence_se', kind: 'fence_chainlink', x: 22.2, z: 16, w: 7.6, d: 0.6, h: 2.8 },
 
-      // Enterable building walls
       ...buildRoomWalls(SUB_BUILDINGS[0], {
         south: { kind: 'door', width: 3.2, offset: 0 },
         west: { kind: 'door', width: 2.8, offset: 0 },
@@ -1260,7 +1511,45 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         west: { kind: 'vent', width: 2.2, offset: 0, id: 'sub_vent_relay', tagLabel: 'Relay Vent' },
       }),
 
-      // Control House interior
+      // 3 Climbable Ladders (Control House Roof + West Tower + East Tower!)
+      {
+        id: 'sub_ladder_ctrl',
+        kind: 'ladder',
+        x: 5.5,
+        z: -5.5,
+        w: 1.0,
+        d: 0.6,
+        h: 3.8,
+        climbTargetY: 3.8,
+        climbTopPos: { x: 5.5, z: -7.5 },
+        tagLabel: 'Control Roof Ladder',
+      },
+      {
+        id: 'sub_ladder_tw',
+        kind: 'ladder',
+        x: -18,
+        z: -9.8,
+        w: 1.0,
+        d: 0.6,
+        h: 3.8,
+        climbTargetY: 3.8,
+        climbTopPos: { x: -18, z: -12 },
+        tagLabel: 'West Tower Ladder',
+      },
+      {
+        id: 'sub_ladder_te',
+        kind: 'ladder',
+        x: 18,
+        z: -9.8,
+        w: 1.0,
+        d: 0.6,
+        h: 3.8,
+        climbTargetY: 3.8,
+        climbTopPos: { x: 18, z: -12 },
+        tagLabel: 'East Tower Ladder',
+      },
+
+      // Interiors
       {
         id: 'sub_desk_1',
         kind: 'desk',
@@ -1272,14 +1561,15 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         interiorOfBuildingId: 'sub_bldg_control',
       },
       {
-        id: 'sub_desk_2',
-        kind: 'desk',
+        id: 'sub_armory_1',
+        kind: 'armory',
         x: 5.5,
         z: -13.8,
-        w: 3.0,
+        w: 2.2,
         d: 1.4,
-        h: 1.0,
+        h: 2.0,
         interiorOfBuildingId: 'sub_bldg_control',
+        tagLabel: 'Response Armory',
       },
       {
         id: 'sub_cache_1',
@@ -1290,10 +1580,8 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         d: 1.4,
         h: 1.1,
         interiorOfBuildingId: 'sub_bldg_control',
-        tagLabel: 'Response Locker',
+        tagLabel: 'Grid Parts',
       },
-
-      // West Relay Room interior (West Generator!)
       {
         id: 'sub_gen_w',
         kind: 'generator',
@@ -1317,27 +1605,13 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         interiorOfBuildingId: 'sub_bldg_relay',
       },
 
-      // Dual Watchtowers + East Breaker + Yard Props
-      {
-        id: 'sub_tower_w',
-        kind: 'watchtower',
-        x: -18,
-        z: -12,
-        w: 3.2,
-        d: 3.2,
-        h: 6.2,
-        tagLabel: 'West Sniper Rig',
-      },
-      {
-        id: 'sub_tower_e',
-        kind: 'watchtower',
-        x: 18,
-        z: -12,
-        w: 3.2,
-        d: 3.2,
-        h: 6.2,
-        tagLabel: 'East Spotlight',
-      },
+      // Campfires, Dual Alarms, Dual Towers, Props
+      { id: 'sub_fire_w', kind: 'campfire', x: -16, z: 12, w: 1.8, d: 1.8, h: 0.5, tagLabel: 'Tech Fire' },
+      { id: 'sub_fire_e', kind: 'campfire', x: 17, z: 1, w: 1.8, d: 1.8, h: 0.5, tagLabel: 'East Fire' },
+      { id: 'sub_alarm_w', kind: 'alarm_post', x: -9.5, z: -4.5, w: 1.0, d: 1.0, h: 2.6, tagLabel: 'West Alarm' },
+      { id: 'sub_alarm_e', kind: 'alarm_post', x: 12, z: 4, w: 1.0, d: 1.0, h: 2.6, tagLabel: 'East Alarm' },
+      { id: 'sub_tower_w', kind: 'watchtower', x: -18, z: -12, w: 3.2, d: 3.2, h: 6.2, tagLabel: 'West Sniper Rig' },
+      { id: 'sub_tower_e', kind: 'watchtower', x: 18, z: -12, w: 3.2, d: 3.2, h: 6.2, tagLabel: 'East Spotlight' },
       {
         id: 'sub_gen_e',
         kind: 'generator',
@@ -1352,20 +1626,46 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
       { id: 'sub_xfmr_w', kind: 'crate', x: -6.5, z: 1.5, w: 4.0, d: 4.0, h: 2.8, tagLabel: 'Transformer A' },
       { id: 'sub_xfmr_e', kind: 'crate', x: 7.5, z: 1.5, w: 4.0, d: 4.0, h: 2.8, tagLabel: 'Transformer B' },
       { id: 'sub_van', kind: 'vehicle', x: 0, z: 9.5, w: 4.8, d: 2.2, h: 2.0 },
-      {
-        id: 'sub_propane_1',
-        kind: 'propane',
-        x: 14,
-        z: -2,
-        w: 1.2,
-        d: 1.2,
-        h: 1.4,
-        tagLabel: 'Fuel Tank',
-      },
+      { id: 'sub_propane_1', kind: 'propane', x: 14, z: -3.5, w: 1.2, d: 1.2, h: 1.4, tagLabel: 'Fuel Tank' },
       { id: 'sub_hedge_ext_w', kind: 'hedge', x: -13, z: 20, w: 6, d: 1.4, h: 1.3 },
       { id: 'sub_dumpster_ext_e', kind: 'dumpster', x: 14, z: 20, w: 3.6, d: 2.2, h: 1.6 },
     ],
     guards: [
+      // 3 Civilians (Line Techs)
+      {
+        id: 'sub_civ_1',
+        archetype: 'civilian',
+        campfireId: 'sub_fire_w',
+        patrol: [
+          { x: -19, z: 12 },
+          { x: -19, z: 14 },
+        ],
+        visionRange: 7.5,
+        visionHalfAngleDeg: 34,
+      },
+      {
+        id: 'sub_civ_2',
+        archetype: 'civilian',
+        campfireId: 'sub_fire_e',
+        patrol: [
+          { x: 20, z: 1 },
+          { x: 20, z: 4 },
+        ],
+        visionRange: 7.5,
+        visionHalfAngleDeg: 34,
+      },
+      {
+        id: 'sub_civ_3',
+        archetype: 'civilian',
+        campfireId: 'sub_fire_e',
+        patrol: [
+          { x: 17, z: -2.2 },
+          { x: 20.5, z: -2.2 },
+        ],
+        visionRange: 7.5,
+        visionHalfAngleDeg: 34,
+      },
+      // Rooftop Sniper + Tower Sniper + Indoor + Yard Guards
       {
         id: 'sub_sniper_w',
         archetype: 'sniper',
@@ -1381,6 +1681,17 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         patrol: [{ x: 18, z: -12 }],
         visionRange: 17,
         visionHalfAngleDeg: 26,
+      },
+      {
+        id: 'sub_sniper_roof',
+        archetype: 'sniper',
+        rooftopBuildingId: 'sub_bldg_control',
+        patrol: [
+          { x: -5, z: -11 },
+          { x: 3, z: -11 },
+        ],
+        visionRange: 18,
+        visionHalfAngleDeg: 24,
       },
       {
         id: 'sub_g_ctrl',
@@ -1417,10 +1728,6 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
           { x: 2.5, z: -3.5 },
           { x: -2, z: -3.5 },
         ],
-        alertPatrol: [
-          { x: 0, z: 5 },
-          { x: 0, z: -4 },
-        ],
         visionRange: 10.5,
         visionHalfAngleDeg: 35,
       },
@@ -1428,7 +1735,7 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         id: 'sub_g1',
         archetype: 'guard',
         patrol: [
-          { x: -12, z: 12.5 },
+          { x: -11.5, z: 12.5 },
           { x: -5, z: 12.5 },
           { x: -5, z: 6.5 },
           { x: -10, z: 6.5 },
@@ -1448,28 +1755,18 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         visionRange: 11,
         visionHalfAngleDeg: 32,
       },
-      {
-        id: 'sub_g3',
-        archetype: 'guard',
-        patrol: [
-          { x: 19, z: 2 },
-          { x: 19, z: -6.5 },
-          { x: 12.5, z: -6.5 },
-          { x: 19, z: -6.5 },
-        ],
-        visionRange: 11,
-        visionHalfAngleDeg: 32,
-      },
     ],
   },
 
-  // 5. COUNTY SUPPLY FREIGHT YARD (76x60)
+  // -----------------------------------------------------------------------
+  // MISSION 5: SECTOR 2 FREIGHT YARD
+  // -----------------------------------------------------------------------
   {
     id: 'r2_s5_freight_yard',
     region: 2,
-    regionName: 'Municipal Containment Sector',
+    regionName: 'Sector 2 • Municipal Containment',
     order: 5,
-    name: 'County Freight Yard',
+    name: 'Sector 2 Freight Yard',
     shortName: 'Freight Yard',
     soloFriendly: false,
     mapWidth: 76,
@@ -1478,17 +1775,45 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
     recommendedClasses: ['brute', 'crawler', 'normie'],
     rewardSupplies: 95,
     rewardMutagen: 55,
-    briefingLine: 'Three enterable buildings, Pyro fuel pallets, and a yard sniper.',
-    radioAftermath: 'NET: Freight Yard overrun. All units fall back to Civic HQ.',
-    playerSpawn: { x: 0, z: 26 },
-    stagingZones: [
-      { id: 'sz_fr_south', label: 'Truck Apron', x: -6, z: 24, facingX: 0, facingZ: -1 },
-      { id: 'sz_fr_west', label: 'West Siding', x: -33, z: 16, facingX: 0.4, facingZ: -1 },
-      { id: 'sz_fr_east', label: 'East Timber', x: 33, z: 16, facingX: -0.4, facingZ: -1 },
+    startingC4: 2,
+    briefingLine: 'Three buildings, rooftop snipers, Pyro fuel pallets, and Elena’s lab convoy manifest.',
+    introBeats: [
+      {
+        id: 'm5_intro_1',
+        speaker: 'Maj. Mara Kess',
+        roleTag: 'RADIO CH. 1 • SECTOR 2',
+        portrait: 'mara',
+        text: "Stop shooting my power lines, Cole. Elena isn't a prisoner—she refused evacuation until she finished synthesizing a stabilizer for your strain.",
+      },
+      {
+        id: 'm5_intro_2',
+        speaker: 'Sgt. Cole Mercer',
+        roleTag: 'ALPHA Z • 4TH RECON',
+        portrait: 'cole',
+        text: "Then tell your Pyro tech to stop pointing a flamethrower at me and let me walk over to say hello.",
+      },
     ],
+    victoryBeats: [
+      {
+        id: 'm5_win_1',
+        speaker: 'Sgt. Cole Mercer',
+        roleTag: 'CONVOY MANIFEST',
+        portrait: 'cole',
+        text: "Elena's mobile lab was moved to Civic Emergency HQ. Chopper extraction is scheduled for first light.",
+      },
+      {
+        id: 'm5_win_2',
+        speaker: 'Maj. Mara Kess',
+        roleTag: 'OPEN CHANNEL',
+        portrait: 'mara',
+        text: "Last stop, Sergeant. I can't let a horde walk onto a med-evac pad. You want to see your wife, come through Civic HQ.",
+      },
+    ],
+    radioAftermath: 'SECTOR 2 NET: Freight Yard fallen. All remaining forces rallying to Civic HQ.',
+    playerSpawn: { x: 0, z: 25.5 },
+    compoundBounds: { minX: -28, maxX: 28, minZ: -22, maxZ: 18 },
     buildings: FREIGHT_BUILDINGS,
     obstacles: [
-      // Outer compound perimeter (x: -28..28, z: -22..18)
       { id: 'fr_wall_n', kind: 'wall_concrete', x: 0, z: -22, w: 56, d: 0.8, h: 3.4 },
       { id: 'fr_wall_wn', kind: 'wall_concrete', x: -28, z: -12.3, w: 0.8, d: 18.2, h: 3.2 },
       {
@@ -1502,7 +1827,6 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         tagLabel: 'Timber Gate',
       },
       { id: 'fr_fence_ws', kind: 'fence_chainlink', x: -28, z: 10.6, w: 0.6, d: 13.6, h: 2.8 },
-
       { id: 'fr_fence_en', kind: 'fence_chainlink', x: 28, z: -13.5, w: 0.6, d: 15.8, h: 2.8 },
       {
         id: 'fr_weak_east',
@@ -1526,7 +1850,6 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         tagLabel: 'Culvert → Gate',
       },
       { id: 'fr_fence_es', kind: 'fence_chainlink', x: 28, z: 13.4, w: 0.6, d: 8.0, h: 2.8 },
-
       { id: 'fr_wall_sw', kind: 'wall_concrete', x: -15.8, z: 18, w: 24.4, d: 0.8, h: 3.0 },
       {
         id: 'fr_gate_south',
@@ -1542,7 +1865,6 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
       },
       { id: 'fr_wall_se', kind: 'wall_concrete', x: 15.8, z: 18, w: 24.4, d: 0.8, h: 3.0 },
 
-      // Enterable building walls
       ...buildRoomWalls(FREIGHT_BUILDINGS[0], {
         south: { kind: 'door', width: 3.6, offset: 0 },
         west: { kind: 'door', width: 2.8, offset: 0 },
@@ -1559,7 +1881,45 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         east: { kind: 'vent', width: 2.2, offset: 0, id: 'fr_annex_vent', tagLabel: 'Annex Vent' },
       }),
 
-      // Main Warehouse interior
+      // 3 Climbable Ladders (Warehouse Roof + Dispatch Roof + Sniper Tower)
+      {
+        id: 'fr_ladder_wh',
+        kind: 'ladder',
+        x: 7,
+        z: -7.0,
+        w: 1.0,
+        d: 0.6,
+        h: 4.2,
+        climbTargetY: 4.2,
+        climbTopPos: { x: 7, z: -9.5 },
+        tagLabel: 'Warehouse Ladder',
+      },
+      {
+        id: 'fr_ladder_disp',
+        kind: 'ladder',
+        x: -15.5,
+        z: 9.0,
+        w: 1.0,
+        d: 0.6,
+        h: 3.5,
+        climbTargetY: 3.5,
+        climbTopPos: { x: -15.5, z: 6.5 },
+        tagLabel: 'Dispatch Roof Ladder',
+      },
+      {
+        id: 'fr_ladder_tower',
+        kind: 'ladder',
+        x: -20,
+        z: -11.8,
+        w: 1.0,
+        d: 0.6,
+        h: 3.8,
+        climbTargetY: 3.8,
+        climbTopPos: { x: -20, z: -14 },
+        tagLabel: 'Sniper Tower Ladder',
+      },
+
+      // Interiors
       {
         id: 'fr_wh_crate',
         kind: 'crate',
@@ -1571,14 +1931,15 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         interiorOfBuildingId: 'fr_bldg_depot',
       },
       {
-        id: 'fr_wh_desk',
-        kind: 'desk',
+        id: 'fr_armory_1',
+        kind: 'armory',
         x: 7.5,
-        z: -16.2,
-        w: 2.8,
+        z: -16.0,
+        w: 2.2,
         d: 1.4,
-        h: 1.0,
+        h: 2.0,
         interiorOfBuildingId: 'fr_bldg_depot',
+        tagLabel: 'Freight Armory',
       },
       {
         id: 'fr_cache_1',
@@ -1589,10 +1950,8 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         d: 1.4,
         h: 1.1,
         interiorOfBuildingId: 'fr_bldg_depot',
-        tagLabel: 'Ration Pallet',
+        tagLabel: 'Lab Manifest',
       },
-
-      // Dispatch Office interior (Generator!)
       {
         id: 'fr_gen_1',
         kind: 'generator',
@@ -1615,8 +1974,6 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         h: 1.0,
         interiorOfBuildingId: 'fr_bldg_dispatch',
       },
-
-      // Fuel Annex interior
       {
         id: 'fr_cache_2',
         kind: 'supply_cache',
@@ -1639,44 +1996,56 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         interiorOfBuildingId: 'fr_bldg_annex',
       },
 
-      // Courtyard props
-      {
-        id: 'fr_tower_1',
-        kind: 'watchtower',
-        x: -20,
-        z: -14,
-        w: 3.2,
-        d: 3.2,
-        h: 6.4,
-        tagLabel: 'Yard Sniper Tower',
-      },
+      // Campfires, Dual Alarms, Props
+      { id: 'fr_fire_w', kind: 'campfire', x: -19, z: 13.5, w: 1.8, d: 1.8, h: 0.5, tagLabel: 'Loader Fire' },
+      { id: 'fr_fire_e', kind: 'campfire', x: 18, z: -6, w: 1.8, d: 1.8, h: 0.5, tagLabel: 'Dock Fire' },
+      { id: 'fr_alarm_w', kind: 'alarm_post', x: -11, z: -2.5, w: 1.0, d: 1.0, h: 2.6, tagLabel: 'West Alarm' },
+      { id: 'fr_alarm_e', kind: 'alarm_post', x: 12.5, z: 11.5, w: 1.0, d: 1.0, h: 2.6, tagLabel: 'East Alarm' },
+      { id: 'fr_tower_1', kind: 'watchtower', x: -20, z: -14, w: 3.2, d: 3.2, h: 6.4, tagLabel: 'Yard Sniper Tower' },
       { id: 'fr_truck_w', kind: 'vehicle', x: -7, z: 3.5, w: 5.6, d: 2.6, h: 2.8 },
       { id: 'fr_truck_e', kind: 'vehicle', x: 17, z: -12, w: 5.6, d: 2.6, h: 2.8 },
       { id: 'fr_crates_c', kind: 'crate', x: 0, z: -2.5, w: 4.2, d: 3.2, h: 2.2 },
-      {
-        id: 'fr_propane_1',
-        kind: 'propane',
-        x: 8.5,
-        z: 3,
-        w: 1.2,
-        d: 1.2,
-        h: 1.4,
-        tagLabel: 'Fuel Alpha',
-      },
-      {
-        id: 'fr_propane_2',
-        kind: 'propane',
-        x: -14,
-        z: -5.5,
-        w: 1.2,
-        d: 1.2,
-        h: 1.4,
-        tagLabel: 'Fuel Bravo',
-      },
+      { id: 'fr_propane_1', kind: 'propane', x: 8.5, z: 3, w: 1.2, d: 1.2, h: 1.4, tagLabel: 'Fuel Alpha' },
+      { id: 'fr_propane_2', kind: 'propane', x: -14, z: -6.5, w: 1.2, d: 1.2, h: 1.4, tagLabel: 'Fuel Bravo' },
       { id: 'fr_dumpster_ext_w', kind: 'dumpster', x: -14, z: 22, w: 3.6, d: 2.2, h: 1.7 },
       { id: 'fr_hedge_ext_e', kind: 'hedge', x: 14, z: 22, w: 6, d: 1.4, h: 1.4 },
     ],
     guards: [
+      // 3 Civilians (Freight Workers)
+      {
+        id: 'fr_civ_1',
+        archetype: 'civilian',
+        campfireId: 'fr_fire_w',
+        patrol: [
+          { x: -22.5, z: 13.5 },
+          { x: -22.5, z: 16 },
+        ],
+        visionRange: 7.5,
+        visionHalfAngleDeg: 34,
+      },
+      {
+        id: 'fr_civ_2',
+        archetype: 'civilian',
+        campfireId: 'fr_fire_w',
+        patrol: [
+          { x: -16, z: 15.8 },
+          { x: -12, z: 15.8 },
+        ],
+        visionRange: 7.5,
+        visionHalfAngleDeg: 34,
+      },
+      {
+        id: 'fr_civ_3',
+        archetype: 'civilian',
+        campfireId: 'fr_fire_e',
+        patrol: [
+          { x: 21.5, z: -6 },
+          { x: 21.5, z: -9 },
+        ],
+        visionRange: 7.5,
+        visionHalfAngleDeg: 34,
+      },
+      // Defenders
       {
         id: 'fr_sniper_1',
         archetype: 'sniper',
@@ -1751,25 +2120,13 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         visionHalfAngleDeg: 35,
       },
       {
-        id: 'fr_g1',
-        archetype: 'guard',
-        patrol: [
-          { x: -19, z: 13.5 },
-          { x: -11, z: 13.5 },
-          { x: -11, z: 9.5 },
-          { x: -19, z: 9.5 },
-        ],
-        visionRange: 11,
-        visionHalfAngleDeg: 32,
-      },
-      {
         id: 'fr_g2',
         archetype: 'guard',
         patrol: [
-          { x: 16, z: 13.5 },
-          { x: 24, z: 13.5 },
-          { x: 24, z: 10.5 },
-          { x: 16, z: 10.5 },
+          { x: 16, z: 14.5 },
+          { x: 24, z: 14.5 },
+          { x: 24, z: 11 },
+          { x: 16, z: 11 },
         ],
         visionRange: 11,
         visionHalfAngleDeg: 32,
@@ -1778,10 +2135,10 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         id: 'fr_g3',
         archetype: 'guard',
         patrol: [
-          { x: 16, z: -5.5 },
-          { x: 23, z: -5.5 },
-          { x: 23, z: -17 },
-          { x: 23, z: -5.5 },
+          { x: 16, z: -2 },
+          { x: 24, z: -2 },
+          { x: 24, z: -17 },
+          { x: 24, z: -2 },
         ],
         visionRange: 11,
         visionHalfAngleDeg: 32,
@@ -1789,11 +2146,13 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
     ],
   },
 
-  // 6. CIVIC EMERGENCY HQ (80x62 — FINALE WITH LT. MARA KESS)
+  // -----------------------------------------------------------------------
+  // MISSION 6: CIVIC EMERGENCY HQ (FINALE — MAJ. MARA KESS & DR. ELENA MERCER)
+  // -----------------------------------------------------------------------
   {
     id: 'r2_s6_civic_hq',
     region: 2,
-    regionName: 'Municipal Containment Sector',
+    regionName: 'Sector 2 • Municipal Containment',
     order: 6,
     name: 'Civic Emergency HQ',
     shortName: 'Civic HQ',
@@ -1804,19 +2163,46 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
     recommendedClasses: ['normie', 'crawler', 'brute'],
     rewardSupplies: 130,
     rewardMutagen: 75,
+    startingC4: 3,
     nemesisId: 'mara',
-    briefingLine: 'Double security lines, dual towers, and Lt. Mara Kess inside HQ.',
-    radioAftermath: 'EBS: ...static... Civic HQ offline. Valley under new management.',
-    playerSpawn: { x: 0, z: 27 },
-    stagingZones: [
-      { id: 'sz_civ_south', label: 'South Plaza', x: -6, z: 25, facingX: 0, facingZ: -1 },
-      { id: 'sz_civ_west', label: 'West Culvert', x: -35, z: 16, facingX: 0.4, facingZ: -1 },
-      { id: 'sz_civ_east', label: 'East Ramp', x: 35, z: 16, facingX: -0.4, facingZ: -1 },
-      { id: 'sz_civ_far_w', label: 'West Annex', x: -35, z: -4, facingX: 1, facingZ: 0 },
+    briefingLine: 'Double security lines, dual towers, Maj. Mara Kess—and Elena waiting at the roof pad.',
+    introBeats: [
+      {
+        id: 'm6_intro_1',
+        speaker: 'Maj. Mara Kess',
+        roleTag: 'CIVIC EMERGENCY HQ • FINALE',
+        portrait: 'mara',
+        text: "Two gates, two alarm nets, and the best crew I have left. Nothing personal, Cole—I'm keeping the med-pad clear until sunrise.",
+      },
+      {
+        id: 'm6_intro_2',
+        speaker: 'Sgt. Cole Mercer',
+        roleTag: 'ALPHA Z • 4TH RECON',
+        portrait: 'cole',
+        text: "You trained me, Major. You already know I'm coming over the walls, through the vents, and straight onto your roof.",
+      },
     ],
+    victoryBeats: [
+      {
+        id: 'm6_win_1',
+        speaker: 'Dr. Elena Mercer',
+        roleTag: 'CIVIC HQ ROOFTOP MED-PAD',
+        portrait: 'elena',
+        text: "Glowing green eyes, smells like gunpowder and rain, and you brought twenty dead coworkers up the fire escape. I explicitly told you not to do anything reckless.",
+      },
+      {
+        id: 'm6_win_2',
+        speaker: 'Sgt. Cole Mercer',
+        roleTag: 'ALPHA Z • REUNITED',
+        portrait: 'cole',
+        text: "Technically it was a textbook recon sweep. Now grab your stabilizer kit—I parked a garage full of volunteers down on 4th Street.",
+      },
+    ],
+    radioAftermath: 'EBS: ...static... Civic Emergency HQ quiet. Valley containment officially over.',
+    playerSpawn: { x: 0, z: 26.5 },
+    compoundBounds: { minX: -30, maxX: 30, minZ: -23, maxZ: 19 },
     buildings: CIVIC_BUILDINGS,
     obstacles: [
-      // Outer compound perimeter (x: -30..30, z: -23..19)
       { id: 'civ_wall_n', kind: 'wall_concrete', x: 0, z: -23, w: 60, d: 0.8, h: 3.6 },
       { id: 'civ_wall_wn', kind: 'wall_concrete', x: -30, z: -14.5, w: 0.8, d: 15.8, h: 3.4 },
       {
@@ -1841,7 +2227,6 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         tagLabel: 'Culvert → Outer Gate',
       },
       { id: 'civ_fence_ws', kind: 'fence_chainlink', x: -30, z: 14.3, w: 0.6, d: 8.4, h: 2.8 },
-
       { id: 'civ_wall_en', kind: 'wall_concrete', x: 30, z: -13.5, w: 0.8, d: 17.8, h: 3.4 },
       {
         id: 'civ_weak_east',
@@ -1854,7 +2239,6 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         tagLabel: 'Loading Dock',
       },
       { id: 'civ_fence_es', kind: 'fence_chainlink', x: 30, z: 10, w: 0.6, d: 16.8, h: 2.8 },
-
       { id: 'civ_wall_sw', kind: 'wall_concrete', x: -16.8, z: 19, w: 26.4, d: 0.8, h: 3.2 },
       {
         id: 'civ_gate_outer',
@@ -1897,7 +2281,6 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
       },
       { id: 'civ_inner_e2', kind: 'wall_concrete', x: 25.6, z: -2, w: 6.4, d: 0.8, h: 3.0 },
 
-      // Enterable building walls
       ...buildRoomWalls(CIVIC_BUILDINGS[0], {
         south: { kind: 'door', width: 3.6, offset: 0 },
         west: { kind: 'door', width: 2.8, offset: 0 },
@@ -1914,7 +2297,45 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         east: { kind: 'vent', width: 2.2, offset: 0, id: 'civ_comms_vent', tagLabel: 'Comms Vent' },
       }),
 
-      // Civic Command Hall interior
+      // 3 Climbable Ladders (West Armory Roof + East Comms Roof + West Sniper Tower)
+      {
+        id: 'civ_ladder_arm',
+        kind: 'ladder',
+        x: -16.5,
+        z: 10.6,
+        w: 1.0,
+        d: 0.6,
+        h: 3.6,
+        climbTargetY: 3.6,
+        climbTopPos: { x: -16.5, z: 8.0 },
+        tagLabel: 'Armory Roof Ladder',
+      },
+      {
+        id: 'civ_ladder_comms',
+        kind: 'ladder',
+        x: 16.5,
+        z: 10.6,
+        w: 1.0,
+        d: 0.6,
+        h: 3.6,
+        climbTargetY: 3.6,
+        climbTopPos: { x: 16.5, z: 8.0 },
+        tagLabel: 'Comms Roof Ladder',
+      },
+      {
+        id: 'civ_ladder_tw',
+        kind: 'ladder',
+        x: -22,
+        z: -11.8,
+        w: 1.0,
+        d: 0.6,
+        h: 3.8,
+        climbTargetY: 3.8,
+        climbTopPos: { x: -22, z: -14 },
+        tagLabel: 'Sniper Tower Ladder',
+      },
+
+      // Interiors
       {
         id: 'civ_hq_desk',
         kind: 'desk',
@@ -1946,8 +2367,6 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         interiorOfBuildingId: 'civ_bldg_hq',
         tagLabel: 'Command Vault',
       },
-
-      // West Armory interior (West Generator!)
       {
         id: 'civ_gen_w',
         kind: 'generator',
@@ -1961,18 +2380,16 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         tagLabel: 'West Grid Box',
       },
       {
-        id: 'civ_arm_cache',
-        kind: 'supply_cache',
+        id: 'civ_armory_1',
+        kind: 'armory',
         x: -16.8,
         z: 7.8,
-        w: 1.8,
+        w: 2.2,
         d: 1.4,
-        h: 1.1,
+        h: 2.0,
         interiorOfBuildingId: 'civ_bldg_armory',
-        tagLabel: 'Armory Crate',
+        tagLabel: 'HQ Armory',
       },
-
-      // East Comms Bunker interior (East Generator!)
       {
         id: 'civ_gen_e',
         kind: 'generator',
@@ -1996,58 +2413,72 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         interiorOfBuildingId: 'civ_bldg_comms',
       },
 
-      // Dual Watchtowers + Yard Props
-      {
-        id: 'civ_tower_w',
-        kind: 'watchtower',
-        x: -22,
-        z: -14,
-        w: 3.2,
-        d: 3.2,
-        h: 6.6,
-        tagLabel: 'West Sniper Rig',
-      },
-      {
-        id: 'civ_tower_e',
-        kind: 'watchtower',
-        x: 22,
-        z: -14,
-        w: 3.2,
-        d: 3.2,
-        h: 6.6,
-        tagLabel: 'East Spotlight',
-      },
+      // Campfires, Dual Alarms, Dual Towers, Props
+      { id: 'civ_fire_w', kind: 'campfire', x: -21, z: 15, w: 1.8, d: 1.8, h: 0.5, tagLabel: 'Plaza Fire W' },
+      { id: 'civ_fire_e', kind: 'campfire', x: 21, z: 15, w: 1.8, d: 1.8, h: 0.5, tagLabel: 'Plaza Fire E' },
+      { id: 'civ_alarm_outer', kind: 'alarm_post', x: -9.5, z: 11.5, w: 1.0, d: 1.0, h: 2.6, tagLabel: 'Plaza Alarm' },
+      { id: 'civ_alarm_inner', kind: 'alarm_post', x: 10.5, z: -5.5, w: 1.0, d: 1.0, h: 2.6, tagLabel: 'HQ Alarm' },
+      { id: 'civ_tower_w', kind: 'watchtower', x: -22, z: -14, w: 3.2, d: 3.2, h: 6.6, tagLabel: 'West Sniper Rig' },
+      { id: 'civ_tower_e', kind: 'watchtower', x: 22, z: -14, w: 3.2, d: 3.2, h: 6.6, tagLabel: 'East Spotlight' },
       { id: 'civ_truck_w', kind: 'vehicle', x: -7.5, z: 6.5, w: 5.4, d: 2.6, h: 2.6 },
       { id: 'civ_truck_e', kind: 'vehicle', x: 7.5, z: 6.5, w: 5.4, d: 2.6, h: 2.6 },
-      {
-        id: 'civ_propane_1',
-        kind: 'propane',
-        x: 15,
-        z: -6.5,
-        w: 1.2,
-        d: 1.2,
-        h: 1.4,
-        tagLabel: 'Fuel Reserve',
-      },
-      {
-        id: 'civ_propane_2',
-        kind: 'propane',
-        x: -7,
-        z: 13.5,
-        w: 1.2,
-        d: 1.2,
-        h: 1.4,
-        tagLabel: 'Plaza Tank',
-      },
+      { id: 'civ_propane_1', kind: 'propane', x: 15, z: -6.5, w: 1.2, d: 1.2, h: 1.4, tagLabel: 'Fuel Reserve' },
+      { id: 'civ_propane_2', kind: 'propane', x: -5.5, z: 14.5, w: 1.2, d: 1.2, h: 1.4, tagLabel: 'Plaza Tank' },
       { id: 'civ_hedge_ext_w', kind: 'hedge', x: -15, z: 23, w: 6.4, d: 1.4, h: 1.4 },
       { id: 'civ_hedge_ext_e', kind: 'hedge', x: 15, z: 23, w: 6.4, d: 1.4, h: 1.4 },
       { id: 'civ_dumpster_ext', kind: 'dumpster', x: -34.5, z: 9, w: 2.4, d: 3.6, h: 1.7 },
     ],
     guards: [
+      // 4 Civilians (Evac Staff)
+      {
+        id: 'civ_civ_1',
+        archetype: 'civilian',
+        campfireId: 'civ_fire_w',
+        patrol: [
+          { x: -24.5, z: 15 },
+          { x: -24.5, z: 17 },
+        ],
+        visionRange: 7.5,
+        visionHalfAngleDeg: 34,
+      },
+      {
+        id: 'civ_civ_2',
+        archetype: 'civilian',
+        campfireId: 'civ_fire_w',
+        patrol: [
+          { x: -17.5, z: 16.5 },
+          { x: -13.5, z: 16.5 },
+        ],
+        visionRange: 7.5,
+        visionHalfAngleDeg: 34,
+      },
+      {
+        id: 'civ_civ_3',
+        archetype: 'civilian',
+        campfireId: 'civ_fire_e',
+        patrol: [
+          { x: 24.5, z: 15 },
+          { x: 24.5, z: 17 },
+        ],
+        visionRange: 7.5,
+        visionHalfAngleDeg: 34,
+      },
+      {
+        id: 'civ_civ_4',
+        archetype: 'civilian',
+        campfireId: 'civ_fire_e',
+        patrol: [
+          { x: 17.5, z: 16.5 },
+          { x: 13.5, z: 16.5 },
+        ],
+        visionRange: 7.5,
+        visionHalfAngleDeg: 34,
+      },
+      // Nemesis 2 + Elite Defenders
       {
         id: 'civ_mara',
         archetype: 'nemesis_mara',
-        name: 'Lt. Mara Kess',
+        name: 'Maj. Mara Kess',
         interiorOfBuildingId: 'civ_bldg_hq',
         patrol: [
           { x: -7.5, z: -12.5 },
@@ -2129,30 +2560,6 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         visionHalfAngleDeg: 35,
       },
       {
-        id: 'civ_g1',
-        archetype: 'guard',
-        patrol: [
-          { x: -25, z: 14.5 },
-          { x: -12, z: 14.5 },
-          { x: -12, z: 12 },
-          { x: -25, z: 12 },
-        ],
-        visionRange: 11,
-        visionHalfAngleDeg: 32,
-      },
-      {
-        id: 'civ_g2',
-        archetype: 'guard',
-        patrol: [
-          { x: 11, z: 14.5 },
-          { x: 25, z: 14.5 },
-          { x: 25, z: 12 },
-          { x: 11, z: 12 },
-        ],
-        visionRange: 11,
-        visionHalfAngleDeg: 32,
-      },
-      {
         id: 'civ_g3',
         archetype: 'guard',
         patrol: [
@@ -2169,7 +2576,7 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
 ];
 
 // =========================================================================
-// 3 STRAGGLER HUNTS (38x32 REBUILD AMBUSHES WITH 1 ENTERABLE BUILDING EACH)
+// 3 STRAGGLER HUNTS (38x32 QUICK RECRUIT AMBUSHES WITH CAMPFIRES & ROOFS)
 // =========================================================================
 export const STRAGGLER_HUNTS: LevelDef[] = [
   {
@@ -2187,25 +2594,35 @@ export const STRAGGLER_HUNTS: LevelDef[] = [
     recommendedClasses: ['normie', 'crawler'],
     rewardSupplies: 30,
     rewardMutagen: 15,
-    briefingLine: 'Three scavengers by a roadside shed. Quick bites or blast.',
-    radioAftermath: 'ROADWAY WATCH: Highway 9 crew missed check-in.',
+    startingC4: 1,
+    briefingLine: 'Two scavengers by a campfire and two guards. Fast roster rebuild.',
+    radioAftermath: 'ROADWAY WATCH: Highway 9 salvage crew missed check-in.',
     playerSpawn: { x: 0, z: 13 },
-    stagingZones: [
-      { id: 'sz_ov_south', label: 'Guardrail', x: -5, z: 12.2, facingX: 0, facingZ: -1 },
-      { id: 'sz_ov_east', label: 'East Ramp', x: 13, z: 11, facingX: -0.4, facingZ: -1 },
-    ],
+    compoundBounds: { minX: -14, maxX: 14, minZ: -11, maxZ: 9 },
     buildings: OVERPASS_BUILDINGS,
     obstacles: [
-      { id: 'ov_wall_n', kind: 'wall_concrete', x: 0, z: -12, w: 30, d: 0.8, h: 2.2 },
+      { id: 'ov_wall_n', kind: 'wall_concrete', x: 0, z: -11, w: 28, d: 0.8, h: 2.2 },
       ...buildRoomWalls(OVERPASS_BUILDINGS[0], {
         south: { kind: 'door', width: 2.6, offset: 0 },
         east: { kind: 'door', width: 2.6, offset: 0 },
       }),
       {
+        id: 'ov_ladder_roof',
+        kind: 'ladder',
+        x: -11,
+        z: -0.5,
+        w: 1.0,
+        d: 0.6,
+        h: 3.2,
+        climbTargetY: 3.2,
+        climbTopPos: { x: -11, z: -2.5 },
+        tagLabel: 'Shed Ladder',
+      },
+      {
         id: 'ov_desk',
         kind: 'desk',
-        x: -11,
-        z: -5.8,
+        x: -10.5,
+        z: -6.3,
         w: 2.2,
         d: 1.2,
         h: 1.0,
@@ -2214,39 +2631,42 @@ export const STRAGGLER_HUNTS: LevelDef[] = [
       {
         id: 'ov_cache',
         kind: 'supply_cache',
-        x: -7.2,
-        z: -5.8,
+        x: -6.7,
+        z: -6.3,
         w: 1.6,
         d: 1.2,
         h: 1.1,
         interiorOfBuildingId: 'ov_bldg_booth',
         tagLabel: 'Salvage Box',
       },
-      { id: 'ov_van', kind: 'vehicle', x: 7, z: -4, w: 4.8, d: 2.2, h: 2.0 },
+      { id: 'ov_fire_1', kind: 'campfire', x: 2, z: -5.5, w: 1.8, d: 1.8, h: 0.5, tagLabel: 'Campfire' },
+      { id: 'ov_van', kind: 'vehicle', x: 8, z: -4, w: 4.8, d: 2.2, h: 2.0 },
       { id: 'ov_sedan', kind: 'vehicle', x: 8, z: 3.5, w: 4.4, d: 2.2, h: 1.6 },
-      { id: 'ov_barrier_w', kind: 'wall_concrete', x: -9, z: 6.5, w: 6, d: 0.8, h: 1.3 },
-      {
-        id: 'ov_propane_1',
-        kind: 'propane',
-        x: 2.5,
-        z: -1.5,
-        w: 1.2,
-        d: 1.2,
-        h: 1.4,
-        tagLabel: 'Propane',
-      },
+      { id: 'ov_barrier_w', kind: 'wall_concrete', x: -8.5, z: 6.5, w: 6, d: 0.8, h: 1.3 },
+      { id: 'ov_propane_1', kind: 'propane', x: 2.5, z: -1.5, w: 1.2, d: 1.2, h: 1.4, tagLabel: 'Propane' },
       { id: 'ov_hedge_s', kind: 'hedge', x: 5, z: 8.8, w: 4.4, d: 1.4, h: 1.3 },
     ],
     guards: [
       {
-        id: 'ov_g_in',
-        archetype: 'guard',
-        interiorOfBuildingId: 'ov_bldg_booth',
+        id: 'ov_civ_1',
+        archetype: 'civilian',
+        campfireId: 'ov_fire_1',
         patrol: [
-          { x: -10.5, z: -2.8 },
-          { x: -7.5, z: -2.8 },
+          { x: -0.8, z: -5.5 },
+          { x: -0.8, z: -8 },
         ],
-        visionRange: 9,
+        visionRange: 7.5,
+        visionHalfAngleDeg: 34,
+      },
+      {
+        id: 'ov_civ_2',
+        archetype: 'civilian',
+        campfireId: 'ov_fire_1',
+        patrol: [
+          { x: 2, z: -8.2 },
+          { x: 5, z: -8.2 },
+        ],
+        visionRange: 7.5,
         visionHalfAngleDeg: 34,
       },
       {
@@ -2265,10 +2685,8 @@ export const STRAGGLER_HUNTS: LevelDef[] = [
         id: 'ov_g2',
         archetype: 'guard',
         patrol: [
-          { x: 5.5, z: -8 },
-          { x: 12.5, z: -8 },
-          { x: 12.5, z: -0.5 },
-          { x: 12.5, z: -8 },
+          { x: 12.2, z: -8 },
+          { x: 12.2, z: -0.5 },
         ],
         visionRange: 9.5,
         visionHalfAngleDeg: 32,
@@ -2291,13 +2709,11 @@ export const STRAGGLER_HUNTS: LevelDef[] = [
     recommendedClasses: ['normie', 'crawler'],
     rewardSupplies: 35,
     rewardMutagen: 18,
-    briefingLine: 'Four patrols raiding the mini-mart and propane cage.',
-    radioAftermath: 'PATROL 4: Corner gas station empty. Hatchback left idling.',
+    startingC4: 1,
+    briefingLine: 'Scavengers at the mini-mart fire and a shotgunner by the propane cage.',
+    radioAftermath: 'PATROL 4: Corner gas station empty. Engine still running.',
     playerSpawn: { x: 0, z: 13 },
-    stagingZones: [
-      { id: 'sz_gas_south', label: 'South Curb', x: -5.5, z: 12.2, facingX: 0, facingZ: -1 },
-      { id: 'sz_gas_west', label: 'Wash Lane', x: -14.5, z: 9, facingX: 0.4, facingZ: -1 },
-    ],
+    compoundBounds: { minX: -14, maxX: 14, minZ: -11, maxZ: 9 },
     buildings: GAS_BUILDINGS,
     obstacles: [
       ...buildRoomWalls(GAS_BUILDINGS[0], {
@@ -2306,10 +2722,22 @@ export const STRAGGLER_HUNTS: LevelDef[] = [
         west: { kind: 'vent', width: 2.0, offset: 0, id: 'gas_mart_vent', tagLabel: 'Store Vent' },
       }),
       {
+        id: 'gas_ladder_roof',
+        kind: 'ladder',
+        x: 4.5,
+        z: -3.5,
+        w: 1.0,
+        d: 0.6,
+        h: 3.4,
+        climbTargetY: 3.4,
+        climbTopPos: { x: 4.5, z: -5.5 },
+        tagLabel: 'Roof Ladder',
+      },
+      {
         id: 'gas_desk',
         kind: 'desk',
         x: -3.5,
-        z: -10.2,
+        z: -9.5,
         w: 2.6,
         d: 1.4,
         h: 1.0,
@@ -2319,62 +2747,51 @@ export const STRAGGLER_HUNTS: LevelDef[] = [
         id: 'gas_cache',
         kind: 'supply_cache',
         x: 3.8,
-        z: -10.2,
+        z: -9.5,
         w: 1.8,
         d: 1.4,
         h: 1.1,
         interiorOfBuildingId: 'gas_bldg_mart',
         tagLabel: 'Backroom Stash',
       },
-      { id: 'gas_pump_w', kind: 'crate', x: -6.5, z: 2, w: 2.2, d: 3.4, h: 1.8, tagLabel: 'Pump West' },
-      { id: 'gas_pump_e', kind: 'crate', x: 6.5, z: 2, w: 2.2, d: 3.4, h: 1.8, tagLabel: 'Pump East' },
-      { id: 'gas_car', kind: 'vehicle', x: 11.5, z: 5.5, w: 4.2, d: 2.2, h: 1.6 },
-      {
-        id: 'gas_propane_1',
-        kind: 'propane',
-        x: 11.5,
-        z: -6.5,
-        w: 1.2,
-        d: 1.2,
-        h: 1.4,
-        tagLabel: 'Propane Cage',
-      },
+      { id: 'gas_fire_1', kind: 'campfire', x: -10.5, z: -2, w: 1.8, d: 1.8, h: 0.5, tagLabel: 'Forecourt Fire' },
+      { id: 'gas_pump_w', kind: 'crate', x: -5.5, z: 2.5, w: 2.2, d: 3.4, h: 1.8, tagLabel: 'Pump West' },
+      { id: 'gas_pump_e', kind: 'crate', x: 5.5, z: 2.5, w: 2.2, d: 3.4, h: 1.8, tagLabel: 'Pump East' },
+      { id: 'gas_car', kind: 'vehicle', x: 11, z: 5.5, w: 4.2, d: 2.2, h: 1.6 },
+      { id: 'gas_propane_1', kind: 'propane', x: 11, z: -6.5, w: 1.2, d: 1.2, h: 1.4, tagLabel: 'Propane Cage' },
       { id: 'gas_hedge_sw', kind: 'hedge', x: -10, z: 8, w: 4.4, d: 1.4, h: 1.3 },
-      { id: 'gas_fence_w', kind: 'fence_chainlink', x: -15.5, z: -3, w: 0.6, d: 14, h: 2.5 },
-      { id: 'gas_fence_e', kind: 'fence_chainlink', x: 15.5, z: -3, w: 0.6, d: 14, h: 2.5 },
     ],
     guards: [
       {
-        id: 'gas_g_in',
-        archetype: 'guard',
+        id: 'gas_civ_1',
+        archetype: 'civilian',
+        campfireId: 'gas_fire_1',
+        patrol: [
+          { x: -13.2, z: -2 },
+          { x: -13.2, z: 1 },
+        ],
+        visionRange: 7.5,
+        visionHalfAngleDeg: 34,
+      },
+      {
+        id: 'gas_civ_2',
+        archetype: 'civilian',
         interiorOfBuildingId: 'gas_bldg_mart',
         patrol: [
-          { x: -3.5, z: -6.8 },
-          { x: 3.5, z: -6.8 },
+          { x: -3.5, z: -6.2 },
+          { x: 3.5, z: -6.2 },
         ],
-        visionRange: 9,
+        visionRange: 7.5,
         visionHalfAngleDeg: 34,
       },
       {
         id: 'gas_g1',
         archetype: 'guard',
         patrol: [
-          { x: -2.2, z: 6.5 },
-          { x: 2.8, z: 6.5 },
-          { x: 2.8, z: -1.5 },
-          { x: -2.2, z: -1.5 },
-        ],
-        visionRange: 9.5,
-        visionHalfAngleDeg: 32,
-      },
-      {
-        id: 'gas_g2',
-        archetype: 'guard',
-        patrol: [
-          { x: -11.5, z: 3.5 },
-          { x: -11.5, z: -2.5 },
-          { x: -9.5, z: -2.5 },
-          { x: -11.5, z: -2.5 },
+          { x: -2, z: 6.5 },
+          { x: 2.5, z: 6.5 },
+          { x: 2.5, z: -1 },
+          { x: -2, z: -1 },
         ],
         visionRange: 9.5,
         visionHalfAngleDeg: 32,
@@ -2383,8 +2800,8 @@ export const STRAGGLER_HUNTS: LevelDef[] = [
         id: 'gas_shotgun_1',
         archetype: 'shotgunner',
         patrol: [
-          { x: 11, z: 1.2 },
-          { x: 11, z: -3.2 },
+          { x: 10.5, z: 1.2 },
+          { x: 10.5, z: -3.2 },
         ],
         visionRange: 9,
         visionHalfAngleDeg: 34,
@@ -2407,25 +2824,35 @@ export const STRAGGLER_HUNTS: LevelDef[] = [
     recommendedClasses: ['crawler', 'normie'],
     rewardSupplies: 40,
     rewardMutagen: 22,
-    briefingLine: 'Kill the pump-house breaker to blind their bank spotlight.',
-    radioAftermath: 'DISPATCH: Canal survey stopped answering. Bridge closed.',
+    startingC4: 1,
+    briefingLine: 'Kill the pump-house breaker, climb the tower, turn the survey team.',
+    radioAftermath: 'DISPATCH: Canal survey team stopped answering radio checks.',
     playerSpawn: { x: 0, z: 13 },
-    stagingZones: [
-      { id: 'sz_can_south', label: 'Towpath', x: -5.5, z: 12.2, facingX: 0, facingZ: -1 },
-      { id: 'sz_can_east', label: 'East Culvert', x: 14, z: 10, facingX: -0.4, facingZ: -1 },
-    ],
+    compoundBounds: { minX: -14, maxX: 14, minZ: -11, maxZ: 9 },
     buildings: CANAL_BUILDINGS,
     obstacles: [
-      { id: 'can_wall_n', kind: 'wall_concrete', x: 0, z: -12.5, w: 30, d: 0.8, h: 2.4 },
+      { id: 'can_wall_n', kind: 'wall_concrete', x: 0, z: -11, w: 28, d: 0.8, h: 2.4 },
       ...buildRoomWalls(CANAL_BUILDINGS[0], {
         south: { kind: 'door', width: 2.8, offset: 0 },
         east: { kind: 'door', width: 2.6, offset: 0 },
       }),
       {
+        id: 'can_ladder_tower',
+        kind: 'ladder',
+        x: 11,
+        z: -5.3,
+        w: 1.0,
+        d: 0.6,
+        h: 3.8,
+        climbTargetY: 3.8,
+        climbTopPos: { x: 11, z: -7.5 },
+        tagLabel: 'Tower Ladder',
+      },
+      {
         id: 'can_gen_1',
         kind: 'generator',
-        x: -11.2,
-        z: -8.0,
+        x: -10.8,
+        z: -7.4,
         w: 2.0,
         d: 1.6,
         h: 1.5,
@@ -2436,48 +2863,42 @@ export const STRAGGLER_HUNTS: LevelDef[] = [
       {
         id: 'can_cache',
         kind: 'supply_cache',
-        x: -6.8,
-        z: -8.2,
+        x: -6.2,
+        z: -7.4,
         w: 1.6,
         d: 1.2,
         h: 1.1,
         interiorOfBuildingId: 'can_bldg_pump',
         tagLabel: 'Survey Crate',
       },
-      {
-        id: 'can_tower_1',
-        kind: 'watchtower',
-        x: 11.5,
-        z: -7.5,
-        w: 2.8,
-        d: 2.8,
-        h: 5.4,
-        tagLabel: 'Spotlight Rig',
-      },
+      { id: 'can_fire_1', kind: 'campfire', x: -1.5, z: -6.5, w: 1.8, d: 1.8, h: 0.5, tagLabel: 'Bank Fire' },
+      { id: 'can_tower_1', kind: 'watchtower', x: 11, z: -7.5, w: 2.8, d: 2.8, h: 5.4, tagLabel: 'Spotlight Rig' },
       { id: 'can_crates_c', kind: 'crate', x: 1, z: -1.5, w: 3.2, d: 2.4, h: 1.8 },
       { id: 'can_hedge_w', kind: 'hedge', x: -7.5, z: 6.8, w: 4.6, d: 1.4, h: 1.3 },
       { id: 'can_hedge_e', kind: 'hedge', x: 6, z: 6.8, w: 4.6, d: 1.4, h: 1.3 },
-      {
-        id: 'can_propane_1',
-        kind: 'propane',
-        x: 5,
-        z: -6.5,
-        w: 1.2,
-        d: 1.2,
-        h: 1.4,
-        tagLabel: 'Heater Tank',
-      },
+      { id: 'can_propane_1', kind: 'propane', x: 5, z: -6.5, w: 1.2, d: 1.2, h: 1.4, tagLabel: 'Heater Tank' },
     ],
     guards: [
       {
-        id: 'can_g_in',
-        archetype: 'guard',
+        id: 'can_civ_1',
+        archetype: 'civilian',
+        campfireId: 'can_fire_1',
+        patrol: [
+          { x: 1.2, z: -6.5 },
+          { x: 1.2, z: -8.8 },
+        ],
+        visionRange: 7.5,
+        visionHalfAngleDeg: 34,
+      },
+      {
+        id: 'can_civ_2',
+        archetype: 'civilian',
         interiorOfBuildingId: 'can_bldg_pump',
         patrol: [
-          { x: -10.8, z: -4.2 },
-          { x: -7.2, z: -4.2 },
+          { x: -10.5, z: -4 },
+          { x: -6.8, z: -4 },
         ],
-        visionRange: 9,
+        visionRange: 7.5,
         visionHalfAngleDeg: 34,
       },
       {
@@ -2485,20 +2906,7 @@ export const STRAGGLER_HUNTS: LevelDef[] = [
         archetype: 'guard',
         patrol: [
           { x: -6, z: 2.8 },
-          { x: 1, z: 2.8 },
-          { x: -6, z: 2.8 },
-        ],
-        visionRange: 9.5,
-        visionHalfAngleDeg: 32,
-      },
-      {
-        id: 'can_g2',
-        archetype: 'guard',
-        patrol: [
-          { x: 7.5, z: 2.8 },
-          { x: 12.5, z: 2.8 },
-          { x: 12.5, z: -2.2 },
-          { x: 7.5, z: -2.2 },
+          { x: 6, z: 2.8 },
         ],
         visionRange: 9.5,
         visionHalfAngleDeg: 32,
@@ -2507,7 +2915,7 @@ export const STRAGGLER_HUNTS: LevelDef[] = [
         id: 'can_g_tower',
         archetype: 'guard',
         watchtowerId: 'can_tower_1',
-        patrol: [{ x: 11.5, z: -7.5 }],
+        patrol: [{ x: 11, z: -7.5 }],
         visionRange: 14.5,
         visionHalfAngleDeg: 26,
       },

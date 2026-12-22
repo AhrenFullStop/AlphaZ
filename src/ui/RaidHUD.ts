@@ -1,4 +1,4 @@
-import type { MissionHUDState, ZombieClass } from '../types';
+import type { InteractKind, MissionHUDState, ZombieClass } from '../types';
 import { CLASS_COLOR, iconSvg, type IconName } from './icons';
 
 export interface RaidHUDCallbacks {
@@ -7,13 +7,15 @@ export interface RaidHUDCallbacks {
   onScanStart: () => void;
   onScanEnd: () => void;
   onLure: () => void;
-  onSabotage: () => void;
+  onInteract: () => void;
   onBite: () => void;
   onShoot: () => void;
   onSwapWeapon: () => void;
+  onDetonateC4: () => void;
   onGoA: () => void;
   onGoB: () => void;
   onToggleCrouch: () => void;
+  onToggleSprint: () => void;
   onSkipCinematic: () => void;
   onRetryBlueprint: () => void;
   onRetryScout: () => void;
@@ -24,17 +26,29 @@ const THREE_CLASSES: ZombieClass[] = ['normie', 'crawler', 'brute'];
 const RING_RADIUS = 14;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
-function sabotageIconFor(kind: MissionHUDState['sabotageKind']): IconName {
+function interactMeta(
+  kind: InteractKind,
+  fallbackLabel: string
+): { icon: IconName; label: string } {
   switch (kind) {
-    case 'cache':
-      return 'cache';
     case 'gate':
-      return 'gate';
-    case 'propane':
-      return 'propane';
+      return { icon: 'door_open', label: 'GATE' };
+    case 'alarm':
+      return { icon: 'alarm', label: 'ALARM' };
+    case 'ladder':
+      return { icon: 'ladder', label: 'LADDER' };
+    case 'plant_c4':
+      return { icon: 'c4', label: 'PLANT C4' };
+    case 'armory':
+      return { icon: 'armory', label: 'ARMORY' };
     case 'generator':
+      return { icon: 'sabotage', label: 'POWER' };
+    case 'cache':
+      return { icon: 'cache', label: 'LOOT' };
+    case 'propane':
+      return { icon: 'propane', label: 'IGNITE' };
     default:
-      return 'sabotage';
+      return { icon: 'sabotage', label: (fallbackLabel || 'USE').toUpperCase() };
   }
 }
 
@@ -47,29 +61,31 @@ export class RaidHUD {
   private readonly hpFill: HTMLDivElement;
   private readonly suspicionArc: SVGCircleElement;
   private readonly eyeGlyph: HTMLDivElement;
-  private readonly stanceChip: HTMLDivElement;
+  private readonly stanceBadge: HTMLDivElement;
+  private readonly roofBadge: HTMLDivElement;
+  private readonly alarmChip: HTMLDivElement;
   private readonly alertDot: HTMLDivElement;
   private readonly buildingChip: HTMLDivElement;
   private readonly buildingLabel: HTMLSpanElement;
 
   private readonly humansCount: HTMLSpanElement;
+  private readonly civGroup: HTMLSpanElement;
+  private readonly civCount: HTMLSpanElement;
   private readonly hordeGroup: HTMLDivElement;
+  private readonly tutorialPill: HTMLDivElement;
   private readonly barkLine: HTMLDivElement;
 
   private readonly topModeBtn: HTMLButtonElement;
   private readonly topModeContent: HTMLSpanElement;
   private readonly menuPop: HTMLDivElement;
+  private readonly menuRetryBpBtn: HTMLButtonElement;
 
   private readonly thumbCluster: HTMLDivElement;
-  private readonly scoutRowTop: HTMLDivElement;
-  private readonly scoutRowBot: HTMLDivElement;
-  private readonly raidRowTop: HTMLDivElement;
-  private readonly raidRowBot: HTMLDivElement;
-
-  private readonly scanBtn: HTMLButtonElement;
-  private readonly scoutPrimaryBtn: HTMLButtonElement;
-  private readonly scoutPrimaryIcon: HTMLSpanElement;
-  private readonly scoutCrouchBtn: HTMLButtonElement;
+  private readonly detonateBtn: HTMLButtonElement;
+  private readonly detonateCount: HTMLSpanElement;
+  private readonly interactBtn: HTMLButtonElement;
+  private readonly interactIcon: HTMLSpanElement;
+  private readonly interactLabelEl: HTMLSpanElement;
 
   private readonly goABtn: HTMLButtonElement;
   private readonly goAIcon: HTMLSpanElement;
@@ -78,37 +94,42 @@ export class RaidHUD {
   private readonly goBIcon: HTMLSpanElement;
   private readonly goBPip: HTMLSpanElement;
 
+  private readonly scanBtn: HTMLButtonElement;
+  private readonly lureBtn: HTMLButtonElement;
   private readonly weaponGroup: HTMLDivElement;
   private readonly swapBtn: HTMLButtonElement;
   private readonly shootBtn: HTMLButtonElement;
   private readonly ammoPip: HTMLSpanElement;
+  private readonly sprintBtn: HTMLButtonElement;
 
-  private readonly raidBiteBtn: HTMLButtonElement;
-  private readonly raidBiteIcon: HTMLSpanElement;
-  private readonly raidCrouchBtn: HTMLButtonElement;
+  private readonly crouchBtn: HTMLButtonElement;
+  private readonly crouchIcon: HTMLSpanElement;
+  private readonly crouchLbl: HTMLSpanElement;
+  private readonly biteBtn: HTMLButtonElement;
+  private readonly biteLbl: HTMLSpanElement;
 
   private readonly cinematicOverlay: HTMLDivElement;
   private readonly cinematicTag: HTMLSpanElement;
   private readonly pauseFrame: HTMLDivElement;
   private readonly pausePill: HTMLDivElement;
   private readonly defeatBackdrop: HTMLDivElement;
+  private readonly defeatRetryBpBtn: HTMLButtonElement;
 
   private visible = false;
   private menuOpen = false;
   private scanHolding = false;
 
-  // Diff keys to avoid unnecessary innerHTML writes at 60fps
+  // Frame-diff keys for silky 60fps updates
+  private lastStanceKey = '';
+  private lastAlarmKey = '';
   private lastHordeKey = '';
   private lastBarkKey = '';
-  private lastStanceCrouch: boolean | null = null;
   private lastTopModeKey = '';
-  private lastScoutIconKey = '';
-  private lastRaidBiteIconKey = '';
+  private lastInteractKey = '';
+  private lastCrouchBtnKey = '';
   private lastGoAState: boolean | null = null;
   private lastGoBState: boolean | null = null;
-  private lastWeaponSwapIcon = '';
-  private lastCanSabotage = false;
-  private lastCanBite = false;
+  private lastWeaponIcon = '';
 
   constructor(container: HTMLElement, callbacks: RaidHUDCallbacks) {
     this.container = container;
@@ -123,29 +144,31 @@ export class RaidHUD {
     this.hpFill = this.q<HTMLDivElement>('[data-el="hp-fill"]');
     this.suspicionArc = this.q<SVGCircleElement>('[data-el="suspicion-arc"]');
     this.eyeGlyph = this.q<HTMLDivElement>('[data-el="eye-glyph"]');
-    this.stanceChip = this.q<HTMLDivElement>('[data-el="stance-chip"]');
+    this.stanceBadge = this.q<HTMLDivElement>('[data-el="stance-badge"]');
+    this.roofBadge = this.q<HTMLDivElement>('[data-el="roof-badge"]');
+    this.alarmChip = this.q<HTMLDivElement>('[data-el="alarm-chip"]');
     this.alertDot = this.q<HTMLDivElement>('[data-el="alert-dot"]');
     this.buildingChip = this.q<HTMLDivElement>('[data-el="building-chip"]');
     this.buildingLabel = this.q<HTMLSpanElement>('[data-el="building-label"]');
 
     this.humansCount = this.q<HTMLSpanElement>('[data-el="humans-count"]');
+    this.civGroup = this.q<HTMLSpanElement>('[data-el="civ-group"]');
+    this.civCount = this.q<HTMLSpanElement>('[data-el="civ-count"]');
     this.hordeGroup = this.q<HTMLDivElement>('[data-el="horde-group"]');
+    this.tutorialPill = this.q<HTMLDivElement>('[data-el="tutorial-pill"]');
     this.barkLine = this.q<HTMLDivElement>('[data-el="bark-line"]');
 
     this.topModeBtn = this.q<HTMLButtonElement>('[data-btn="top-mode"]');
     this.topModeContent = this.q<HTMLSpanElement>('[data-el="top-mode-content"]');
     this.menuPop = this.q<HTMLDivElement>('[data-el="menu-pop"]');
+    this.menuRetryBpBtn = this.q<HTMLButtonElement>('[data-menu-act="retry-bp"]');
 
     this.thumbCluster = this.q<HTMLDivElement>('[data-el="thumb-cluster"]');
-    this.scoutRowTop = this.q<HTMLDivElement>('[data-el="scout-top"]');
-    this.scoutRowBot = this.q<HTMLDivElement>('[data-el="scout-bot"]');
-    this.raidRowTop = this.q<HTMLDivElement>('[data-el="raid-top"]');
-    this.raidRowBot = this.q<HTMLDivElement>('[data-el="raid-bot"]');
-
-    this.scanBtn = this.q<HTMLButtonElement>('[data-btn="scan"]');
-    this.scoutPrimaryBtn = this.q<HTMLButtonElement>('[data-btn="scout-primary"]');
-    this.scoutPrimaryIcon = this.q<HTMLSpanElement>('[data-el="scout-primary-icon"]');
-    this.scoutCrouchBtn = this.q<HTMLButtonElement>('[data-btn="scout-crouch"]');
+    this.detonateBtn = this.q<HTMLButtonElement>('[data-btn="detonate-c4"]');
+    this.detonateCount = this.q<HTMLSpanElement>('[data-el="detonate-count"]');
+    this.interactBtn = this.q<HTMLButtonElement>('[data-btn="interact"]');
+    this.interactIcon = this.q<HTMLSpanElement>('[data-el="interact-icon"]');
+    this.interactLabelEl = this.q<HTMLSpanElement>('[data-el="interact-label"]');
 
     this.goABtn = this.q<HTMLButtonElement>('[data-btn="go-a"]');
     this.goAIcon = this.q<HTMLSpanElement>('[data-el="go-a-icon"]');
@@ -154,20 +177,26 @@ export class RaidHUD {
     this.goBIcon = this.q<HTMLSpanElement>('[data-el="go-b-icon"]');
     this.goBPip = this.q<HTMLSpanElement>('[data-el="go-b-pip"]');
 
+    this.scanBtn = this.q<HTMLButtonElement>('[data-btn="scan"]');
+    this.lureBtn = this.q<HTMLButtonElement>('[data-btn="lure"]');
     this.weaponGroup = this.q<HTMLDivElement>('[data-el="weapon-group"]');
     this.swapBtn = this.q<HTMLButtonElement>('[data-btn="swap-weapon"]');
     this.shootBtn = this.q<HTMLButtonElement>('[data-btn="shoot"]');
     this.ammoPip = this.q<HTMLSpanElement>('[data-el="ammo-pip"]');
+    this.sprintBtn = this.q<HTMLButtonElement>('[data-btn="sprint"]');
 
-    this.raidBiteBtn = this.q<HTMLButtonElement>('[data-btn="raid-bite"]');
-    this.raidBiteIcon = this.q<HTMLSpanElement>('[data-el="raid-bite-icon"]');
-    this.raidCrouchBtn = this.q<HTMLButtonElement>('[data-btn="raid-crouch"]');
+    this.crouchBtn = this.q<HTMLButtonElement>('[data-btn="crouch"]');
+    this.crouchIcon = this.q<HTMLSpanElement>('[data-el="crouch-icon"]');
+    this.crouchLbl = this.q<HTMLSpanElement>('[data-el="crouch-lbl"]');
+    this.biteBtn = this.q<HTMLButtonElement>('[data-btn="bite"]');
+    this.biteLbl = this.q<HTMLSpanElement>('[data-el="bite-lbl"]');
 
     this.cinematicOverlay = this.q<HTMLDivElement>('[data-el="cinematic-overlay"]');
     this.cinematicTag = this.q<HTMLSpanElement>('[data-el="cinematic-tag"]');
     this.pauseFrame = this.q<HTMLDivElement>('[data-el="pause-frame"]');
     this.pausePill = this.q<HTMLDivElement>('[data-el="pause-pill"]');
     this.defeatBackdrop = this.q<HTMLDivElement>('[data-el="defeat-backdrop"]');
+    this.defeatRetryBpBtn = this.q<HTMLButtonElement>('[data-defeat-act="retry-bp"]');
 
     this.suspicionArc.style.strokeDasharray = `${RING_CIRCUMFERENCE.toFixed(2)}`;
     this.suspicionArc.style.strokeDashoffset = `${RING_CIRCUMFERENCE.toFixed(2)}`;
@@ -206,6 +235,9 @@ export class RaidHUD {
     this.pausePill.classList.toggle('az-hidden', !isPause);
     this.defeatBackdrop.classList.toggle('az-hidden', !isDefeat);
 
+    this.menuRetryBpBtn.classList.toggle('az-hidden', !state.blueprintUnlocked);
+    this.defeatRetryBpBtn.classList.toggle('az-hidden', !state.blueprintUnlocked);
+
     if (isCinematic) {
       this.cinematicTag.textContent = state.goCinematicLabel || 'GO';
       return;
@@ -216,7 +248,7 @@ export class RaidHUD {
       return;
     }
 
-    // 1. Top-Left: Stealth Eye, HP bar, Stance silhouette, Alert !, Building interior chip
+    // 1. Top-Left: Stealth Eye, HP, Stance, Roof Elevation, Alarm Status, Building Chip
     const susp = Math.max(0, Math.min(1, state.suspicion));
     this.suspicionArc.style.strokeDashoffset = `${(RING_CIRCUMFERENCE * (1 - susp)).toFixed(2)}`;
     const eyeColor =
@@ -238,13 +270,47 @@ export class RaidHUD {
     this.hpFill.style.background =
       hpPct <= 25 ? 'var(--az-crimson)' : hpPct <= 50 ? 'var(--az-brass)' : 'var(--az-emerald)';
 
-    if (this.lastStanceCrouch !== state.isCrouching) {
-      this.lastStanceCrouch = state.isCrouching;
-      this.stanceChip.classList.toggle('az-crouched', state.isCrouching);
-      this.stanceChip.innerHTML = iconSvg(state.isCrouching ? 'crouch' : 'stand', 15);
+    const stanceKey = state.isDiving
+      ? 'dive'
+      : state.isSprinting
+        ? 'sprint'
+        : state.isCrouching
+          ? 'crouch'
+          : 'stand';
+    if (stanceKey !== this.lastStanceKey) {
+      this.lastStanceKey = stanceKey;
+      if (stanceKey === 'dive') {
+        this.stanceBadge.className = 'az-stance-badge az-dive';
+        this.stanceBadge.innerHTML = `${iconSvg('dive', 13)}<span>DIVE</span>`;
+      } else if (stanceKey === 'sprint') {
+        this.stanceBadge.className = 'az-stance-badge az-sprint';
+        this.stanceBadge.innerHTML = `${iconSvg('sprint', 13)}<span>SPRINT</span>`;
+      } else if (stanceKey === 'crouch') {
+        this.stanceBadge.className = 'az-stance-badge az-crouch';
+        this.stanceBadge.innerHTML = `${iconSvg('crouch', 13)}<span>CROUCH</span>`;
+      } else {
+        this.stanceBadge.className = 'az-stance-badge';
+        this.stanceBadge.innerHTML = iconSvg('stand', 13);
+      }
     }
 
-    this.alertDot.classList.toggle('az-hidden', !state.baseAlerted);
+    this.roofBadge.classList.toggle('az-hidden', state.elevationY <= 1.0);
+
+    const alarmKey = `${state.alarmTriggered}:${state.alarmsRemaining}`;
+    if (alarmKey !== this.lastAlarmKey) {
+      this.lastAlarmKey = alarmKey;
+      if (state.alarmTriggered) {
+        this.alarmChip.className = 'az-alarm-chip az-triggered';
+        this.alarmChip.innerHTML = `${iconSvg('alarm', 12)}<span>ALARM</span>`;
+      } else if (state.alarmsRemaining > 0) {
+        this.alarmChip.className = 'az-alarm-chip az-mono';
+        this.alarmChip.innerHTML = `${iconSvg('alarm', 12)}<span>${state.alarmsRemaining}</span>`;
+      } else {
+        this.alarmChip.className = 'az-alarm-chip az-hidden';
+      }
+    }
+
+    this.alertDot.classList.toggle('az-hidden', !state.baseAlerted || state.alarmTriggered);
 
     if (state.insideBuildingLabel) {
       this.buildingLabel.textContent = state.insideBuildingLabel;
@@ -253,8 +319,15 @@ export class RaidHUD {
       this.buildingChip.classList.add('az-hidden');
     }
 
-    // 2. Top-Center: [Skull X/Y | 🟢 🔵 🟠] & Tiny 1-Line Bark
+    // 2. Top-Center: Humans + Civilians + Horde Dots + Tutorial Hint + Bark
     this.humansCount.textContent = `${state.humansRemaining}/${state.humansTotal}`;
+    if (state.civiliansRemaining > 0) {
+      this.civCount.textContent = `${state.civiliansRemaining}`;
+      this.civGroup.classList.remove('az-hidden');
+    } else {
+      this.civGroup.classList.add('az-hidden');
+    }
+
     const hordeKey = `${state.totalHordeAlive}:${state.hordeAlive.normie},${state.hordeAlive.crawler},${state.hordeAlive.brute}`;
     if (hordeKey !== this.lastHordeKey) {
       this.lastHordeKey = hordeKey;
@@ -267,6 +340,13 @@ export class RaidHUD {
           return `<span class="az-count-group az-mono"><span class="az-dot" style="background:${CLASS_COLOR[cls]};"></span>${n}</span>`;
         }).join('');
       }
+    }
+
+    if (state.tutorialHint) {
+      this.tutorialPill.textContent = state.tutorialHint;
+      this.tutorialPill.classList.remove('az-hidden');
+    } else {
+      this.tutorialPill.classList.add('az-hidden');
     }
 
     if (state.activeBark) {
@@ -282,13 +362,15 @@ export class RaidHUD {
       this.barkLine.classList.add('az-hidden');
     }
 
-    // 3. Top-Right: Map (Scout) or Pause/Play (Raid/Pause)
+    // 3. Top-Right: Map (Scout when unlocked) or Pause/Play (Raid/Pause)
+    const showTopMode = isScout ? state.blueprintUnlocked : true;
+    this.topModeBtn.classList.toggle('az-hidden', !showTopMode);
     const modeKey = isScout
       ? `scout:${Math.round(state.scoutedPercent)}`
       : isPause
         ? 'pause'
         : 'raid';
-    if (modeKey !== this.lastTopModeKey) {
+    if (showTopMode && modeKey !== this.lastTopModeKey) {
       this.lastTopModeKey = modeKey;
       if (isScout) {
         this.topModeBtn.dataset.mode = 'blueprint';
@@ -305,81 +387,91 @@ export class RaidHUD {
       }
     }
 
-    // 4. Bottom-Right Two-Thumb Icon-First Cluster
-    this.scoutRowTop.classList.toggle('az-hidden', !isScout);
-    this.scoutRowBot.classList.toggle('az-hidden', !isScout);
-    this.raidRowTop.classList.toggle('az-hidden', !isRaid);
-    this.raidRowBot.classList.toggle('az-hidden', !isRaid);
+    // 4. Bottom-Right Thumb Cluster (Super Responsive, Zero Overlap)
+    // Detonate C4 chip (whenever C4 planted > 0)
+    const hasC4Planted = state.c4PlantedCount > 0;
+    this.detonateBtn.classList.toggle('az-hidden', !hasC4Planted);
+    if (hasC4Planted) {
+      this.detonateCount.textContent = state.c4PlantedCount > 1 ? `×${state.c4PlantedCount}` : '';
+    }
 
-    this.lastCanSabotage = state.canSabotage;
-    this.lastCanBite = state.canBite;
-
-    if (isScout) {
-      this.scoutCrouchBtn.classList.toggle('az-pad-emerald', state.isCrouching);
-      this.scoutPrimaryBtn.classList.toggle('az-pad-brass', state.canSabotage);
-      this.scoutPrimaryBtn.classList.toggle('az-pad-emerald', !state.canSabotage && state.canBite);
-
-      const iconName: IconName = state.canSabotage ? sabotageIconFor(state.sabotageKind) : 'bite';
-      if (this.lastScoutIconKey !== iconName) {
-        this.lastScoutIconKey = iconName;
-        this.scoutPrimaryIcon.innerHTML = iconSvg(iconName, 26);
-      }
-    } else if (isRaid) {
-      this.endScanIfActive();
-      this.raidCrouchBtn.classList.toggle('az-pad-emerald', state.isCrouching);
-
-      const useSabotage = state.canSabotage && !state.canBite;
-      this.raidBiteBtn.classList.toggle('az-pad-brass', useSabotage);
-      this.raidBiteBtn.classList.toggle('az-pad-emerald', state.canBite);
-
-      const biteIcon: IconName = useSabotage ? sabotageIconFor(state.sabotageKind) : 'bite';
-      if (this.lastRaidBiteIconKey !== biteIcon) {
-        this.lastRaidBiteIconKey = biteIcon;
-        this.raidBiteIcon.innerHTML = iconSvg(biteIcon, 26);
-      }
-
-      // Tactical A / B circular pads morphing to Rally Flag / Charge Chevrons
-      const hasHorde = state.totalHordeAlive > 0 || state.goACount > 0 || state.goBCount > 0;
-      this.goABtn.classList.toggle('az-hidden', !hasHorde);
-      this.goBBtn.classList.toggle('az-hidden', !hasHorde);
-
-      if (hasHorde) {
-        if (this.lastGoAState !== state.goAFired) {
-          this.lastGoAState = state.goAFired;
-          this.goAIcon.innerHTML = state.goAFired ? iconSvg('rally', 20) : 'A';
-          this.goABtn.classList.toggle('az-pad-emerald', state.goAFired);
-          this.goABtn.classList.toggle('az-pad-cyan', !state.goAFired);
-        }
-        this.goAPip.textContent = `${state.goACount}`;
-        this.goAPip.classList.toggle('az-hidden', state.goAFired || state.goACount <= 0);
-
-        if (this.lastGoBState !== state.goBFired) {
-          this.lastGoBState = state.goBFired;
-          this.goBIcon.innerHTML = state.goBFired ? iconSvg('charge', 20) : 'B';
-        }
-        this.goBPip.textContent = `${state.goBCount}`;
-        this.goBPip.classList.toggle('az-hidden', state.goBFired || state.goBCount <= 0);
-      }
-
-      // Optional Salvaged Firearms (hidden unless unlocked)
-      const hasFirearms = state.unlockedWeapons.some((w) => w !== 'none');
-      this.weaponGroup.classList.toggle('az-hidden', !hasFirearms);
-      if (hasFirearms) {
-        const wIcon: IconName =
-          state.equippedWeapon === 'shotgun'
-            ? 'shotgun'
-            : state.equippedWeapon === 'pistol'
-              ? 'pistol'
-              : 'bite';
-        if (this.lastWeaponSwapIcon !== wIcon) {
-          this.lastWeaponSwapIcon = wIcon;
-          this.swapBtn.innerHTML = iconSvg(wIcon, 19);
-        }
-        this.shootBtn.classList.toggle('az-hidden', state.equippedWeapon === 'none');
-        this.ammoPip.textContent = `${state.ammo}`;
-        this.shootBtn.disabled = state.ammo <= 0;
+    // Contextual Interact chip (whenever in range of gate/alarm/ladder/c4/armory/power/loot)
+    this.interactBtn.classList.toggle('az-hidden', !state.canInteract);
+    if (state.canInteract) {
+      const iKey = `${state.interactKind}:${state.interactLabel}`;
+      if (iKey !== this.lastInteractKey) {
+        this.lastInteractKey = iKey;
+        const meta = interactMeta(state.interactKind, state.interactLabel);
+        this.interactIcon.innerHTML = iconSvg(meta.icon, 18);
+        this.interactLabelEl.textContent = meta.label;
       }
     }
+
+    // Go-Codes A / B (only shown in Raid when horde or queued orders exist)
+    const showGo =
+      isRaid && (state.totalHordeAlive > 0 || state.goACount > 0 || state.goBCount > 0);
+    this.goABtn.classList.toggle('az-hidden', !showGo);
+    this.goBBtn.classList.toggle('az-hidden', !showGo);
+    if (showGo) {
+      if (this.lastGoAState !== state.goAFired) {
+        this.lastGoAState = state.goAFired;
+        this.goAIcon.innerHTML = state.goAFired ? iconSvg('rally', 19) : 'A';
+        this.goABtn.classList.toggle('az-pad-emerald', state.goAFired);
+        this.goABtn.classList.toggle('az-pad-cyan', !state.goAFired);
+      }
+      this.goAPip.textContent = `${state.goACount}`;
+      this.goAPip.classList.toggle('az-hidden', state.goAFired || state.goACount <= 0);
+
+      if (this.lastGoBState !== state.goBFired) {
+        this.lastGoBState = state.goBFired;
+        this.goBIcon.innerHTML = state.goBFired ? iconSvg('charge', 19) : 'B';
+      }
+      this.goBPip.textContent = `${state.goBCount}`;
+      this.goBPip.classList.toggle('az-hidden', state.goBFired || state.goBCount <= 0);
+    }
+
+    // Scan & Lure (Scout) vs Shoot/Weapon (only when armed)
+    this.scanBtn.classList.toggle('az-hidden', !isScout);
+    this.lureBtn.classList.toggle('az-hidden', !isScout);
+    if (!isScout) this.endScanIfActive();
+
+    const hasFirearms = state.unlockedWeapons.some((w) => w !== 'none');
+    this.weaponGroup.classList.toggle('az-hidden', !hasFirearms);
+    if (hasFirearms) {
+      const wIcon: IconName =
+        state.equippedWeapon === 'shotgun'
+          ? 'shotgun'
+          : state.equippedWeapon === 'pistol'
+            ? 'pistol'
+            : 'bite';
+      if (this.lastWeaponIcon !== wIcon) {
+        this.lastWeaponIcon = wIcon;
+        this.swapBtn.innerHTML = iconSvg(wIcon, 18);
+      }
+      this.shootBtn.classList.toggle('az-hidden', state.equippedWeapon === 'none');
+      this.ammoPip.textContent = `${state.ammo}`;
+      this.shootBtn.disabled = state.ammo <= 0;
+    }
+
+    // Sprint toggle pad
+    this.sprintBtn.classList.toggle('az-pad-brass', state.isSprinting);
+
+    // Crouch / MGSV Dive pad (morphs to DIVE while sprinting!)
+    const crouchMode = state.isSprinting ? 'dive' : state.isCrouching ? 'crouch_on' : 'crouch_off';
+    if (crouchMode !== this.lastCrouchBtnKey) {
+      this.lastCrouchBtnKey = crouchMode;
+      this.crouchBtn.classList.toggle('az-pad-cyan', crouchMode === 'dive');
+      this.crouchBtn.classList.toggle('az-pad-emerald', crouchMode === 'crouch_on');
+      this.crouchIcon.innerHTML = iconSvg(crouchMode === 'dive' ? 'dive' : 'crouch', 20);
+      this.crouchLbl.textContent = crouchMode === 'dive' ? 'DIVE' : 'CROUCH';
+    }
+
+    // Big Emerald [BITE] Button (pulses bright emerald w/ STEALTH ring, or warm orange combat!)
+    const stealthBite = state.canBite && state.biteIsStealth;
+    const combatBite = state.canBite && !state.biteIsStealth;
+    this.biteBtn.classList.toggle('az-pad-bite-stealth', stealthBite);
+    this.biteBtn.classList.toggle('az-pad-bite-combat', combatBite);
+    this.biteLbl.textContent = stealthBite ? 'STEALTH' : 'BITE';
   }
 
   public dispose(): void {
@@ -405,7 +497,7 @@ export class RaidHUD {
     return `
       <div data-el="chrome">
         <div class="az-hud-top">
-          <!-- TOP-LEFT: Stealth Eye + Slim HP + Stance + Alert/Interior -->
+          <!-- TOP-LEFT: Stealth Eye + HP + Stance + Roof + Alarms + Interior -->
           <div class="az-hud-tl">
             <div class="az-vital-pill">
               <div class="az-eye-meter">
@@ -420,11 +512,15 @@ export class RaidHUD {
                   <div class="az-hp-slim-fill" data-el="hp-fill" style="width:100%;"></div>
                 </div>
               </div>
-              <div class="az-stance-chip" data-el="stance-chip">${iconSvg('stand', 15)}</div>
+              <div class="az-stance-badge" data-el="stance-badge">${iconSvg('stand', 13)}</div>
             </div>
 
             <div class="az-tl-badges">
+              <div class="az-alarm-chip az-hidden" data-el="alarm-chip"></div>
               <div class="az-alert-dot az-hidden" data-el="alert-dot" title="Base Alert">!</div>
+              <div class="az-building-chip az-hidden" data-el="roof-badge" style="border-color:rgba(56,189,248,0.5);color:var(--az-cyan);">
+                ${iconSvg('roof', 12)}<span>ROOF</span>
+              </div>
               <div class="az-building-chip az-hidden" data-el="building-chip">
                 ${iconSvg('building', 12)}
                 <span data-el="building-label"></span>
@@ -432,16 +528,21 @@ export class RaidHUD {
             </div>
           </div>
 
-          <!-- TOP-CENTER: [Skull X/Y | 🟢 🔵 🟠] + Tiny 1-Line Bark -->
+          <!-- TOP-CENTER: Humans/Civilians/Horde Pill + Tutorial Hint + Bark -->
           <div class="az-hud-tc">
             <div class="az-count-pill">
               <span class="az-count-group az-mono" style="color:var(--az-lamp);">
                 ${iconSvg('skull', 14)}
                 <span data-el="humans-count">0/0</span>
               </span>
+              <span class="az-count-group az-mono az-hidden" data-el="civ-group" style="color:var(--az-emerald);">
+                ${iconSvg('civilian', 14)}
+                <span data-el="civ-count">0</span>
+              </span>
               <span class="az-count-div"></span>
               <div class="az-count-group" data-el="horde-group" style="gap:8px;"></div>
             </div>
+            <div class="az-tutorial-pill az-hidden" data-el="tutorial-pill"></div>
             <div class="az-bark-line az-hidden" data-el="bark-line"></div>
           </div>
 
@@ -465,65 +566,80 @@ export class RaidHUD {
         </div>
       </div>
 
-      <!-- BOTTOM-RIGHT: Icon-First Circular Two-Thumb Cluster -->
+      <!-- BOTTOM-RIGHT: Responsive MGSV + Far Cry Two-Thumb Pad -->
       <div class="az-thumb-cluster" data-el="thumb-cluster">
-        <!-- Scout Top Row -->
-        <div class="az-pad-row" data-el="scout-top">
-          <button type="button" class="az-pad" data-btn="scan" aria-label="Scan">
-            ${iconSvg('scan', 22)}
-            <span class="az-kbd az-pad-kbd">R</span>
+        <!-- Row 1: Contextual Detonate C4, Interact, & Tactical Go-Codes -->
+        <div class="az-pad-row">
+          <button type="button" class="az-pad az-pad-c4 az-hidden" data-btn="detonate-c4" aria-label="Detonate C4">
+            ${iconSvg('detonate', 18)}
+            <span style="font-size:10px;font-weight:900;letter-spacing:0.08em;">DETONATE</span>
+            <span class="az-mono" data-el="detonate-count" style="font-size:10px;"></span>
+            <span class="az-kbd az-pad-kbd">G</span>
           </button>
-          <button type="button" class="az-pad" data-btn="lure" aria-label="Lure">
-            ${iconSvg('lure', 22)}
-            <span class="az-kbd az-pad-kbd">Q</span>
-          </button>
-        </div>
 
-        <!-- Scout Bottom Row -->
-        <div class="az-pad-row" data-el="scout-bot">
-          <button type="button" class="az-pad az-pad-sm" data-btn="scout-crouch" aria-label="Crouch">
-            ${iconSvg('crouch', 20)}
-            <span class="az-kbd az-pad-kbd">C</span>
-          </button>
-          <button type="button" class="az-pad az-pad-lg" data-btn="scout-primary" aria-label="Action">
-            <span data-el="scout-primary-icon" style="display:flex;">${iconSvg('bite', 26)}</span>
+          <button type="button" class="az-pad az-pad-interact az-hidden" data-btn="interact" aria-label="Interact">
+            <span data-el="interact-icon" style="display:flex;">${iconSvg('door_open', 18)}</span>
+            <span data-el="interact-label" style="font-size:10px;font-weight:900;letter-spacing:0.08em;">USE</span>
             <span class="az-kbd az-pad-kbd">E</span>
           </button>
-        </div>
 
-        <!-- Raid Top Row (Circular Tactical A / B -> Rally / Charge) -->
-        <div class="az-pad-row az-hidden" data-el="raid-top">
-          <button type="button" class="az-pad az-pad-sm az-pad-cyan" data-btn="go-a" aria-label="Go Code A">
+          <button type="button" class="az-pad az-pad-sm az-pad-cyan az-hidden" data-btn="go-a" aria-label="Go Code A">
             <span data-el="go-a-icon" style="display:flex;align-items:center;justify-content:center;">A</span>
             <span class="az-pad-pip az-hidden" data-el="go-a-pip">0</span>
             <span class="az-kbd az-pad-kbd">1</span>
           </button>
-          <button type="button" class="az-pad az-pad-sm az-pad-orange" data-btn="go-b" aria-label="Go Code B">
+
+          <button type="button" class="az-pad az-pad-sm az-pad-orange az-hidden" data-btn="go-b" aria-label="Go Code B">
             <span data-el="go-b-icon" style="display:flex;align-items:center;justify-content:center;">B</span>
             <span class="az-pad-pip az-hidden" data-el="go-b-pip">0</span>
             <span class="az-kbd az-pad-kbd">2</span>
           </button>
         </div>
 
-        <!-- Raid Bottom Row -->
-        <div class="az-pad-row az-hidden" data-el="raid-bot">
-          <button type="button" class="az-pad az-pad-sm" data-btn="raid-crouch" aria-label="Crouch">
-            ${iconSvg('crouch', 20)}
-            <span class="az-kbd az-pad-kbd">C</span>
+        <!-- Row 2: Scan / Lure / Firearms / Sprint Toggle -->
+        <div class="az-pad-row">
+          <button type="button" class="az-pad az-pad-sm" data-btn="scan" aria-label="Scan">
+            ${iconSvg('scan', 19)}
+            <span class="az-pad-lbl">SCAN</span>
+            <span class="az-kbd az-pad-kbd">R</span>
           </button>
+
+          <button type="button" class="az-pad az-pad-sm" data-btn="lure" aria-label="Lure">
+            ${iconSvg('lure', 19)}
+            <span class="az-pad-lbl">LURE</span>
+            <span class="az-kbd az-pad-kbd">Q</span>
+          </button>
+
           <div data-el="weapon-group" class="az-hidden" style="display:flex;align-items:center;gap:8px;pointer-events:none;">
             <button type="button" class="az-pad az-pad-sm" data-btn="swap-weapon" aria-label="Swap Weapon">
-              ${iconSvg('pistol', 19)}
+              ${iconSvg('pistol', 18)}
             </button>
             <button type="button" class="az-pad" data-btn="shoot" aria-label="Shoot" style="border-color:rgba(245,158,11,0.62);color:var(--az-lamp);">
-              ${iconSvg('shoot', 22)}
+              ${iconSvg('shoot', 21)}
               <span class="az-pad-pip" data-el="ammo-pip">6</span>
-              <span class="az-kbd az-pad-kbd">F</span>
+              <span class="az-kbd az-pad-kbd">V</span>
             </button>
           </div>
-          <button type="button" class="az-pad az-pad-lg" data-btn="raid-bite" aria-label="Bite">
-            <span data-el="raid-bite-icon" style="display:flex;">${iconSvg('bite', 26)}</span>
-            <span class="az-kbd az-pad-kbd">E</span>
+
+          <button type="button" class="az-pad az-pad-sm" data-btn="sprint" aria-label="Sprint">
+            ${iconSvg('sprint', 19)}
+            <span class="az-pad-lbl">SPRINT</span>
+            <span class="az-kbd az-pad-kbd">⇧</span>
+          </button>
+        </div>
+
+        <!-- Row 3: Crouch/Dive + Big Primary Bite Pad -->
+        <div class="az-pad-row">
+          <button type="button" class="az-pad" data-btn="crouch" aria-label="Crouch or Dive">
+            <span data-el="crouch-icon" style="display:flex;">${iconSvg('crouch', 20)}</span>
+            <span class="az-pad-lbl" data-el="crouch-lbl">CROUCH</span>
+            <span class="az-kbd az-pad-kbd">C</span>
+          </button>
+
+          <button type="button" class="az-pad az-pad-lg" data-btn="bite" aria-label="Bite">
+            ${iconSvg('bite', 26)}
+            <span class="az-pad-lbl" data-el="bite-lbl">BITE</span>
+            <span class="az-kbd az-pad-kbd">F</span>
           </button>
         </div>
       </div>
@@ -575,7 +691,7 @@ export class RaidHUD {
       this.menuPop.classList.toggle('az-hidden', !this.menuOpen);
     });
 
-    this.q<HTMLButtonElement>('[data-menu-act="retry-bp"]').addEventListener('click', () => {
+    this.menuRetryBpBtn.addEventListener('click', () => {
       this.menuOpen = false;
       this.menuPop.classList.add('az-hidden');
       this.callbacks.onRetryBlueprint();
@@ -608,29 +724,12 @@ export class RaidHUD {
     this.scanBtn.addEventListener('pointercancel', releaseScan);
     this.scanBtn.addEventListener('pointerleave', releaseScan);
 
-    this.q<HTMLButtonElement>('[data-btn="lure"]').addEventListener('click', () => {
-      this.callbacks.onLure();
-    });
-
-    this.scoutPrimaryBtn.addEventListener('click', () => {
-      if (this.lastCanSabotage) {
-        this.callbacks.onSabotage();
-      } else {
-        this.callbacks.onBite();
-      }
-    });
-
-    this.scoutCrouchBtn.addEventListener('click', () => this.callbacks.onToggleCrouch());
-    this.raidCrouchBtn.addEventListener('click', () => this.callbacks.onToggleCrouch());
-
-    this.raidBiteBtn.addEventListener('click', () => {
-      if (this.lastCanSabotage && !this.lastCanBite) {
-        this.callbacks.onSabotage();
-      } else {
-        this.callbacks.onBite();
-      }
-    });
-
+    this.lureBtn.addEventListener('click', () => this.callbacks.onLure());
+    this.interactBtn.addEventListener('click', () => this.callbacks.onInteract());
+    this.detonateBtn.addEventListener('click', () => this.callbacks.onDetonateC4());
+    this.biteBtn.addEventListener('click', () => this.callbacks.onBite());
+    this.crouchBtn.addEventListener('click', () => this.callbacks.onToggleCrouch());
+    this.sprintBtn.addEventListener('click', () => this.callbacks.onToggleSprint());
     this.goABtn.addEventListener('click', () => this.callbacks.onGoA());
     this.goBBtn.addEventListener('click', () => this.callbacks.onGoB());
     this.swapBtn.addEventListener('click', () => this.callbacks.onSwapWeapon());
@@ -640,9 +739,7 @@ export class RaidHUD {
     this.q<HTMLButtonElement>('[data-btn="resume-pause"]').addEventListener('click', () => {
       this.callbacks.onTogglePause();
     });
-    this.q<HTMLButtonElement>('[data-defeat-act="retry-bp"]').addEventListener('click', () => {
-      this.callbacks.onRetryBlueprint();
-    });
+    this.defeatRetryBpBtn.addEventListener('click', () => this.callbacks.onRetryBlueprint());
     this.q<HTMLButtonElement>('[data-defeat-act="retry-scout"]').addEventListener('click', () => {
       this.callbacks.onRetryScout();
     });

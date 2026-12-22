@@ -62,7 +62,7 @@ export const ALPHA_UPGRADES: AlphaUpgradeSpec[] = [
   {
     id: 'rapid_clotting',
     name: 'Rapid Clotting',
-    statTag: '+35 HP / FAST REGEN',
+    statTag: '+35 HP / REGEN',
     supplyCost: 40,
     mutagenCost: 20,
     category: 'body',
@@ -76,9 +76,18 @@ export const ALPHA_UPGRADES: AlphaUpgradeSpec[] = [
     category: 'optics',
   },
   {
+    id: 'c4_satchel',
+    name: 'C4 Satchel',
+    statTag: '+2 C4 CHARGES',
+    supplyCost: 40,
+    mutagenCost: 15,
+    requiresStrongholdId: 'r1_s1_oakridge',
+    category: 'explosive',
+  },
+  {
     id: 'suppressed_pistol',
     name: 'Suppressed .22',
-    statTag: 'SILENT RANGED',
+    statTag: 'SILENT PISTOL',
     supplyCost: 55,
     mutagenCost: 25,
     requiresStrongholdId: 'r1_s2_strip_mall',
@@ -88,7 +97,7 @@ export const ALPHA_UPGRADES: AlphaUpgradeSpec[] = [
   {
     id: 'trench_shotgun',
     name: 'Trench Shotgun',
-    statTag: 'HEAVY BLAST',
+    statTag: 'BREACH SHOTGUN',
     supplyCost: 85,
     mutagenCost: 40,
     requiresStrongholdId: 'r2_s4_substation',

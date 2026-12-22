@@ -8,8 +8,8 @@ export interface BlueprintPointerCallbacks {
 }
 
 const JOYSTICK_MAX_RADIUS = 58;
-const JOYSTICK_DEADZONE = 0.1;
-const JOYSTICK_CROUCH_THRESHOLD = 0.55;
+const JOYSTICK_DEADZONE = 0.08;
+const JOYSTICK_SPRINT_THRESHOLD = 0.85;
 const TAP_DRIFT_PX = 10;
 
 /**
@@ -42,8 +42,8 @@ export function ensureOrientationBanner(root: HTMLElement = document.body): void
 
 /**
  * Two-thumb mobile touch controller + full desktop keyboard/mouse parity.
- * Inner 55% joystick ring signals crouch-sneak with a subtle emerald tint;
- * outer ring signals full jog.
+ * Left thumb strictly controls analog movement (outer >0.85 rim while standing = sprint).
+ * Crouch is controlled explicitly via the Crouch/Dive button or C key — never fought by the stick!
  */
 export class InputController {
   private readonly container: HTMLElement;
@@ -62,7 +62,7 @@ export class InputController {
   private joyOriginY = 0;
   private joyMoveX = 0;
   private joyMoveY = 0;
-  private joyAutoCrouch = false;
+  private joyStickSprint = false;
 
   private camTouchId: number | null = null;
   private camLastX = 0;
@@ -85,9 +85,10 @@ export class InputController {
   private mouseLastY = 0;
   private mouseDragged = false;
 
-  // Keyboard state
+  // Explicit stance & action toggles
   private readonly keysDown = new Set<string>();
   private crouchToggled = false;
+  private sprintToggled = false;
   private scanKeyHeld = false;
   private scanButtonHeld = false;
 
@@ -110,17 +111,13 @@ export class InputController {
     this.joyBase = document.createElement('div');
     this.joyBase.className = 'az-joystick-base';
 
-    const crouchRing = document.createElement('div');
-    crouchRing.className = 'az-joystick-crouch-ring';
-    this.joyBase.appendChild(crouchRing);
-
     this.joyKnob = document.createElement('div');
     this.joyKnob.className = 'az-joystick-knob';
     this.joyBase.appendChild(this.joyKnob);
 
     this.joyTag = document.createElement('div');
     this.joyTag.className = 'az-joystick-mode-tag';
-    this.joyTag.textContent = 'SNEAK';
+    this.joyTag.textContent = '';
     this.joyBase.appendChild(this.joyTag);
 
     this.overlay.appendChild(this.joyBase);
@@ -157,12 +154,18 @@ export class InputController {
 
   public setCrouchToggle(crouching: boolean): void {
     this.crouchToggled = crouching;
-    if (this.joyTouchId !== null) {
-      const sneaking = this.crouchToggled || this.joyAutoCrouch;
-      this.joyBase.classList.toggle('az-sneak', sneaking);
-      this.joyBase.classList.toggle('az-jog', !sneaking);
-      this.joyTag.textContent = sneaking ? 'SNEAK' : 'JOG';
+    if (crouching) {
+      this.sprintToggled = false;
     }
+    this.refreshStickVisual();
+  }
+
+  public setSprintToggle(sprinting: boolean): void {
+    this.sprintToggled = sprinting;
+    if (sprinting) {
+      this.crouchToggled = false;
+    }
+    this.refreshStickVisual();
   }
 
   public setScanHeld(held: boolean): void {
@@ -183,6 +186,7 @@ export class InputController {
       return {
         moveX: 0,
         moveY: 0,
+        sprintHeld: false,
         crouchHeld: false,
         scanHeld: false,
         cameraDeltaX: 0,
@@ -211,9 +215,18 @@ export class InputController {
     const useStick = this.joyTouchId !== null;
     const moveX = this.blueprintMode ? kbX : useStick ? this.joyMoveX : kbX;
     const moveY = this.blueprintMode ? kbY : useStick ? this.joyMoveY : kbY;
+    const isMoving = Math.hypot(moveX, moveY) > 0.05;
 
     const shiftHeld = this.keysDown.has('ShiftLeft') || this.keysDown.has('ShiftRight');
-    const crouchHeld = shiftHeld ? false : this.crouchToggled || (useStick && this.joyAutoCrouch);
+    if (shiftHeld && this.crouchToggled) {
+      this.crouchToggled = false;
+    }
+
+    const crouchHeld = this.crouchToggled;
+    const sprintHeld =
+      !crouchHeld &&
+      isMoving &&
+      (shiftHeld || this.sprintToggled || (useStick && this.joyStickSprint));
 
     const sign = this.invertCameraX ? -1 : 1;
     const outCamX = (this.cameraDeltaX + keyCamX) * sign;
@@ -225,6 +238,7 @@ export class InputController {
     return {
       moveX,
       moveY,
+      sprintHeld,
       crouchHeld,
       scanHeld: this.scanKeyHeld || this.scanButtonHeld,
       cameraDeltaX: outCamX,
@@ -271,17 +285,27 @@ export class InputController {
     }
   }
 
+  private refreshStickVisual(): void {
+    if (this.joyTouchId === null) return;
+    const isSprinting = !this.crouchToggled && (this.joyStickSprint || this.sprintToggled);
+    this.joyBase.classList.toggle('az-sneak', this.crouchToggled);
+    this.joyBase.classList.toggle('az-sprint', isSprinting);
+    this.joyBase.classList.remove('az-jog');
+    this.joyTag.textContent = this.crouchToggled ? 'CROUCH' : isSprinting ? 'SPRINT' : '';
+  }
+
   private resetTouches(): void {
     this.joyTouchId = null;
     this.joyMoveX = 0;
     this.joyMoveY = 0;
-    this.joyAutoCrouch = false;
+    this.joyStickSprint = false;
     this.camTouchId = null;
     this.bpTouchId = null;
     this.bpDragged = false;
     this.bpPinchDist = null;
-    this.joyBase.classList.remove('az-visible', 'az-jog', 'az-sneak');
+    this.joyBase.classList.remove('az-visible', 'az-jog', 'az-sneak', 'az-sprint');
     this.joyKnob.style.transform = 'translate3d(0, 0, 0)';
+    this.joyTag.textContent = '';
   }
 
   private resetPointersAndKeys(): void {
@@ -296,9 +320,7 @@ export class InputController {
   }
 
   private handleContextMenu = (e: MouseEvent): void => {
-    if (this.active) {
-      e.preventDefault();
-    }
+    if (this.active) e.preventDefault();
   };
 
   private handleWindowBlur = (): void => {
@@ -419,9 +441,10 @@ export class InputController {
         this.joyTouchId = null;
         this.joyMoveX = 0;
         this.joyMoveY = 0;
-        this.joyAutoCrouch = false;
-        this.joyBase.classList.remove('az-visible', 'az-jog', 'az-sneak');
+        this.joyStickSprint = false;
+        this.joyBase.classList.remove('az-visible', 'az-jog', 'az-sneak', 'az-sprint');
         this.joyKnob.style.transform = 'translate3d(0, 0, 0)';
+        this.joyTag.textContent = '';
       } else if (t.identifier === this.camTouchId) {
         this.camTouchId = null;
       }
@@ -443,23 +466,16 @@ export class InputController {
     if (normMag < JOYSTICK_DEADZONE) {
       this.joyMoveX = 0;
       this.joyMoveY = 0;
-      this.joyAutoCrouch = false;
-      this.joyBase.classList.toggle('az-sneak', this.crouchToggled);
-      this.joyBase.classList.remove('az-jog');
-      this.joyTag.textContent = 'SNEAK';
+      this.joyStickSprint = false;
+      this.refreshStickVisual();
       return;
     }
 
     const scaled = (normMag - JOYSTICK_DEADZONE) / (1 - JOYSTICK_DEADZONE);
     this.joyMoveX = Math.cos(angle) * scaled;
     this.joyMoveY = -Math.sin(angle) * scaled;
-
-    const isSneakZone = normMag < JOYSTICK_CROUCH_THRESHOLD;
-    this.joyAutoCrouch = isSneakZone;
-    const sneaking = isSneakZone || this.crouchToggled;
-    this.joyBase.classList.toggle('az-sneak', sneaking);
-    this.joyBase.classList.toggle('az-jog', !sneaking);
-    this.joyTag.textContent = sneaking ? 'SNEAK' : 'JOG';
+    this.joyStickSprint = !this.crouchToggled && normMag > JOYSTICK_SPRINT_THRESHOLD;
+    this.refreshStickVisual();
   }
 
   private handleMouseDown = (e: MouseEvent): void => {
@@ -536,7 +552,10 @@ export class InputController {
 
     switch (code) {
       case 'KeyC':
+        // Let the engine decide crouch vs MGSV crouch-dive if sprinting;
+        // toggle local crouch cleanly so crouch never gets stuck.
         this.crouchToggled = !this.crouchToggled;
+        if (this.crouchToggled) this.sprintToggled = false;
         this.emitKeyAction('crouch_toggle');
         break;
       case 'Digit1':
@@ -546,13 +565,19 @@ export class InputController {
         this.emitKeyAction('go_b');
         break;
       case 'KeyE':
+        this.emitKeyAction('interact');
+        break;
+      case 'KeyF':
         this.emitKeyAction('bite');
+        break;
+      case 'KeyG':
+        this.emitKeyAction('detonate_c4');
+        break;
+      case 'KeyV':
+        this.emitKeyAction('shoot');
         break;
       case 'KeyQ':
         this.emitKeyAction('lure');
-        break;
-      case 'KeyF':
-        this.emitKeyAction('shoot');
         break;
       case 'KeyR':
         this.scanKeyHeld = true;

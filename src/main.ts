@@ -7,6 +7,7 @@ import { LevelSession, type MissionResultPayload } from './engine/LevelSession';
 import { sound } from './render/audio';
 import { LairDioramaScene } from './render/lairScene';
 import { saveStore } from './state/saveStore';
+import { OPENING_STORY_BEATS } from './data/dialogue';
 import type {
   AppScreen,
   GameSettings,
@@ -23,6 +24,7 @@ import { LairHubUI } from './ui/LairHubUI';
 import { MainMenuUI } from './ui/MainMenuUI';
 import { RaidHUD } from './ui/RaidHUD';
 import { InputController } from './ui/TouchControls';
+import { StoryUI } from './ui/StoryUI';
 
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 const uiLayer = document.getElementById('ui-layer') as HTMLElement;
@@ -80,14 +82,14 @@ inputController.setInvertCameraX(initialSave.settings.invertCameraX);
 const mainMenuUI = new MainMenuUI(uiLayer, {
   onContinue: () => {
     sound.playClick();
-    enterLairHub('war_table');
+    continueCampaign();
   },
   onNewCampaign: () => {
     sound.playClick();
     saveStore.resetCampaign();
     const fresh = saveStore.getState();
     lairScene.syncRoster(fresh.roster, fresh.unlockedWeapons);
-    enterLairHub('war_table');
+    continueCampaign();
   },
   onSelectArchiveLevel: (levelId: string) => {
     sound.playClick();
@@ -170,7 +172,13 @@ const blueprintHUD = new BlueprintHUD(uiLayer, {
     sound.playGoCode();
     activeSession?.executeHeist();
   },
+  onSelectIntelPin: (pin) => {
+    sound.playClick();
+    activeSession?.handleSelectIntelPin(pin, blueprintHUD.getSelection());
+  },
 });
+
+const storyUI = new StoryUI(uiLayer);
 
 const raidHUD = new RaidHUD(uiLayer, {
   onOpenBlueprint: () => {
@@ -192,8 +200,14 @@ const raidHUD = new RaidHUD(uiLayer, {
   onLure: () => {
     activeSession?.actionLure();
   },
-  onSabotage: () => {
-    activeSession?.actionSabotage();
+  onInteract: () => {
+    activeSession?.actionInteract();
+  },
+  onDetonateC4: () => {
+    activeSession?.detonateC4();
+  },
+  onToggleSprint: () => {
+    activeSession?.toggleSprint();
   },
   onBite: () => {
     activeSession?.actionBite();
@@ -235,7 +249,7 @@ const raidHUD = new RaidHUD(uiLayer, {
 const debriefUI = new DebriefUI(uiLayer, {
   onReturnToLair: () => {
     sound.playClick();
-    enterLairHub('war_table');
+    continueCampaign();
   },
   onReplay: () => {
     sound.playClick();
@@ -306,8 +320,13 @@ inputController.onKeyAction((action) => {
       if (hud.phase === 'raid' || hud.phase === 'tactical_pause') activeSession.triggerGoB();
       break;
     case 'bite':
-      if (hud.canSabotage) activeSession.actionSabotage();
-      else activeSession.actionBite();
+      activeSession.actionBite();
+      break;
+    case 'interact':
+      activeSession.actionInteract();
+      break;
+    case 'detonate_c4':
+      activeSession.detonateC4();
       break;
     case 'lure':
       activeSession.actionLure();
@@ -344,6 +363,7 @@ function disposeActiveSession(): void {
 }
 
 function hideAllUI(): void {
+  storyUI.hide();
   mainMenuUI.hide();
   lairHubUI.hide();
   raidHUD.hide();
@@ -380,8 +400,51 @@ function enterLairHub(tab: LairTab = 'war_table', preselectLevelId?: string): vo
   lairHubUI.show(save, ALL_LEVELS, zombieSpecs, ALPHA_UPGRADES, currentLairTab, preselectLevelId);
 }
 
+const FIRST_MISSION_ID = 'r1_s1_oakridge';
+const EMPTY_SQUAD: HordeCounts = { normie: 0, crawler: 0, brute: 0 };
+
+/** Progressive flow: story intro → solo Mission 1 → Lair only once it has been earned. */
+function continueCampaign(): void {
+  const save = saveStore.getState();
+  if (!save.introSeen) {
+    playStoryThen(OPENING_STORY_BEATS, () => {
+      saveStore.markIntroSeen();
+      launchFirstMission();
+    });
+    return;
+  }
+  if (!save.unlockedFeatures.lairHub) {
+    launchFirstMission();
+    return;
+  }
+  enterLairHub('war_table');
+}
+
+function launchFirstMission(): void {
+  const level = getLevelById(FIRST_MISSION_ID) ?? ALL_LEVELS[0];
+  if (level) startMission(level, EMPTY_SQUAD);
+}
+
+function playStoryThen(beats: LevelDef['introBeats'], onDone: () => void): void {
+  if (!beats || beats.length === 0) {
+    onDone();
+    return;
+  }
+  disposeActiveSession();
+  hideAllUI();
+  currentScreen = 'story_intro';
+  inputController.setActive(false);
+  inputController.setBlueprintMode(false);
+  lairScene.setView('main_menu');
+  storyUI.show(beats, () => {
+    storyUI.hide();
+    onDone();
+  });
+}
+
 function handleMissionHUDUpdate(hud: MissionHUDState): void {
   if (currentScreen !== 'mission' || !activeLevel) return;
+  inputController.setCrouchToggle(hud.isCrouching);
 
   if (hud.phase !== lastPhase) {
     lastPhase = hud.phase;
@@ -422,10 +485,27 @@ function handleMissionComplete(result: MissionResultPayload): void {
   const updated = saveStore.getState();
   lairScene.syncRoster(updated.roster, updated.unlockedWeapons);
   lairScene.setView('main_menu');
-  debriefUI.show(summary);
+  const showDebrief = (): void => {
+    hideAllUI();
+    currentScreen = 'debrief';
+    debriefUI.show(summary);
+  };
+  if (summary.victory && summary.victoryBeats && summary.victoryBeats.length > 0) {
+    playStoryThen(summary.victoryBeats, showDebrief);
+  } else {
+    showDebrief();
+  }
 }
 
+const introPlayedFor = new Set<string>();
+
 function startMission(level: LevelDef, squad: HordeCounts): void {
+  const record = saveStore.getState().records[level.id];
+  if (level.introBeats && level.introBeats.length > 0 && !record?.cleared && !introPlayedFor.has(level.id)) {
+    introPlayedFor.add(level.id);
+    playStoryThen(level.introBeats, () => startMission(level, squad));
+    return;
+  }
   disposeActiveSession();
   hideAllUI();
 

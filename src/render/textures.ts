@@ -6,6 +6,7 @@ export interface WetAsphaltTextureSet {
   bumpMap: THREE.CanvasTexture;
 }
 
+let cachedToonGradient: THREE.DataTexture | null = null;
 let cachedWetAsphalt: WetAsphaltTextureSet | null = null;
 let cachedWoodPlank: THREE.CanvasTexture | null = null;
 let cachedConcrete: THREE.CanvasTexture | null = null;
@@ -16,6 +17,35 @@ let cachedCorrugatedRoof: THREE.CanvasTexture | null = null;
 let cachedInteriorFloor: THREE.CanvasTexture | null = null;
 let cachedFoliage: THREE.CanvasTexture | null = null;
 let cachedRustedSteel: THREE.CanvasTexture | null = null;
+
+/**
+ * Shared 3-band crisp painterly toon shading gradient map (Tunic / Risk of Rain 2 / Dredge feel).
+ * Shadow band stays lifted (~48% luminance) so characters and props never turn into muddy black blobs.
+ */
+export function createToonGradientMap(): THREE.DataTexture {
+  if (cachedToonGradient) return cachedToonGradient;
+
+  // 3 crisp stepped bands: lifted cool shadow -> rich midtone -> crisp highlight
+  const bands = [122, 198, 255];
+  const data = new Uint8Array(new ArrayBuffer(bands.length * 4));
+  for (let i = 0; i < bands.length; i++) {
+    const v = bands[i];
+    data[i * 4] = v;
+    data[i * 4 + 1] = v;
+    data[i * 4 + 2] = v;
+    data[i * 4 + 3] = 255;
+  }
+
+  const tex = new THREE.DataTexture(data, bands.length, 1, THREE.RGBAFormat, THREE.UnsignedByteType);
+  tex.minFilter = THREE.NearestFilter;
+  tex.magFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.needsUpdate = true;
+
+  cachedToonGradient = tex;
+  return cachedToonGradient;
+}
 
 /** Deterministic seeded PRNG (Mulberry32) so procedural textures look handcrafted & consistent. */
 function createRng(seed: number): () => number {
@@ -86,8 +116,7 @@ function configureTiling(
 /**
  * Rain-damp twilight asphalt with seamless organic fBm moisture variation
  * (roughness ~0.34 in damp depressions up to ~0.76 on textured aggregate —
- * NO artificial repeating bright ovals!) so golden-amber flashlights and
- * cool moonlight softly shimmer across the wet street like 01_scout_lighting_keyart.jpg.
+ * NO artificial repeating bright ovals!) tuned to read crisply under vivid twilight moonlight.
  */
 export function createWetAsphaltTextures(): WetAsphaltTextureSet {
   if (cachedWetAsphalt) return cachedWetAsphalt;
@@ -114,26 +143,23 @@ export function createWetAsphaltTextures(): WetAsphaltTextureSet {
       const u = x / size;
       const idx = (y * size + x) * 4;
 
-      // Multi-octave organic moisture field (seamless across tile edges)
       const fbm = nLow(u, v) * 0.52 + nMid(u, v) * 0.30 + nHigh(u, v) * 0.14 + nFine(u, v) * 0.04;
       const grain = nFine(u * 2.0, v * 2.0) * 0.65 + (rng() - 0.5) * 0.35;
 
-      // Smooth organic wet patches: wetness 0..1 without hard oval rims
-      const wetness = Math.max(0, Math.min(1, (fbm - 0.42) * 2.6));
+      const wetness = Math.max(0, Math.min(1, (fbm - 0.42) * 2.5));
       const smoothWet = wetness * wetness * (3 - 2 * wetness);
 
-      // Roughness strictly in organic 0.34..0.76 range (87..194)
       const roughVal = Math.round((0.76 - smoothWet * 0.42 + (grain - 0.5) * 0.08) * 255);
-      const clampedR = Math.max(82, Math.min(204, roughVal));
+      const clampedR = Math.max(84, Math.min(204, roughVal));
 
-      // Twilight rain-soaked slate asphalt (#283446 dry -> #1b2638 wet)
-      const baseR = 44 - smoothWet * 13 + (grain - 0.5) * 14;
-      const baseG = 54 - smoothWet * 12 + (grain - 0.5) * 14;
-      const baseB = 71 - smoothWet * 10 + (grain - 0.5) * 16;
+      // Lifted twilight slate-blue asphalt so grounds read clearly & vibrantly (never muddy black)
+      const baseR = 56 - smoothWet * 13 + (grain - 0.5) * 14;
+      const baseG = 69 - smoothWet * 12 + (grain - 0.5) * 14;
+      const baseB = 90 - smoothWet * 10 + (grain - 0.5) * 16;
 
-      cImg.data[idx] = Math.max(16, Math.min(95, Math.round(baseR)));
-      cImg.data[idx + 1] = Math.max(22, Math.min(110, Math.round(baseG)));
-      cImg.data[idx + 2] = Math.max(32, Math.min(132, Math.round(baseB)));
+      cImg.data[idx] = Math.max(24, Math.min(118, Math.round(baseR)));
+      cImg.data[idx + 1] = Math.max(32, Math.min(134, Math.round(baseG)));
+      cImg.data[idx + 2] = Math.max(46, Math.min(162, Math.round(baseB)));
       cImg.data[idx + 3] = 255;
 
       rImg.data[idx] = clampedR;
@@ -141,8 +167,7 @@ export function createWetAsphaltTextures(): WetAsphaltTextureSet {
       rImg.data[idx + 2] = clampedR;
       rImg.data[idx + 3] = 255;
 
-      // Damp water flattens fine asphalt pebble bump gently
-      const bumpHeight = 128 + (grain - 0.5) * 58 * (1 - smoothWet * 0.68);
+      const bumpHeight = 128 + (grain - 0.5) * 56 * (1 - smoothWet * 0.68);
       const clampedB = Math.max(40, Math.min(220, Math.round(bumpHeight)));
       bImg.data[idx] = clampedB;
       bImg.data[idx + 1] = clampedB;
@@ -155,8 +180,7 @@ export function createWetAsphaltTextures(): WetAsphaltTextureSet {
   rCtx.putImageData(rImg, 0, 0);
   bCtx.putImageData(bImg, 0, 0);
 
-  // Subtle paved road joint seams & weathered hairline cracks
-  cCtx.strokeStyle = 'rgba(14, 20, 30, 0.42)';
+  cCtx.strokeStyle = 'rgba(20, 30, 46, 0.42)';
   bCtx.strokeStyle = 'rgba(58, 58, 58, 0.65)';
   cCtx.lineWidth = 1.5;
   bCtx.lineWidth = 2;
@@ -189,8 +213,7 @@ export function createWetAsphaltTextures(): WetAsphaltTextureSet {
 }
 
 /**
- * Handcrafted weathered wood plank texture matching the barricades & watchtower
- * in 01_scout_lighting_keyart.jpg (rich grain, rain rot, splinter cracks, nail heads).
+ * Handcrafted weathered wood plank texture with rich warm grain, knots, and seams.
  */
 export function createWoodPlankTexture(): THREE.CanvasTexture {
   if (cachedWoodPlank) return cachedWoodPlank;
@@ -199,7 +222,7 @@ export function createWoodPlankTexture(): THREE.CanvasTexture {
   const rng = createRng(8821);
   const [canvas, ctx] = makeCanvas(size, size);
 
-  ctx.fillStyle = '#5c432d';
+  ctx.fillStyle = '#6e5036';
   ctx.fillRect(0, 0, size, size);
 
   const plankCount = 6;
@@ -207,30 +230,28 @@ export function createWoodPlankTexture(): THREE.CanvasTexture {
 
   for (let i = 0; i < plankCount; i++) {
     const x = i * plankW;
-    const toneShift = Math.floor((rng() - 0.5) * 32);
-    const r = 114 + toneShift;
-    const g = 84 + Math.floor(toneShift * 0.78);
-    const b = 56 + Math.floor(toneShift * 0.56);
+    const toneShift = Math.floor((rng() - 0.5) * 30);
+    const r = 132 + toneShift;
+    const g = 98 + Math.floor(toneShift * 0.78);
+    const b = 66 + Math.floor(toneShift * 0.56);
     ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
     ctx.fillRect(x + 1, 0, plankW - 2, size);
 
-    // Subtle painterly top highlight & bottom rain-damp stain
-    const topLight = ctx.createLinearGradient(0, 0, 0, 44);
-    topLight.addColorStop(0, 'rgba(182, 148, 108, 0.22)');
-    topLight.addColorStop(1, 'rgba(182, 148, 108, 0)');
+    const topLight = ctx.createLinearGradient(0, 0, 0, 48);
+    topLight.addColorStop(0, 'rgba(205, 170, 128, 0.26)');
+    topLight.addColorStop(1, 'rgba(205, 170, 128, 0)');
     ctx.fillStyle = topLight;
-    ctx.fillRect(x + 1, 0, plankW - 2, 44);
+    ctx.fillRect(x + 1, 0, plankW - 2, 48);
 
-    const rotGrad = ctx.createLinearGradient(0, size * 0.62, 0, size);
-    rotGrad.addColorStop(0, 'rgba(24, 18, 12, 0)');
-    rotGrad.addColorStop(1, 'rgba(22, 16, 12, 0.44)');
+    const rotGrad = ctx.createLinearGradient(0, size * 0.65, 0, size);
+    rotGrad.addColorStop(0, 'rgba(28, 20, 14, 0)');
+    rotGrad.addColorStop(1, 'rgba(26, 18, 13, 0.38)');
     ctx.fillStyle = rotGrad;
-    ctx.fillRect(x + 1, size * 0.62, plankW - 2, size * 0.38);
+    ctx.fillRect(x + 1, size * 0.65, plankW - 2, size * 0.35);
 
-    // Expressive vertical wood grain streaks
     for (let gLine = 0; gLine < 20; gLine++) {
       const gx = x + 3 + rng() * (plankW - 6);
-      ctx.strokeStyle = rng() > 0.45 ? 'rgba(38, 24, 12, 0.30)' : 'rgba(164, 130, 92, 0.20)';
+      ctx.strokeStyle = rng() > 0.45 ? 'rgba(42, 26, 14, 0.28)' : 'rgba(182, 146, 106, 0.22)';
       ctx.lineWidth = 0.8 + rng() * 1.5;
       ctx.beginPath();
       ctx.moveTo(gx, 0);
@@ -245,20 +266,17 @@ export function createWoodPlankTexture(): THREE.CanvasTexture {
       ctx.stroke();
     }
 
-    // Occasional dark wood knot
     if (rng() > 0.5) {
-      ctx.fillStyle = 'rgba(42, 26, 14, 0.55)';
+      ctx.fillStyle = 'rgba(46, 28, 16, 0.5)';
       ctx.beginPath();
       ctx.ellipse(x + plankW * (0.3 + rng() * 0.4), 48 + rng() * 160, 4, 9, 0.1, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Plank seam
-    ctx.fillStyle = '#1f150d';
+    ctx.fillStyle = '#241810';
     ctx.fillRect(x, 0, 2, size);
 
-    // Nail heads near crossbars
-    ctx.fillStyle = '#2d323a';
+    ctx.fillStyle = '#333942';
     for (const ny of [26, size - 28]) {
       ctx.beginPath();
       ctx.arc(x + plankW * 0.3, ny, 2.2, 0, Math.PI * 2);
@@ -272,7 +290,7 @@ export function createWoodPlankTexture(): THREE.CanvasTexture {
 }
 
 /**
- * Stylized painterly weathered concrete & masonry texture with form lines and rain grime.
+ * Stylized painterly weathered concrete & masonry texture.
  */
 export function createConcreteTexture(): THREE.CanvasTexture {
   if (cachedConcrete) return cachedConcrete;
@@ -281,17 +299,16 @@ export function createConcreteTexture(): THREE.CanvasTexture {
   const rng = createRng(3317);
   const [canvas, ctx] = makeCanvas(size, size);
 
-  ctx.fillStyle = '#6c7787';
+  ctx.fillStyle = '#7e8c9e';
   ctx.fillRect(0, 0, size, size);
 
-  // Painterly weathered patches
   for (let i = 0; i < 110; i++) {
     const x = rng() * size;
     const y = rng() * size;
     const r = 14 + rng() * 42;
     const light = rng() > 0.48;
     const grad = ctx.createRadialGradient(x, y, 0, x, y, r);
-    grad.addColorStop(0, light ? 'rgba(154, 168, 186, 0.19)' : 'rgba(42, 52, 66, 0.24)');
+    grad.addColorStop(0, light ? 'rgba(176, 192, 212, 0.22)' : 'rgba(50, 62, 78, 0.22)');
     grad.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = grad;
     ctx.beginPath();
@@ -299,8 +316,7 @@ export function createConcreteTexture(): THREE.CanvasTexture {
     ctx.fill();
   }
 
-  // Concrete panel joints
-  ctx.strokeStyle = 'rgba(28, 36, 48, 0.48)';
+  ctx.strokeStyle = 'rgba(32, 42, 56, 0.45)';
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.moveTo(0, size * 0.5);
@@ -309,30 +325,21 @@ export function createConcreteTexture(): THREE.CanvasTexture {
   ctx.lineTo(size * 0.5, size);
   ctx.stroke();
 
-  // Vertical rain-streak grime drips from top ledge
-  for (let i = 0; i < 18; i++) {
+  for (let i = 0; i < 16; i++) {
     const dx = rng() * size;
-    const len = 32 + rng() * 96;
+    const len = 32 + rng() * 90;
     const drip = ctx.createLinearGradient(dx, 0, dx, len);
-    drip.addColorStop(0, 'rgba(22, 30, 42, 0.44)');
-    drip.addColorStop(1, 'rgba(22, 30, 42, 0)');
+    drip.addColorStop(0, 'rgba(26, 36, 50, 0.38)');
+    drip.addColorStop(1, 'rgba(26, 36, 50, 0)');
     ctx.fillStyle = drip;
     ctx.fillRect(dx, 0, 3 + rng() * 5, len);
   }
 
-  // Splash grime along bottom
-  const botGrime = ctx.createLinearGradient(0, size - 56, 0, size);
-  botGrime.addColorStop(0, 'rgba(22, 28, 36, 0)');
-  botGrime.addColorStop(1, 'rgba(20, 26, 34, 0.52)');
-  ctx.fillStyle = botGrime;
-  ctx.fillRect(0, size - 56, size, 56);
-
-  // Fine masonry grain
-  for (let i = 0; i < 2600; i++) {
+  for (let i = 0; i < 2400; i++) {
     const x = Math.floor(rng() * size);
     const y = Math.floor(rng() * size);
-    const v = 86 + Math.floor(rng() * 58);
-    ctx.fillStyle = `rgba(${v}, ${v + 6}, ${v + 14}, 0.24)`;
+    const v = 102 + Math.floor(rng() * 58);
+    ctx.fillStyle = `rgba(${v}, ${v + 6}, ${v + 14}, 0.22)`;
     ctx.fillRect(x, y, 1, 1);
   }
 
@@ -341,7 +348,7 @@ export function createConcreteTexture(): THREE.CanvasTexture {
 }
 
 /**
- * Suburban horizontal clapboard siding texture matching the houses in 01_scout_lighting_keyart.jpg.
+ * Suburban horizontal clapboard siding texture.
  */
 export function createClapboardSidingTexture(): THREE.CanvasTexture {
   if (cachedClapboard) return cachedClapboard;
@@ -350,7 +357,7 @@ export function createClapboardSidingTexture(): THREE.CanvasTexture {
   const rng = createRng(6211);
   const [canvas, ctx] = makeCanvas(size, size);
 
-  ctx.fillStyle = '#5c6b7d';
+  ctx.fillStyle = '#6f8298';
   ctx.fillRect(0, 0, size, size);
 
   const boardCount = 10;
@@ -360,32 +367,19 @@ export function createClapboardSidingTexture(): THREE.CanvasTexture {
     const y = i * bh;
     const shift = Math.floor((rng() - 0.5) * 14);
     const grad = ctx.createLinearGradient(0, y, 0, y + bh);
-    grad.addColorStop(0, `rgb(${98 + shift}, ${112 + shift}, ${128 + shift})`);
-    grad.addColorStop(0.84, `rgb(${78 + shift}, ${90 + shift}, ${106 + shift})`);
-    grad.addColorStop(1, `rgb(${44 + shift}, ${52 + shift}, ${64 + shift})`);
+    grad.addColorStop(0, `rgb(${118 + shift}, ${134 + shift}, ${154 + shift})`);
+    grad.addColorStop(0.84, `rgb(${94 + shift}, ${108 + shift}, ${126 + shift})`);
+    grad.addColorStop(1, `rgb(${54 + shift}, ${64 + shift}, ${78 + shift})`);
     ctx.fillStyle = grad;
     ctx.fillRect(0, y, size, bh);
 
-    // Crisp underside clapboard lap shadow
-    ctx.fillStyle = 'rgba(18, 24, 34, 0.65)';
+    ctx.fillStyle = 'rgba(22, 30, 42, 0.6)';
     ctx.fillRect(0, y + bh - 2, size, 2);
 
-    // Subtle paint weather grain
     for (let s = 0; s < 10; s++) {
-      ctx.fillStyle = rng() > 0.5 ? 'rgba(180, 196, 214, 0.08)' : 'rgba(24, 32, 44, 0.12)';
+      ctx.fillStyle = rng() > 0.5 ? 'rgba(198, 214, 232, 0.10)' : 'rgba(28, 38, 52, 0.12)';
       ctx.fillRect(rng() * size, y + rng() * (bh - 3), 18 + rng() * 38, 1.5);
     }
-  }
-
-  // Subtle vertical rain stains
-  for (let i = 0; i < 14; i++) {
-    const rx = rng() * size;
-    const stain = ctx.createLinearGradient(0, 0, 0, size);
-    stain.addColorStop(0, 'rgba(20, 28, 38, 0.24)');
-    stain.addColorStop(0.5, 'rgba(20, 28, 38, 0.08)');
-    stain.addColorStop(1, 'rgba(20, 28, 38, 0.30)');
-    ctx.fillStyle = stain;
-    ctx.fillRect(rx, 0, 4 + rng() * 8, size);
   }
 
   cachedClapboard = configureTiling(new THREE.CanvasTexture(canvas), true);
@@ -393,7 +387,7 @@ export function createClapboardSidingTexture(): THREE.CanvasTexture {
 }
 
 /**
- * Weathered corrugated sheet metal & slate roof texture matching 02_heist_blueprint_view.jpg.
+ * Weathered corrugated sheet metal & slate roof texture.
  */
 export function createCorrugatedRoofTexture(): THREE.CanvasTexture {
   if (cachedCorrugatedRoof) return cachedCorrugatedRoof;
@@ -402,34 +396,31 @@ export function createCorrugatedRoofTexture(): THREE.CanvasTexture {
   const rng = createRng(7451);
   const [canvas, ctx] = makeCanvas(size, size);
 
-  ctx.fillStyle = '#3b4656';
+  ctx.fillStyle = '#48566a';
   ctx.fillRect(0, 0, size, size);
 
-  // Corrugated vertical ribs
   const ribW = 12;
   for (let x = 0; x < size; x += ribW) {
     const grad = ctx.createLinearGradient(x, 0, x + ribW, 0);
-    grad.addColorStop(0, '#27303d');
-    grad.addColorStop(0.35, '#59687d');
-    grad.addColorStop(0.55, '#6b7c94');
-    grad.addColorStop(1, '#222a36');
+    grad.addColorStop(0, '#323e4f');
+    grad.addColorStop(0.35, '#6b7d96');
+    grad.addColorStop(0.55, '#8094b0');
+    grad.addColorStop(1, '#2b3545');
     ctx.fillStyle = grad;
     ctx.fillRect(x, 0, ribW, size);
   }
 
-  // Horizontal overlapping roof panel seams
-  ctx.fillStyle = 'rgba(14, 18, 26, 0.58)';
+  ctx.fillStyle = 'rgba(18, 24, 34, 0.52)';
   ctx.fillRect(0, 84, size, 3);
   ctx.fillRect(0, 172, size, 3);
 
-  // Painterly rust patches & rain mottling
-  for (let i = 0; i < 36; i++) {
+  for (let i = 0; i < 34; i++) {
     const x = rng() * size;
     const y = rng() * size;
     const r = 10 + rng() * 30;
     const isRust = rng() > 0.42;
     const grad = ctx.createRadialGradient(x, y, 0, x, y, r);
-    grad.addColorStop(0, isRust ? 'rgba(132, 72, 42, 0.34)' : 'rgba(24, 32, 44, 0.32)');
+    grad.addColorStop(0, isRust ? 'rgba(148, 82, 48, 0.34)' : 'rgba(30, 40, 56, 0.28)');
     grad.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = grad;
     ctx.beginPath();
@@ -442,7 +433,7 @@ export function createCorrugatedRoofTexture(): THREE.CanvasTexture {
 }
 
 /**
- * Warm-dark interior hardwood / worn linoleum tile floor for enterable building interiors.
+ * Warm hardwood interior floor texture for enterable building interiors.
  */
 export function createInteriorFloorTexture(): THREE.CanvasTexture {
   if (cachedInteriorFloor) return cachedInteriorFloor;
@@ -451,10 +442,9 @@ export function createInteriorFloorTexture(): THREE.CanvasTexture {
   const rng = createRng(9127);
   const [canvas, ctx] = makeCanvas(size, size);
 
-  ctx.fillStyle = '#3f342a';
+  ctx.fillStyle = '#524234';
   ctx.fillRect(0, 0, size, size);
 
-  // Staggered worn dark hardwood planks
   const rows = 8;
   const rowH = size / rows;
   for (let r = 0; r < rows; r++) {
@@ -466,11 +456,10 @@ export function createInteriorFloorTexture(): THREE.CanvasTexture {
     ];
     for (const [x0, x1] of segments) {
       const shift = Math.floor((rng() - 0.5) * 20);
-      ctx.fillStyle = `rgb(${78 + shift}, ${63 + Math.floor(shift * 0.8)}, ${49 + Math.floor(shift * 0.65)})`;
+      ctx.fillStyle = `rgb(${98 + shift}, ${79 + Math.floor(shift * 0.8)}, ${61 + Math.floor(shift * 0.65)})`;
       ctx.fillRect(x0 + 1, y + 1, x1 - x0 - 2, rowH - 2);
 
-      // Grain lines
-      ctx.strokeStyle = 'rgba(32, 22, 14, 0.24)';
+      ctx.strokeStyle = 'rgba(38, 26, 16, 0.24)';
       ctx.lineWidth = 1;
       for (let g = 0; g < 4; g++) {
         const gy = y + 4 + rng() * (rowH - 8);
@@ -480,7 +469,7 @@ export function createInteriorFloorTexture(): THREE.CanvasTexture {
         ctx.stroke();
       }
     }
-    ctx.fillStyle = '#1e1712';
+    ctx.fillStyle = '#261d16';
     ctx.fillRect(0, y, size, 1.5);
     ctx.fillRect(splitX, y, 1.5, rowH);
   }
@@ -490,7 +479,7 @@ export function createInteriorFloorTexture(): THREE.CanvasTexture {
 }
 
 /**
- * Stylized overlapping dark-emerald foliage texture matching the lush hedge in 01_scout_lighting_keyart.jpg.
+ * Stylized overlapping emerald foliage texture.
  */
 export function createFoliageTexture(): THREE.CanvasTexture {
   if (cachedFoliage) return cachedFoliage;
@@ -499,11 +488,10 @@ export function createFoliageTexture(): THREE.CanvasTexture {
   const rng = createRng(5503);
   const [canvas, ctx] = makeCanvas(size, size);
 
-  ctx.fillStyle = '#172b20';
+  ctx.fillStyle = '#1f3b2b';
   ctx.fillRect(0, 0, size, size);
 
-  // Layered stylized angled leaves with cool moonlit rim tips
-  const leafPalette = ['#1f3a29', '#284a34', '#315b3e', '#22402d', '#3a6849'];
+  const leafPalette = ['#274b35', '#315d41', '#3d7250', '#2b5239', '#49855e'];
   for (let i = 0; i < 420; i++) {
     const x = rng() * size;
     const y = rng() * size;
@@ -520,9 +508,8 @@ export function createFoliageTexture(): THREE.CanvasTexture {
     ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Subtle moonlit specular tip on upper leaves
-    if (rng() > 0.65) {
-      ctx.strokeStyle = 'rgba(132, 186, 152, 0.36)';
+    if (rng() > 0.62) {
+      ctx.strokeStyle = 'rgba(154, 212, 174, 0.42)';
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(-rx * 0.6, 0);
@@ -537,7 +524,7 @@ export function createFoliageTexture(): THREE.CanvasTexture {
 }
 
 /**
- * Weathered rusted dark-teal steel texture matching the dumpster in 01_scout_lighting_keyart.jpg.
+ * Weathered rusted dark-teal steel texture.
  */
 export function createRustedSteelTexture(): THREE.CanvasTexture {
   if (cachedRustedSteel) return cachedRustedSteel;
@@ -546,16 +533,15 @@ export function createRustedSteelTexture(): THREE.CanvasTexture {
   const rng = createRng(7719);
   const [canvas, ctx] = makeCanvas(size, size);
 
-  ctx.fillStyle = '#2c4149';
+  ctx.fillStyle = '#38525c';
   ctx.fillRect(0, 0, size, size);
 
-  // Subtle painted metal variation
   for (let i = 0; i < 70; i++) {
     const x = rng() * size;
     const y = rng() * size;
     const r = 12 + rng() * 34;
     const grad = ctx.createRadialGradient(x, y, 0, x, y, r);
-    grad.addColorStop(0, rng() > 0.5 ? 'rgba(66, 94, 106, 0.25)' : 'rgba(24, 34, 42, 0.28)');
+    grad.addColorStop(0, rng() > 0.5 ? 'rgba(84, 118, 132, 0.28)' : 'rgba(30, 44, 54, 0.26)');
     grad.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = grad;
     ctx.beginPath();
@@ -563,22 +549,20 @@ export function createRustedSteelTexture(): THREE.CanvasTexture {
     ctx.fill();
   }
 
-  // Painterly orange-brown rust streaks & patches
   for (let i = 0; i < 34; i++) {
     const x = rng() * size;
     const y = rng() * size;
     const rw = 8 + rng() * 24;
     const rh = 12 + rng() * 44;
     const grad = ctx.createRadialGradient(x, y, 2, x, y, Math.max(rw, rh));
-    grad.addColorStop(0, 'rgba(138, 68, 36, 0.56)');
-    grad.addColorStop(0.55, 'rgba(98, 48, 28, 0.30)');
-    grad.addColorStop(1, 'rgba(98, 48, 28, 0)');
+    grad.addColorStop(0, 'rgba(154, 78, 42, 0.54)');
+    grad.addColorStop(0.55, 'rgba(112, 56, 32, 0.28)');
+    grad.addColorStop(1, 'rgba(112, 56, 32, 0)');
     ctx.fillStyle = grad;
     ctx.fillRect(x - rw, y - rh, rw * 2, rh * 2);
   }
 
-  // Scratches & rivet lines
-  ctx.strokeStyle = 'rgba(170, 194, 206, 0.24)';
+  ctx.strokeStyle = 'rgba(190, 214, 226, 0.26)';
   ctx.lineWidth = 1;
   for (let i = 0; i < 18; i++) {
     const sx = rng() * size;
@@ -594,7 +578,7 @@ export function createRustedSteelTexture(): THREE.CanvasTexture {
 }
 
 /**
- * Transparent diagonal metallic chain-link fence texture (alpha + weathered wire highlights).
+ * Transparent diagonal metallic chain-link fence texture.
  */
 export function createChainlinkTexture(): THREE.CanvasTexture {
   if (cachedChainlink) return cachedChainlink;
@@ -605,8 +589,7 @@ export function createChainlinkTexture(): THREE.CanvasTexture {
 
   const step = 16;
 
-  // Dark metallic wire core
-  ctx.strokeStyle = 'rgba(128, 148, 170, 0.90)';
+  ctx.strokeStyle = 'rgba(148, 170, 194, 0.92)';
   ctx.lineWidth = 2.2;
   ctx.beginPath();
   for (let i = -size; i <= size * 2; i += step) {
@@ -617,8 +600,7 @@ export function createChainlinkTexture(): THREE.CanvasTexture {
   }
   ctx.stroke();
 
-  // Moonlit specular wire highlight
-  ctx.strokeStyle = 'rgba(214, 234, 255, 0.68)';
+  ctx.strokeStyle = 'rgba(224, 240, 255, 0.72)';
   ctx.lineWidth = 0.95;
   ctx.beginPath();
   for (let i = -size; i <= size * 2; i += step) {
@@ -629,8 +611,7 @@ export function createChainlinkTexture(): THREE.CanvasTexture {
   }
   ctx.stroke();
 
-  // Intersecting twist knots
-  ctx.fillStyle = 'rgba(176, 198, 222, 0.94)';
+  ctx.fillStyle = 'rgba(192, 214, 238, 0.95)';
   for (let x = 0; x < size; x += step / 2) {
     for (let y = 0; y < size; y += step / 2) {
       if ((x / (step / 2) + y / (step / 2)) % 2 === 0) {
@@ -652,10 +633,10 @@ export function createBlueprintGridTexture(): THREE.CanvasTexture {
   const size = 256;
   const [canvas, ctx] = makeCanvas(size, size);
 
-  ctx.fillStyle = '#0f172a';
+  ctx.fillStyle = '#152238';
   ctx.fillRect(0, 0, size, size);
 
-  ctx.strokeStyle = 'rgba(56, 189, 248, 0.16)';
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.18)';
   ctx.lineWidth = 1;
   ctx.beginPath();
   for (let p = 0; p <= size; p += 32) {
@@ -666,7 +647,7 @@ export function createBlueprintGridTexture(): THREE.CanvasTexture {
   }
   ctx.stroke();
 
-  ctx.strokeStyle = 'rgba(125, 211, 252, 0.36)';
+  ctx.strokeStyle = 'rgba(125, 211, 252, 0.38)';
   ctx.lineWidth = 1.6;
   ctx.beginPath();
   for (let p = 0; p <= size; p += 128) {
@@ -677,7 +658,7 @@ export function createBlueprintGridTexture(): THREE.CanvasTexture {
   }
   ctx.stroke();
 
-  ctx.strokeStyle = 'rgba(74, 222, 128, 0.58)';
+  ctx.strokeStyle = 'rgba(74, 222, 128, 0.62)';
   ctx.lineWidth = 1.5;
   for (const ix of [0, 128]) {
     for (const iy of [0, 128]) {

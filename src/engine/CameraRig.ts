@@ -3,14 +3,17 @@ import type { MissionPhase } from '../types';
 
 const GROUND_PLANE = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 
+export type CameraPosture = 'stand' | 'crouch' | 'sprint' | 'dive';
+
 /**
  * Split-perspective camera rig for ALPHA Z:
- * - 'third_person': Smooth over-the-shoulder follow behind Alpha Z with yaw orbit, pitch clamp,
- *   and unmistakable low-slung stealth crouch framing matching 01_scout_lighting_keyart.jpg
- * - 'blueprint': High top-down tactical view sized for large strongholds (up to 80x62)
- *   with 1-finger pan & pinch/wheel zoom clamped to map bounds
- * - 'tactical_pause': Mid-height angled view over Alpha Z & surrounding compound during 10% slow-mo
- * - 'go_cinematic': 1.2-second dramatic half-crane whip-pan onto Go-Code breach targets
+ * - 'third_person': Over-the-shoulder MGSV/Far Cry 3 follow supporting crouch (low tight),
+ *   sprint (dynamic wider FOV), dive (low action angle), verticality (rooftop/watchtower
+ *   high-ground survey), and visceral bite FOV punch.
+ * - 'blueprint': High top-down Clash-of-Clans tactical view with 1-finger pan & pinch/wheel zoom.
+ * - 'tactical_pause': Mid-height angled tactical view during 10% slow-mo.
+ * - 'go_cinematic': 1.2s half-crane whip-pan onto Go-Code breach targets.
+ * - `worldToScreen(worldPos)`: Projects 3D world intel pins onto viewport (0..1, 0..1).
  */
 export class CameraRig {
   public readonly camera: THREE.PerspectiveCamera;
@@ -18,25 +21,25 @@ export class CameraRig {
   private mapWidth: number;
   private mapDepth: number;
 
-  // Third-person orbit & crouch-framing state (orbitYaw = 0 faces North / -Z into compound)
+  // Third-person orbit & posture state (orbitYaw = 0 faces North / -Z into compound)
   private orbitYaw = 0;
   private orbitPitch = 0.08;
-  private crouchBlend = 1; // Missions start crouched in stealth
+  private readonly baseFov = 52;
+  private currentFov = 52;
 
-  // Standing vs crouching 3rd-person camera offsets
-  private readonly standDistance = 7.2;
-  private readonly standHeight = 4.5;
-  private readonly standShoulder = 0.48;
+  private crouchBlend = 1;
+  private sprintBlend = 0;
+  private diveBlend = 0;
+  private elevationBlend = 0;
 
-  private readonly crouchDistance = 5.6;
-  private readonly crouchHeight = 3.1;
-  private readonly crouchShoulder = 0.55;
+  // Visceral bite FOV/zoom punch
+  private punchIntensity = 0;
 
   // Blueprint pan/zoom state
   private blueprintCenter = new THREE.Vector3(0, 0, 0);
-  private blueprintHeight = 46;
+  private blueprintHeight = 48;
   private minBlueprintHeight = 16;
-  private maxBlueprintHeight = 82;
+  private maxBlueprintHeight = 86;
 
   // Current smoothed camera position & lookAt target
   private readonly currentPos = new THREE.Vector3(0, 4, 22);
@@ -56,13 +59,14 @@ export class CameraRig {
   private shakeIntensity = 0;
   private shakeTime = 0;
 
-  // Reusable raycaster & scratch vectors (zero per-frame GC churn)
+  // Reusable scratch objects (zero per-frame GC allocations)
   private readonly raycaster = new THREE.Raycaster();
   private readonly ndcVec = new THREE.Vector2();
   private readonly shakeOffset = new THREE.Vector3();
+  private readonly projScratch = new THREE.Vector3();
 
   constructor(aspect = 16 / 9, mapWidth = 64, mapDepth = 52) {
-    this.camera = new THREE.PerspectiveCamera(52, Math.max(0.2, aspect), 0.25, 280);
+    this.camera = new THREE.PerspectiveCamera(this.baseFov, Math.max(0.2, aspect), 0.25, 290);
     this.mapWidth = Math.max(16, mapWidth);
     this.mapDepth = Math.max(16, mapDepth);
     this.recomputeZoomLimits();
@@ -71,10 +75,9 @@ export class CameraRig {
   private recomputeZoomLimits(): void {
     const maxSpan = Math.max(this.mapWidth, this.mapDepth);
     this.minBlueprintHeight = 16;
-    // Generous altitude headroom so 64x52..80x62 strongholds frame cleanly from top-down
-    this.maxBlueprintHeight = Math.max(60, maxSpan * 1.22);
+    this.maxBlueprintHeight = Math.max(64, maxSpan * 1.25);
     this.blueprintHeight = THREE.MathUtils.clamp(
-      maxSpan * 0.96,
+      maxSpan * 0.98,
       this.minBlueprintHeight,
       this.maxBlueprintHeight
     );
@@ -91,16 +94,19 @@ export class CameraRig {
     this.orbitYaw = yaw;
     this.orbitPitch = 0.08;
     this.crouchBlend = isCrouching ? 1 : 0;
+    this.sprintBlend = 0;
+    this.diveBlend = 0;
+    this.elevationBlend = playerPos.y > 1.2 ? 1 : 0;
 
     const fx = Math.sin(this.orbitYaw);
     const fz = -Math.cos(this.orbitYaw);
     const rx = Math.cos(this.orbitYaw);
     const rz = Math.sin(this.orbitYaw);
 
-    const dist = THREE.MathUtils.lerp(this.standDistance, this.crouchDistance, this.crouchBlend);
-    const height = THREE.MathUtils.lerp(this.standHeight, this.crouchHeight, this.crouchBlend);
-    const shoulder = THREE.MathUtils.lerp(this.standShoulder, this.crouchShoulder, this.crouchBlend);
-    const lookY = THREE.MathUtils.lerp(1.15, 0.82, this.crouchBlend);
+    const dist = THREE.MathUtils.lerp(7.0, 5.5, this.crouchBlend);
+    const height = THREE.MathUtils.lerp(4.3, 3.0, this.crouchBlend);
+    const shoulder = THREE.MathUtils.lerp(0.48, 0.56, this.crouchBlend);
+    const lookY = THREE.MathUtils.lerp(1.15, 0.80, this.crouchBlend);
 
     this.currentPos.set(
       playerPos.x - fx * dist + rx * shoulder,
@@ -125,7 +131,7 @@ export class CameraRig {
     if (this.orbitYaw > Math.PI * 2) this.orbitYaw -= Math.PI * 2;
     else if (this.orbitYaw < -Math.PI * 2) this.orbitYaw += Math.PI * 2;
 
-    this.orbitPitch = THREE.MathUtils.clamp(this.orbitPitch + deltaY * pitchSens, -0.18, 0.34);
+    this.orbitPitch = THREE.MathUtils.clamp(this.orbitPitch + deltaY * pitchSens, -0.18, 0.36);
   }
 
   public setBlueprintCenter(x: number, z: number): void {
@@ -133,10 +139,6 @@ export class CameraRig {
     this.clampBlueprintCenter();
   }
 
-  /**
-   * 1-finger drag pan in Blueprint mode. Expects screen-space pixel deltas (dx, dy)
-   * and maps them intuitively so dragging right pulls the map right.
-   */
   public panBlueprint(dx: number, dz: number): void {
     if (!Number.isFinite(dx) || !Number.isFinite(dz)) return;
     const scale = this.blueprintHeight * 0.0021;
@@ -145,9 +147,6 @@ export class CameraRig {
     this.clampBlueprintCenter();
   }
 
-  /**
-   * Pinch/wheel zoom in Blueprint mode. Positive deltaScale zooms IN (lower height).
-   */
   public zoomBlueprint(deltaScale: number): void {
     if (!Number.isFinite(deltaScale)) return;
     const factor = 1 - THREE.MathUtils.clamp(deltaScale, -0.5, 0.5);
@@ -160,15 +159,12 @@ export class CameraRig {
   }
 
   private clampBlueprintCenter(): void {
-    const halfW = this.mapWidth * 0.45;
-    const halfD = this.mapDepth * 0.45;
+    const halfW = this.mapWidth * 0.46;
+    const halfD = this.mapDepth * 0.46;
     this.blueprintCenter.x = THREE.MathUtils.clamp(this.blueprintCenter.x, -halfW, halfW);
     this.blueprintCenter.z = THREE.MathUtils.clamp(this.blueprintCenter.z, -halfD, halfD);
   }
 
-  /**
-   * Triggers the signature 1.2-second dramatic half-crane whip-pan toward a breaching entry zone.
-   */
   public triggerGoCinematic(
     targetPos: THREE.Vector3,
     duration = 1.2,
@@ -200,9 +196,37 @@ export class CameraRig {
   }
 
   /**
-   * Raycasts normalized device coordinates (-1..1) onto the y=0 ground plane
-   * for crisp Blueprint order placement & Tactical Pause horde re-routing.
+   * Brief visceral FOV/zoom kick on Far Cry 3 Bite takedowns!
    */
+  public addPunch(amount: number): void {
+    if (!Number.isFinite(amount) || amount <= 0) return;
+    this.punchIntensity = Math.min(1.0, this.punchIntensity + amount);
+  }
+
+  /**
+   * Projects a 3D world position onto normalized viewport coordinates (0..1, 0..1)
+   * for persistent Scanned Intel Pins in Blueprint & Tactical Pause!
+   */
+  public worldToScreen(worldPos: THREE.Vector3): { x: number; y: number; visible: boolean } {
+    this.camera.updateMatrixWorld();
+    this.camera.updateProjectionMatrix();
+    this.projScratch.copy(worldPos).project(this.camera);
+
+    const visible =
+      this.projScratch.z >= -1 &&
+      this.projScratch.z <= 1 &&
+      this.projScratch.x >= -1.04 &&
+      this.projScratch.x <= 1.04 &&
+      this.projScratch.y >= -1.04 &&
+      this.projScratch.y <= 1.04;
+
+    return {
+      x: (this.projScratch.x + 1) * 0.5,
+      y: (1 - this.projScratch.y) * 0.5,
+      visible,
+    };
+  }
+
   public screenToGround(ndcX: number, ndcY: number): THREE.Vector3 | null {
     if (!Number.isFinite(ndcX) || !Number.isFinite(ndcY)) return null;
     this.camera.updateMatrixWorld();
@@ -213,9 +237,6 @@ export class CameraRig {
     return ok ? hit : null;
   }
 
-  /**
-   * Returns current camera forward yaw angle (radians) where 0 = North (-Z), +PI/2 = East (+X).
-   */
   public getForwardYaw(): number {
     return this.orbitYaw;
   }
@@ -230,19 +251,36 @@ export class CameraRig {
     dt: number,
     playerPos: THREE.Vector3,
     mode: MissionPhase,
-    isCrouching = false
+    postureOrCrouch: CameraPosture | boolean = false
   ): void {
     const step = Math.min(Math.max(dt, 0.0001), 0.1);
+    const posture: CameraPosture =
+      typeof postureOrCrouch === 'boolean'
+        ? postureOrCrouch
+          ? 'crouch'
+          : 'stand'
+        : postureOrCrouch;
 
     if (!this.initialized) {
-      this.snapToPlayer(playerPos, this.orbitYaw, isCrouching);
+      this.snapToPlayer(playerPos, this.orbitYaw, posture === 'crouch');
     }
 
-    // Smoothly blend third-person crouch camera drop & tighter shoulder framing
-    const targetCrouch = isCrouching ? 1 : 0;
-    this.crouchBlend += (targetCrouch - this.crouchBlend) * (1 - Math.exp(-8.5 * step));
+    // Smoothly blend posture & high-ground elevation weights
+    const blendAlpha = 1 - Math.exp(-9.0 * step);
+    this.crouchBlend += ((posture === 'crouch' ? 1 : 0) - this.crouchBlend) * blendAlpha;
+    this.sprintBlend += ((posture === 'sprint' ? 1 : 0) - this.sprintBlend) * blendAlpha;
+    this.diveBlend += ((posture === 'dive' ? 1 : 0) - this.diveBlend) * (1 - Math.exp(-13.0 * step));
 
-    // Advance Go-Code cinematic timer
+    const elevTarget = THREE.MathUtils.clamp((playerPos.y - 0.6) / 3.0, 0, 1);
+    this.elevationBlend += (elevTarget - this.elevationBlend) * (1 - Math.exp(-5.0 * step));
+
+    // Decay bite FOV punch smoothly
+    if (this.punchIntensity > 0.002) {
+      this.punchIntensity = Math.max(0, this.punchIntensity - step * 3.4);
+    } else {
+      this.punchIntensity = 0;
+    }
+
     if (this.goCinematicActive) {
       this.goCinematicTimer += step;
       if (this.goCinematicTimer >= this.goCinematicDuration) {
@@ -254,9 +292,9 @@ export class CameraRig {
     const fz = -Math.cos(this.orbitYaw);
 
     let dampSpeed = 8.5;
+    let desiredFov = this.baseFov;
 
     if (mode === 'blueprint') {
-      // Smooth crane-up to high top-down tactical view with subtle Z tilt for crisp 3D depth
       const zTiltOffset = this.blueprintHeight * 0.14;
       this.desiredPos.set(
         this.blueprintCenter.x,
@@ -264,22 +302,20 @@ export class CameraRig {
         this.blueprintCenter.z + zTiltOffset
       );
       this.desiredLook.set(this.blueprintCenter.x, 0, this.blueprintCenter.z);
-      dampSpeed = 7.2;
+      dampSpeed = 7.5;
     } else if (mode === 'tactical_pause') {
-      // Mid-height angled tactical view over Alpha Z & surrounding yard
       this.desiredPos.set(
         playerPos.x - fx * 11.5,
-        18.5,
+        playerPos.y + 18.5,
         playerPos.z - fz * 11.5
       );
       this.desiredLook.set(
         playerPos.x + fx * 3.0,
-        0.5,
+        playerPos.y + 0.5,
         playerPos.z + fz * 3.0
       );
       dampSpeed = 8.0;
     } else if (mode === 'go_cinematic' && this.goCinematicActive) {
-      // Dramatic half-crane whip-pan toward the breaching entry zone
       const t = Math.min(1, this.goCinematicTimer / this.goCinematicDuration);
       const whip = 1 - Math.pow(1 - Math.min(1, t * 2.2), 3);
       const craneHeight = THREE.MathUtils.lerp(10.0, 14.0, whip);
@@ -293,30 +329,43 @@ export class CameraRig {
       );
       dampSpeed = 10.5;
     } else {
-      // Third-person over-the-shoulder behind Alpha Z ('scout', 'raid', 'victory', 'defeat')
-      // Smoothly drops lower & tighter over Alpha Z's shoulder when crouching
-      const baseDist = THREE.MathUtils.lerp(
-        this.standDistance,
-        this.crouchDistance,
-        this.crouchBlend
-      );
-      const baseHeight = THREE.MathUtils.lerp(
-        this.standHeight,
-        this.crouchHeight,
-        this.crouchBlend
-      );
-      const shoulder = THREE.MathUtils.lerp(
-        this.standShoulder,
-        this.crouchShoulder,
-        this.crouchBlend
-      );
-      const lookY = THREE.MathUtils.lerp(1.15, 0.82, this.crouchBlend);
-      const lookAhead = THREE.MathUtils.lerp(2.8, 3.1, this.crouchBlend);
+      // Third-person MGSV/Far Cry 3 follow with verticality & crisp posture framing
+      let baseDist = 7.0;
+      let baseHeight = 4.3;
+      let shoulder = 0.48;
+      let lookY = 1.15;
+      let lookAhead = 2.8;
+
+      // Crouch: low & tight over-the-shoulder
+      baseDist = THREE.MathUtils.lerp(baseDist, 5.5, this.crouchBlend);
+      baseHeight = THREE.MathUtils.lerp(baseHeight, 3.0, this.crouchBlend);
+      shoulder = THREE.MathUtils.lerp(shoulder, 0.56, this.crouchBlend);
+      lookY = THREE.MathUtils.lerp(lookY, 0.80, this.crouchBlend);
+      lookAhead = THREE.MathUtils.lerp(lookAhead, 3.1, this.crouchBlend);
+
+      // Sprint: slightly wider dynamic chase angle
+      baseDist = THREE.MathUtils.lerp(baseDist, 7.8, this.sprintBlend);
+      baseHeight = THREE.MathUtils.lerp(baseHeight, 4.1, this.sprintBlend);
+      shoulder = THREE.MathUtils.lerp(shoulder, 0.40, this.sprintBlend);
+      lookAhead = THREE.MathUtils.lerp(lookAhead, 3.4, this.sprintBlend);
+
+      // Dive: dramatic low action angle
+      baseDist = THREE.MathUtils.lerp(baseDist, 5.1, this.diveBlend);
+      baseHeight = THREE.MathUtils.lerp(baseHeight, 2.1, this.diveBlend);
+      lookY = THREE.MathUtils.lerp(lookY, 0.52, this.diveBlend);
+
+      // High-ground survey (rooftops & watchtowers): pull slightly wider to survey the outpost!
+      baseDist += this.elevationBlend * 2.1;
+      baseHeight += this.elevationBlend * 1.65;
+      lookAhead += this.elevationBlend * 1.4;
+
+      // Visceral bite punch pull-in
+      baseDist -= this.punchIntensity * 1.15;
 
       const pitchHeightOffset = this.orbitPitch * 3.2;
       const distScale = 1 - this.orbitPitch * 0.24;
-      const dist = baseDist * distScale;
-      const height = Math.max(2.1, baseHeight + pitchHeightOffset);
+      const dist = Math.max(3.6, baseDist * distScale);
+      const height = Math.max(1.85, baseHeight + pitchHeightOffset);
 
       const rx = Math.cos(this.orbitYaw);
       const rz = Math.sin(this.orbitYaw);
@@ -328,15 +377,29 @@ export class CameraRig {
       );
       this.desiredLook.set(
         playerPos.x + fx * lookAhead + rx * 0.24,
-        playerPos.y + lookY - this.orbitPitch * 0.75,
+        playerPos.y + lookY - this.orbitPitch * 0.75 - this.elevationBlend * 0.35,
         playerPos.z + fz * lookAhead + rz * 0.24
       );
-      dampSpeed = 9.5;
+
+      desiredFov =
+        this.baseFov +
+        this.sprintBlend * 5.2 +
+        this.elevationBlend * 3.8 -
+        this.punchIntensity * 7.5;
+      dampSpeed = 10.0;
     }
 
     const alpha = 1 - Math.exp(-dampSpeed * step);
     this.currentPos.lerp(this.desiredPos, alpha);
     this.currentLook.lerp(this.desiredLook, alpha);
+
+    // Smoothly update FOV when changed
+    const nextFov = this.currentFov + (desiredFov - this.currentFov) * (1 - Math.exp(-12 * step));
+    if (Math.abs(nextFov - this.currentFov) > 0.02) {
+      this.currentFov = nextFov;
+      this.camera.fov = nextFov;
+      this.camera.updateProjectionMatrix();
+    }
 
     // Apply decaying trauma camera shake
     this.shakeOffset.set(0, 0, 0);

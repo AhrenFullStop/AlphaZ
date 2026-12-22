@@ -1,15 +1,24 @@
-import type { GoCode, LevelDef, MissionHUDState, ZombieClass } from '../types';
-import { CLASS_COLOR, CLASS_NAME, classIcon, iconSvg } from './icons';
+import type {
+  GoCode,
+  LevelDef,
+  MissionHUDState,
+  ScannedIntelPin,
+  Vec2,
+  ZombieClass,
+} from '../types';
+import { CLASS_COLOR, CLASS_NAME, classIcon, iconSvg, type IconName } from './icons';
 
 export interface BlueprintSelection {
-  stagingZoneId: string;
   zombieClass: ZombieClass;
   goCode: GoCode;
+  targetObstacleId?: string;
+  targetPos?: Vec2;
 }
 
 export interface BlueprintHUDCallbacks {
   onBackToScout: () => void;
   onSelectionChange: (selection: BlueprintSelection) => void;
+  onSelectIntelPin?: (pin: ScannedIntelPin) => void;
   onRemoveOrder: (orderId: string) => void;
   onAutoPlan: () => void;
   onPreviewPlan: () => void;
@@ -19,10 +28,38 @@ export interface BlueprintHUDCallbacks {
 const CLASSES: ZombieClass[] = ['normie', 'crawler', 'brute'];
 
 const GO_CODES: Array<{ id: GoCode; label: string; color: string }> = [
-  { id: 'start', label: '●', color: '#4ade80' },
+  { id: 'start', label: 'NOW', color: '#4ade80' },
   { id: 'A', label: 'A', color: '#38bdf8' },
   { id: 'B', label: 'B', color: '#f97316' },
 ];
+
+function pinIconFor(kind: ScannedIntelPin['kind']): IconName {
+  switch (kind) {
+    case 'alarm':
+      return 'alarm';
+    case 'armory':
+      return 'armory';
+    case 'weak_wall':
+      return 'weak_wall';
+    case 'gate':
+      return 'gate';
+    case 'vent':
+      return 'vent';
+    case 'generator':
+      return 'sabotage';
+    case 'propane':
+      return 'propane';
+    case 'campfire':
+      return 'campfire';
+    case 'ladder':
+      return 'ladder';
+    case 'sniper':
+      return 'sniper';
+    case 'nemesis':
+    default:
+      return 'skull';
+  }
+}
 
 function esc(text: string): string {
   return text
@@ -32,57 +69,54 @@ function esc(text: string): string {
     .replace(/"/g, '&quot;');
 }
 
-function shortZoneLabel(label: string): string {
-  const clean = label.trim().toUpperCase();
-  if (clean.startsWith('NORTH')) return 'N';
-  if (clean.startsWith('SOUTH')) return 'S';
-  if (clean.startsWith('EAST')) return 'E';
-  if (clean.startsWith('WEST')) return 'W';
-  return clean.slice(0, 4);
-}
-
 export class BlueprintHUD {
   private readonly container: HTMLElement;
   private readonly callbacks: BlueprintHUDCallbacks;
+  private readonly intelLayer: HTMLDivElement;
   private readonly root: HTMLDivElement;
 
-  private level: LevelDef | null = null;
+  private readonly pinNodes = new Map<string, HTMLButtonElement>();
+  private readonly pinData = new Map<string, ScannedIntelPin>();
+
   private lastState: MissionHUDState | null = null;
-  private lastRenderHash = '';
+  private lastChromeHash = '';
   private visible = false;
 
   private selection: BlueprintSelection = {
-    stagingZoneId: '',
     zombieClass: 'normie',
     goCode: 'start',
   };
+  private selectedPinLabel = '';
 
   constructor(container: HTMLElement, callbacks: BlueprintHUDCallbacks) {
     this.container = container;
     this.callbacks = callbacks;
 
+    this.intelLayer = document.createElement('div');
+    this.intelLayer.className = 'az-intel-layer az-hidden';
+
     this.root = document.createElement('div');
     this.root.className = 'az-bp-root az-hidden';
+
+    this.container.appendChild(this.intelLayer);
     this.container.appendChild(this.root);
   }
 
-  public show(level: LevelDef, state: MissionHUDState): void {
-    this.level = level;
+  public show(_level: LevelDef, state: MissionHUDState): void {
     this.lastState = state;
     this.visible = true;
-
-    if (
-      !this.selection.stagingZoneId ||
-      !level.stagingZones.some((z) => z.id === this.selection.stagingZoneId)
-    ) {
-      this.selection.stagingZoneId = level.stagingZones[0]?.id ?? '';
-    }
+    this.selection.targetObstacleId = undefined;
+    this.selection.targetPos = undefined;
+    this.selectedPinLabel = '';
 
     this.ensureAvailableClassSelected(state);
     this.callbacks.onSelectionChange({ ...this.selection });
 
-    this.lastRenderHash = '';
-    this.render(state);
+    this.lastChromeHash = '';
+    this.syncIntelPins(state.scannedPins);
+    this.renderChrome(state);
+
+    this.intelLayer.classList.remove('az-hidden');
     this.root.classList.remove('az-hidden');
   }
 
@@ -100,10 +134,13 @@ export class BlueprintHUD {
       this.callbacks.onSelectionChange({ ...this.selection });
     }
 
-    const hash = this.computeHash(state);
-    if (hash !== this.lastRenderHash) {
-      this.lastRenderHash = hash;
-      this.render(state);
+    // Update projected 2D screen positions of scanned intel pins every frame without rebuilding DOM
+    this.syncIntelPins(state.scannedPins);
+
+    const hash = this.computeChromeHash(state);
+    if (hash !== this.lastChromeHash) {
+      this.lastChromeHash = hash;
+      this.renderChrome(state);
     }
   }
 
@@ -111,12 +148,28 @@ export class BlueprintHUD {
     return { ...this.selection };
   }
 
+  public clearTarget(): void {
+    if (!this.selection.targetObstacleId) return;
+    this.selection.targetObstacleId = undefined;
+    this.selection.targetPos = undefined;
+    this.selectedPinLabel = '';
+    this.callbacks.onSelectionChange({ ...this.selection });
+    if (this.lastState) {
+      this.syncIntelPins(this.lastState.scannedPins);
+      this.renderChrome(this.lastState);
+    }
+  }
+
   public hide(): void {
     this.visible = false;
+    this.intelLayer.classList.add('az-hidden');
     this.root.classList.add('az-hidden');
   }
 
   public dispose(): void {
+    this.pinNodes.clear();
+    this.pinData.clear();
+    this.intelLayer.remove();
     this.root.remove();
   }
 
@@ -132,30 +185,87 @@ export class BlueprintHUD {
     return false;
   }
 
-  private computeHash(state: MissionHUDState): string {
-    const u = state.stagedUnassigned;
-    const ord = state.orders.map((o) => `${o.id}:${o.zombieClass}:${o.count}:${o.goCode}`).join(',');
-    return `${Math.round(state.scoutedPercent)}|${state.baseAlerted}|${u.normie},${u.crawler},${u.brute}|${ord}|${this.selection.stagingZoneId}|${this.selection.zombieClass}|${this.selection.goCode}`;
+  private syncIntelPins(pins: ScannedIntelPin[]): void {
+    const seen = new Set<string>();
+
+    for (const pin of pins) {
+      seen.add(pin.id);
+      this.pinData.set(pin.id, pin);
+
+      let btn = this.pinNodes.get(pin.id);
+      if (!btn) {
+        btn = document.createElement('button');
+        btn.type = 'button';
+        btn.dataset.intelId = pin.id;
+        btn.innerHTML = `${iconSvg(pinIconFor(pin.kind), 13)}<span>${esc(pin.label)}</span>`;
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const currentPin = this.pinData.get(pin.id);
+          if (!currentPin || currentPin.disabled) return;
+          this.handlePinClick(currentPin);
+        });
+        this.pinNodes.set(pin.id, btn);
+        this.intelLayer.appendChild(btn);
+      }
+
+      const offscreen =
+        pin.screenX < -0.05 || pin.screenX > 1.05 || pin.screenY < -0.05 || pin.screenY > 1.05;
+      btn.style.display = offscreen ? 'none' : 'inline-flex';
+      if (!offscreen) {
+        btn.style.left = `${(pin.screenX * 100).toFixed(2)}%`;
+        btn.style.top = `${(pin.screenY * 100).toFixed(2)}%`;
+      }
+
+      const isTargeted = this.selection.targetObstacleId === pin.id;
+      btn.className = `az-intel-pin az-k-${pin.kind}${pin.disabled ? ' az-disabled' : ''}${
+        isTargeted ? ' az-targeted' : ''
+      }`;
+    }
+
+    for (const [id, node] of this.pinNodes) {
+      if (!seen.has(id)) {
+        node.remove();
+        this.pinNodes.delete(id);
+        this.pinData.delete(id);
+      }
+    }
   }
 
-  private render(state: MissionHUDState): void {
-    const zones = this.level?.stagingZones ?? [];
+  private handlePinClick(pin: ScannedIntelPin): void {
+    if (this.selection.targetObstacleId === pin.id) {
+      this.selection.targetObstacleId = undefined;
+      this.selection.targetPos = undefined;
+      this.selectedPinLabel = '';
+    } else {
+      this.selection.targetObstacleId = pin.id;
+      this.selection.targetPos = { x: pin.x, z: pin.z };
+      this.selectedPinLabel = pin.label;
+    }
+
+    this.callbacks.onSelectionChange({ ...this.selection });
+    this.callbacks.onSelectIntelPin?.(pin);
+
+    if (this.lastState) {
+      this.syncIntelPins(this.lastState.scannedPins);
+      this.lastChromeHash = '';
+      this.renderChrome(this.lastState);
+    }
+  }
+
+  private computeChromeHash(state: MissionHUDState): string {
+    const u = state.stagedUnassigned;
+    const ord = state.orders
+      .map((o) => `${o.id}:${o.zombieClass}:${o.count}:${o.goCode}:${o.targetLabel ?? ''}`)
+      .join(',');
+    return `${Math.round(state.scoutedPercent)}|${state.baseAlerted}|${u.normie},${u.crawler},${u.brute}|${ord}|${this.selection.zombieClass}|${this.selection.goCode}|${this.selection.targetObstacleId ?? ''}`;
+  }
+
+  private renderChrome(state: MissionHUDState): void {
     const totalUnassigned =
       state.stagedUnassigned.normie +
       state.stagedUnassigned.crawler +
       state.stagedUnassigned.brute;
     const hasHordeAtAll = totalUnassigned > 0 || state.orders.length > 0;
-
-    const zonesHtml = zones
-      .map((z) => {
-        const active = this.selection.stagingZoneId === z.id;
-        return `
-          <button type="button" class="az-dock-chip ${active ? 'az-active' : ''}" data-zone-id="${esc(z.id)}" title="${esc(z.label)}">
-            ${esc(shortZoneLabel(z.label))}
-          </button>
-        `;
-      })
-      .join('');
 
     const classesHtml = CLASSES.map((cls) => {
       const avail = state.stagedUnassigned[cls];
@@ -167,10 +277,10 @@ export class BlueprintHUD {
           class="az-dock-chip ${active ? 'az-active' : ''}"
           data-class-id="${cls}"
           title="${CLASS_NAME[cls]}"
-          style="${active ? `border-color:${color};color:${color};` : `color:${color};`}"
+          style="${active ? `border-color:${color};color:${color};background:rgba(255,255,255,0.08);` : `color:${color};`}"
           ${avail <= 0 ? 'disabled' : ''}
         >
-          ${classIcon(cls, 17)}
+          ${classIcon(cls, 18)}
           <span class="az-mono">${avail}</span>
         </button>
       `;
@@ -183,7 +293,6 @@ export class BlueprintHUD {
           type="button"
           class="az-dock-chip ${active ? 'az-active' : ''}"
           data-gocode="${g.id}"
-          title="${g.id === 'start' ? 'On Start' : `Go-Code ${g.id}`}"
           style="${active ? `border-color:${g.color};color:${g.color};background:rgba(255,255,255,0.08);` : ''}"
         >
           ${g.label}
@@ -194,7 +303,7 @@ export class BlueprintHUD {
     const ordersHtml = state.orders
       .map((order) => {
         const color = CLASS_COLOR[order.zombieClass];
-        const codeTag = order.goCode === 'start' ? '●' : order.goCode;
+        const codeTag = order.goCode === 'start' ? 'NOW' : order.goCode;
         const codeColor =
           order.goCode === 'A'
             ? 'var(--az-cyan)'
@@ -205,6 +314,11 @@ export class BlueprintHUD {
           <div class="az-order-pill" style="border-color:${color};">
             <span style="color:${color};display:flex;">${classIcon(order.zombieClass, 13)}</span>
             <span class="az-mono">×${order.count}</span>
+            ${
+              order.targetLabel
+                ? `<span style="color:var(--az-lamp);max-width:74px;overflow:hidden;text-overflow:ellipsis;">→${esc(order.targetLabel)}</span>`
+                : ''
+            }
             <span style="color:${codeColor};">${codeTag}</span>
             <button type="button" class="az-order-x" data-remove-order="${esc(order.id)}" aria-label="Remove">
               ${iconSvg('close', 11)}
@@ -214,12 +328,30 @@ export class BlueprintHUD {
       })
       .join('');
 
+    const topHintHtml = this.selection.targetObstacleId
+      ? `
+        <div class="az-plate" style="display:inline-flex;align-items:center;gap:6px;padding:4px 8px 4px 10px;border-color:rgba(74,222,128,0.6);">
+          <span style="font-size:10px;font-weight:900;letter-spacing:0.08em;color:var(--az-emerald);">
+            TARGET: ${esc(this.selectedPinLabel)} &bull; TAP EDGE
+          </span>
+          <button type="button" class="az-order-x" data-action="clear-target" aria-label="Clear target">
+            ${iconSvg('close', 11)}
+          </button>
+        </div>
+      `
+      : hasHordeAtAll && totalUnassigned > 0
+        ? `<div class="az-plate" style="padding:5px 10px;font-size:10px;font-weight:800;letter-spacing:0.08em;color:var(--az-lamp);">
+            TAP ANY EDGE TO DROP &bull; TAP PIN TO TARGET
+          </div>`
+        : '';
+
     this.root.innerHTML = `
-      <!-- SLIM TOP BAR (90% viewport unobstructed) -->
+      <!-- SLIM TOP BAR -->
       <div class="az-bp-top">
         <div class="az-bp-top-group">
-          <button type="button" class="az-btn az-btn-sm az-btn-ghost" data-action="back-scout" aria-label="Back to Scout" style="padding:0 10px;">
-            ${iconSvg('back', 17)}
+          <button type="button" class="az-btn az-btn-sm az-btn-ghost" data-action="back-scout" aria-label="Back to Scout">
+            ${iconSvg('back', 16)}
+            <span>SCOUT</span>
             <span class="az-kbd">TAB</span>
           </button>
           <span class="az-plate az-mono" style="display:inline-flex;align-items:center;gap:5px;padding:6px 10px;font-size:11px;font-weight:800;color:var(--az-emerald);">
@@ -227,13 +359,17 @@ export class BlueprintHUD {
           </span>
           ${
             state.baseAlerted
-              ? `<span class="az-alert-dot" title="Alert: Patrols Shuffled">!</span>`
+              ? `<span class="az-alert-dot" title="Base Alert">!</span>`
               : ''
           }
         </div>
+
+        <div class="az-bp-top-group">
+          ${topHintHtml}
+        </div>
       </div>
 
-      <!-- SLIM FLOATING BOTTOM DOCK + TINY ORDER PILLS -->
+      <!-- SLIM FLOATING BOTTOM DOCK (NO STAGING ZONES — CLASH-OF-CLANS 360° DROP) -->
       <div class="az-bp-bottom-wrap">
         ${
           ordersHtml
@@ -245,15 +381,14 @@ export class BlueprintHUD {
           ${
             hasHordeAtAll
               ? `
-                <div class="az-dock-seg">${zonesHtml}</div>
-                <span class="az-dock-div"></span>
                 <div class="az-dock-seg">${classesHtml}</div>
                 <span class="az-dock-div"></span>
                 <div class="az-dock-seg">${goCodesHtml}</div>
                 <span class="az-dock-div"></span>
                 <div class="az-dock-seg">
                   <button type="button" class="az-dock-chip" data-action="auto-plan" title="Auto-Plan" style="color:var(--az-lamp);">
-                    ${iconSvg('auto', 16)}
+                    ${iconSvg('auto', 15)}
+                    <span>AUTO</span>
                   </button>
                   <button type="button" class="az-dock-chip" data-action="preview" title="3s Preview" ${state.orders.length === 0 ? 'disabled' : ''}>
                     ${iconSvg('preview', 16)}
@@ -264,7 +399,7 @@ export class BlueprintHUD {
               : `<span class="az-tag" style="color:var(--az-cyan);border-color:rgba(56,189,248,0.4);margin-right:4px;">${iconSvg('solo', 13)} SOLO</span>`
           }
 
-          <button type="button" class="az-btn az-btn-sm az-btn-go" data-action="execute" style="min-height:38px;padding:0 14px;">
+          <button type="button" class="az-btn az-btn-sm az-btn-go" data-action="execute" style="min-height:38px;padding:0 15px;">
             ${iconSvg('play', 14)}
             <span>GO</span>
           </button>
@@ -272,23 +407,16 @@ export class BlueprintHUD {
       </div>
     `;
 
-    this.bindEvents();
+    this.bindChromeEvents();
   }
 
-  private bindEvents(): void {
+  private bindChromeEvents(): void {
     this.root.querySelector('[data-action="back-scout"]')?.addEventListener('click', () => {
       this.callbacks.onBackToScout();
     });
 
-    this.root.querySelectorAll<HTMLButtonElement>('[data-zone-id]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const zoneId = btn.dataset.zoneId;
-        if (zoneId && zoneId !== this.selection.stagingZoneId) {
-          this.selection.stagingZoneId = zoneId;
-          this.callbacks.onSelectionChange({ ...this.selection });
-          if (this.lastState) this.render(this.lastState);
-        }
-      });
+    this.root.querySelector('[data-action="clear-target"]')?.addEventListener('click', () => {
+      this.clearTarget();
     });
 
     this.root.querySelectorAll<HTMLButtonElement>('[data-class-id]').forEach((btn) => {
@@ -297,7 +425,10 @@ export class BlueprintHUD {
         if (cls && cls !== this.selection.zombieClass) {
           this.selection.zombieClass = cls;
           this.callbacks.onSelectionChange({ ...this.selection });
-          if (this.lastState) this.render(this.lastState);
+          if (this.lastState) {
+            this.lastChromeHash = '';
+            this.renderChrome(this.lastState);
+          }
         }
       });
     });
@@ -308,7 +439,10 @@ export class BlueprintHUD {
         if (code && code !== this.selection.goCode) {
           this.selection.goCode = code;
           this.callbacks.onSelectionChange({ ...this.selection });
-          if (this.lastState) this.render(this.lastState);
+          if (this.lastState) {
+            this.lastChromeHash = '';
+            this.renderChrome(this.lastState);
+          }
         }
       });
     });

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { BlueprintOrder, StagingZoneDef, ZombieClass } from '../types';
+import type { BlueprintOrder, ZombieClass } from '../types';
 
 const CLASS_HEX: Record<ZombieClass, number> = {
   normie: 0x4ade80,
@@ -55,8 +55,8 @@ interface BlueprintAnimatedMarker {
 
 /**
  * Manages transient 3D gameplay VFX (wood shatter, explosions, bite bursts,
- * muzzle tracers, pebble lure ripples) and glowing dotted/dashed curved Blueprint
- * trajectory arrows matching 02_heist_blueprint_view.jpg for the 3 horde classes.
+ * muzzle tracers, pebble lure ripples, MGSV dive dust) and Clash-of-Clans
+ * direct-drop Blueprint map visuals (pulsing drop-point rings + curved dotted arrows).
  */
 export class EffectsManager {
   private readonly scene: THREE.Scene;
@@ -75,8 +75,9 @@ export class EffectsManager {
   private readonly dotGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.08, 12);
   private readonly dashGeo = new THREE.BoxGeometry(0.24, 0.08, 0.68);
   private readonly ringGeo = new THREE.RingGeometry(0.76, 1.0, 32);
-  private readonly torusGeo = new THREE.TorusGeometry(1.0, 0.065, 8, 36);
+  private readonly torusGeo = new THREE.TorusGeometry(1.0, 0.068, 8, 36);
   private readonly arrowGeo = new THREE.ConeGeometry(0.46, 1.05, 4);
+  private readonly beaconGeo = new THREE.CylinderGeometry(0.22, 0.62, 2.2, 16, 1, true);
 
   private elapsed = 0;
 
@@ -189,9 +190,45 @@ export class EffectsManager {
     this.lights.push({ light, age: 0, maxAge, peakIntensity: intensity });
   }
 
+  /** Crisp ground dust & wet splash burst when Alpha Z executes an MGSV Dolphin Crouch-Dive! */
+  public spawnDiveDust(pos: THREE.Vector3): void {
+    const dustColors = [0x94a8c0, 0xbfd4eb, 0x7a90ab];
+    for (let i = 0; i < 12; i++) {
+      const ang = (i / 12) * Math.PI * 2 + Math.random() * 0.35;
+      const spd = 1.6 + Math.random() * 2.8;
+      this.addParticle({
+        pos: new THREE.Vector3(
+          pos.x + Math.cos(ang) * 0.25,
+          pos.y + 0.14,
+          pos.z + Math.sin(ang) * 0.25
+        ),
+        vel: new THREE.Vector3(Math.cos(ang) * spd, 0.9 + Math.random() * 1.4, Math.sin(ang) * spd),
+        color: dustColors[i % dustColors.length],
+        emissive: true,
+        sphere: true,
+        size: new THREE.Vector3(0.28, 0.22, 0.28),
+        startScale: 0.65,
+        endScale: 1.8,
+        maxAge: 0.38 + Math.random() * 0.2,
+        gravity: -2.5,
+        drag: 0.92,
+        bounceFloor: false,
+      });
+    }
+
+    this.addRing({
+      pos: new THREE.Vector3(pos.x, pos.y + 0.08, pos.z),
+      color: 0xbae6fd,
+      startScale: 0.3,
+      endScale: 1.9,
+      maxAge: 0.32,
+      opacity: 0.58,
+    });
+  }
+
   /** Tumbling wood splinters & impact ring when a Brute smashes a weak wooden wall. */
   public spawnWoodShatter(pos: THREE.Vector3): void {
-    const woodColors = [0x9c6e41, 0x75502c, 0xb88958, 0x563b22];
+    const woodColors = [0xa87848, 0x825a32, 0xc49562, 0x624428];
     for (let i = 0; i < 20; i++) {
       const ang = Math.random() * Math.PI * 2;
       const spd = 2.4 + Math.random() * 5.2;
@@ -221,7 +258,7 @@ export class EffectsManager {
       startScale: 0.4,
       endScale: 2.8,
       maxAge: 0.4,
-      opacity: 0.6,
+      opacity: 0.65,
     });
   }
 
@@ -235,9 +272,9 @@ export class EffectsManager {
       color: 0xfef08a,
       emissive: true,
       sphere: true,
-      size: new THREE.Vector3(1.1, 1.1, 1.1),
+      size: new THREE.Vector3(1.15, 1.15, 1.15),
       startScale: 0.6,
-      endScale: 3.5,
+      endScale: 3.6,
       maxAge: 0.34,
       gravity: 0,
       drag: 0.92,
@@ -253,7 +290,7 @@ export class EffectsManager {
           new THREE.Vector3((Math.random() - 0.5) * 0.6, Math.random() * 0.4, (Math.random() - 0.5) * 0.6)
         ),
         vel: new THREE.Vector3(Math.cos(ang) * spd, 2.2 + Math.random() * 3.4, Math.sin(ang) * spd),
-        color: isFlame ? (i % 2 === 0 ? 0xf97316 : 0xef4444) : 0x222a38,
+        color: isFlame ? (i % 2 === 0 ? 0xf97316 : 0xef4444) : 0x2a3446,
         emissive: isFlame,
         sphere: true,
         size: new THREE.Vector3(0.75, 0.75, 0.75),
@@ -294,22 +331,22 @@ export class EffectsManager {
     this.addFlashLight(new THREE.Vector3(pos.x, 1.8, pos.z), 0xff8a30, 15.0, 22.0, 0.55);
   }
 
-  /** Expanding shockwave ring (kept available for alarm/loud-ping pulses). */
+  /** Expanding shockwave ring for alarm/loud pulses. */
   public spawnSonicRing(pos: THREE.Vector3): void {
     const base = new THREE.Vector3(pos.x, 0.8, pos.z);
     for (let i = 0; i < 3; i++) {
       this.addRing({
         pos: new THREE.Vector3(base.x, base.y - i * 0.2, base.z),
-        color: i === 0 ? 0xe879f9 : 0xc084fc,
+        color: i === 0 ? 0xf87171 : 0xef4444,
         startScale: 0.35 + i * 0.35,
         endScale: 7.8 - i * 1.0,
         maxAge: 0.8 + i * 0.16,
-        opacity: 0.88 - i * 0.18,
+        opacity: 0.86 - i * 0.18,
         torus: true,
         riseSpeed: 0.3,
       });
     }
-    this.addFlashLight(new THREE.Vector3(pos.x, 1.5, pos.z), 0xc084fc, 5.0, 10, 0.42);
+    this.addFlashLight(new THREE.Vector3(pos.x, 1.5, pos.z), 0xef4444, 5.0, 10, 0.42);
   }
 
   /** Emerald (or cyan-emerald for legless Crawler) particle pop on bite conversion or cache loot. */
@@ -412,7 +449,7 @@ export class EffectsManager {
       startScale: 0.15,
       endScale: 2.3,
       maxAge: 0.55,
-      opacity: 0.76,
+      opacity: 0.78,
     });
     this.addRing({
       pos: new THREE.Vector3(pos.x, 0.11, pos.z),
@@ -420,51 +457,22 @@ export class EffectsManager {
       startScale: 0.05,
       endScale: 1.4,
       maxAge: 0.42,
-      opacity: 0.56,
+      opacity: 0.58,
     });
   }
 
   /**
-   * Glowing curved dotted/dashed Blueprint trajectory arrows matching 02_heist_blueprint_view.jpg:
-   * - Crawler (#38bdf8): bright cyan circular glowing dots arcing smoothly into vents/gates
-   * - Brute (#f97316): vivid amber-orange glowing curved dashes aiming at weak walls
-   * - Normie (#4ade80): crisp emerald glowing dots arcing toward ambush targets
+   * Clash-of-Clans Direct-Drop Blueprint Visuals:
+   * Uses `order.dropPos` directly (no staging zones!) to draw:
+   * 1) Glowing pulsing Drop-Point Ring + translucent drop beacon at `order.dropPos`
+   * 2) Curved glowing dotted (`normie`/`crawler`) or dashed (`brute`) trajectory from `dropPos` -> `targetPos`
+   * 3) Sharp glowing arrowhead & pulsing target reticle at `order.targetPos`
    */
-  public setBlueprintArrows(orders: BlueprintOrder[], stagingZones: StagingZoneDef[]): void {
+  public setBlueprintArrows(orders: BlueprintOrder[]): void {
     this.clearBlueprintArrows();
 
-    const zoneMap = new Map<string, StagingZoneDef>();
-    for (const z of stagingZones) {
-      zoneMap.set(z.id, z);
-    }
-
     orders.forEach((order, idx) => {
-      const zone = zoneMap.get(order.stagingZoneId);
-      if (!zone) return;
-
       const color = CLASS_HEX[order.zombieClass] ?? 0x4ade80;
-      const start = new THREE.Vector3(zone.x, 1.35, zone.z);
-      const end = new THREE.Vector3(order.targetPos.x, 1.35, order.targetPos.z);
-
-      const dir = new THREE.Vector3().subVectors(end, start);
-      const dist = dir.length();
-      if (dist < 0.25) return;
-
-      // Graceful sweeping lateral curve (matching the curved dotted/dashed arcs in 02_heist_blueprint_view.jpg)
-      const perp = new THREE.Vector3(-dir.z, 0, dir.x).normalize();
-      const arcSign = idx % 2 === 0 ? 1 : -1;
-      const arcAmt = Math.min(4.6, Math.max(1.4, dist * 0.24)) * arcSign * (0.72 + (idx % 3) * 0.2);
-      const mid = new THREE.Vector3()
-        .addVectors(start, end)
-        .multiplyScalar(0.5)
-        .addScaledVector(perp, arcAmt);
-      mid.y = 1.65;
-
-      const curve = new THREE.QuadraticBezierCurve3(start, mid, end);
-
-      const isDashed = order.zombieClass === 'brute';
-      const markerGeo = isDashed ? this.dashGeo : this.dotGeo;
-      const markerCount = Math.max(6, Math.min(20, Math.floor(dist * (isDashed ? 0.85 : 1.15))));
 
       const glowMat = new THREE.MeshBasicMaterial({
         color,
@@ -478,40 +486,78 @@ export class EffectsManager {
         color,
         transparent: true,
         opacity: 0.34,
+        side: THREE.DoubleSide,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       });
 
-      for (let i = 0; i < markerCount; i++) {
-        const marker = new THREE.Mesh(markerGeo, glowMat);
-        marker.renderOrder = 10;
-        this.blueprintGroup.add(marker);
-        this.blueprintMarkers.push({
-          mesh: marker,
-          curve,
-          offset: i / markerCount,
-          speed: order.goCode === 'start' ? 0.38 : 0.26,
-          alignTangent: isDashed,
-        });
+      // 1) Pulsing Drop-Point Ring + subtle glowing drop beacon pillar at order.dropPos
+      const dropRing = new THREE.Mesh(this.torusGeo, glowMat);
+      dropRing.rotation.x = -Math.PI / 2;
+      dropRing.position.set(order.dropPos.x, 0.24, order.dropPos.z);
+      dropRing.scale.setScalar(1.05);
+      dropRing.renderOrder = 10;
+      this.blueprintGroup.add(dropRing);
+      this.blueprintPulses.push({ mesh: dropRing, baseScale: 1.05, phase: idx * 0.7 });
+
+      const dropBeacon = new THREE.Mesh(this.beaconGeo, haloMat);
+      dropBeacon.position.set(order.dropPos.x, 1.15, order.dropPos.z);
+      dropBeacon.renderOrder = 9;
+      this.blueprintGroup.add(dropBeacon);
+
+      // 2) Curved glowing dotted/dashed trajectory arrow from dropPos -> targetPos
+      const start = new THREE.Vector3(order.dropPos.x, 1.35, order.dropPos.z);
+      const end = new THREE.Vector3(order.targetPos.x, 1.35, order.targetPos.z);
+      const dir = new THREE.Vector3().subVectors(end, start);
+      const dist = dir.length();
+
+      if (dist >= 0.45) {
+        const perp = new THREE.Vector3(-dir.z, 0, dir.x).normalize();
+        const arcSign = idx % 2 === 0 ? 1 : -1;
+        const arcAmt = Math.min(4.5, Math.max(1.2, dist * 0.22)) * arcSign * (0.72 + (idx % 3) * 0.18);
+        const mid = new THREE.Vector3()
+          .addVectors(start, end)
+          .multiplyScalar(0.5)
+          .addScaledVector(perp, arcAmt);
+        mid.y = 1.75;
+
+        const curve = new THREE.QuadraticBezierCurve3(start, mid, end);
+
+        const isDashed = order.zombieClass === 'brute';
+        const markerGeo = isDashed ? this.dashGeo : this.dotGeo;
+        const markerCount = Math.max(6, Math.min(20, Math.floor(dist * (isDashed ? 0.85 : 1.15))));
+
+        for (let i = 0; i < markerCount; i++) {
+          const marker = new THREE.Mesh(markerGeo, glowMat);
+          marker.renderOrder = 10;
+          this.blueprintGroup.add(marker);
+          this.blueprintMarkers.push({
+            mesh: marker,
+            curve,
+            offset: i / markerCount,
+            speed: order.goCode === 'start' ? 0.38 : 0.26,
+            alignTangent: isDashed,
+          });
+        }
+
+        // Sharp glowing arrowhead at destination
+        const tangent = curve.getTangent(0.97).normalize();
+        const arrow = new THREE.Mesh(this.arrowGeo, glowMat);
+        arrow.position.copy(end);
+        arrow.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tangent);
+        arrow.scale.set(1.0, 1.0, 0.38);
+        arrow.renderOrder = 11;
+        this.blueprintGroup.add(arrow);
       }
 
-      // Sharp glowing arrowhead hovering at the destination
-      const tangent = curve.getTangent(0.97).normalize();
-      const arrow = new THREE.Mesh(this.arrowGeo, glowMat);
-      arrow.position.copy(end);
-      arrow.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tangent);
-      arrow.scale.set(1.0, 1.0, 0.38);
-      arrow.renderOrder = 11;
-      this.blueprintGroup.add(arrow);
-
-      // Soft outer halo ring + crisp inner target reticle on ground
+      // 3) Pulsing Target Reticle Ring at order.targetPos
       const reticle = new THREE.Mesh(this.torusGeo, glowMat);
       reticle.rotation.x = -Math.PI / 2;
       reticle.position.set(end.x, 0.22, end.z);
       reticle.scale.setScalar(0.92);
       reticle.renderOrder = 10;
       this.blueprintGroup.add(reticle);
-      this.blueprintPulses.push({ mesh: reticle, baseScale: 0.92, phase: idx * 0.85 });
+      this.blueprintPulses.push({ mesh: reticle, baseScale: 0.92, phase: idx * 0.85 + 1.1 });
 
       const outerHalo = new THREE.Mesh(this.ringGeo, haloMat);
       outerHalo.rotation.x = -Math.PI / 2;
@@ -519,7 +565,7 @@ export class EffectsManager {
       outerHalo.scale.setScalar(1.38);
       outerHalo.renderOrder = 9;
       this.blueprintGroup.add(outerHalo);
-      this.blueprintPulses.push({ mesh: outerHalo, baseScale: 1.38, phase: idx * 0.85 + 1.2 });
+      this.blueprintPulses.push({ mesh: outerHalo, baseScale: 1.38, phase: idx * 0.85 + 1.9 });
     });
   }
 
@@ -532,6 +578,7 @@ export class EffectsManager {
       this.ringGeo,
       this.torusGeo,
       this.arrowGeo,
+      this.beaconGeo,
     ]);
     const disposedMats = new Set<THREE.Material>();
 
@@ -692,6 +739,7 @@ export class EffectsManager {
     this.ringGeo.dispose();
     this.torusGeo.dispose();
     this.arrowGeo.dispose();
+    this.beaconGeo.dispose();
 
     this.scene.remove(this.fxGroup);
     this.scene.remove(this.blueprintGroup);
@@ -749,11 +797,12 @@ const FOG_FRAGMENT_SHADER = /* glsl */ `
     float n2 = fbm(vWorldXZ * 0.19 - vec2(uTime * 0.08, -uTime * 0.11));
     float cloud = mix(n1, n2, 0.5);
 
-    float fogDensity = smoothstep(0.08, 0.86, rawMask + (cloud - 0.45) * 0.34);
+    float fogDensity = smoothstep(0.10, 0.88, rawMask + (cloud - 0.45) * 0.34);
 
-    vec3 deepTwilight = vec3(0.085, 0.125, 0.215);  // moody twilight charcoal-indigo
-    vec3 mistHighlight = vec3(0.195, 0.265, 0.395); // soft moonlit cloud rim
-    vec3 col = mix(deepTwilight, mistHighlight, cloud * 0.74);
+    // Soft atmospheric twilight-blue mist (NEVER a pitch-black void!)
+    vec3 twilightBase = vec3(0.125, 0.195, 0.315);
+    vec3 mistGlow = vec3(0.245, 0.355, 0.525);
+    vec3 col = mix(twilightBase, mistGlow, cloud * 0.78);
 
     float alpha = fogDensity * uOpacity;
     if (alpha < 0.01) discard;
@@ -762,8 +811,8 @@ const FOG_FRAGMENT_SHADER = /* glsl */ `
 `;
 
 /**
- * Rolling charcoal-indigo Fog-of-War mist over unscouted wings in Blueprint view
- * (matches 02_heist_blueprint_view.jpg).
+ * Soft atmospheric twilight-mist Fog-of-War grid (default opacity ~0.68)
+ * so unscouted outpost sectors feel moody & stylish without turning into a black void.
  */
 export class FogOfWarGrid {
   private readonly scene: THREE.Scene;
@@ -816,7 +865,7 @@ export class FogOfWarGrid {
         uFogTex: { value: this.dataTex },
         uMapSize: { value: new THREE.Vector2(this.mapWidth, this.mapDepth) },
         uTime: { value: 0 },
-        uOpacity: { value: 0.90 },
+        uOpacity: { value: 0.68 },
       },
       transparent: true,
       depthWrite: false,
