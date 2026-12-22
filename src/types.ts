@@ -33,8 +33,9 @@ export interface StoryBeat {
   id: string;
   speaker: string;
   roleTag: string;
-  portrait: 'cole' | 'elena' | 'dale' | 'mara' | 'radio';
+  portrait: 'cole' | 'elena' | 'dale' | 'mara' | 'radio' | 'shopkeeper';
   text: string;
+  broll?: 'evac_gate' | 'valley_outpost' | 'horde_rising';
 }
 
 export interface ZombieClassSpec {
@@ -357,6 +358,13 @@ export interface MissionHUDState {
   slowMoActive: boolean;
   goCinematicLabel: string;
   blueprintUnlocked: boolean;
+  isAiming?: boolean;
+  aimLocked?: boolean;
+  isJumping?: boolean;
+  infectedDownedCount?: number;
+  outpostCaptured?: boolean;
+  zoneName?: string;
+  worldMapAvailable?: boolean;
 }
 
 export interface InputState {

@@ -281,6 +281,22 @@ export class SaveStore {
     this.notify();
   }
 
+  addSupplies(delta: number): void {
+    this.state.supplies = Math.max(0, this.state.supplies + Math.floor(delta));
+    this.persist();
+    this.notify();
+  }
+
+  unlockWeapon(weapon: WeaponId): void {
+    if (!this.state.unlockedWeapons.includes(weapon)) {
+      this.state.unlockedWeapons.push(weapon);
+    }
+    this.state.equippedWeapon = weapon;
+    this.state.unlockedFeatures.firearms = true;
+    this.persist();
+    this.notify();
+  }
+
   resetCampaign(): void {
     const preservedSettings = { ...this.state.settings };
     this.state = createInitialState();

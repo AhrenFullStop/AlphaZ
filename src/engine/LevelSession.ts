@@ -78,6 +78,8 @@ export interface MissionResultPayload {
 export interface LevelSessionCallbacks {
   onHUDUpdate: (hud: MissionHUDState) => void;
   onMissionComplete: (result: MissionResultPayload) => void;
+  onOutpostCaptured?: (result: MissionResultPayload) => void;
+  onWeaponStolen?: (weapon: WeaponId) => void;
 }
 
 interface AABB {
@@ -144,7 +146,9 @@ interface HumanEntity {
   rooftopBuildingId: string | null;
   patrolIndex: number;
   waitTimer: number;
-  state: 'patrol' | 'investigate' | 'combat' | 'panic' | 'injured' | 'escaping' | 'dead';
+  state: 'patrol' | 'investigate' | 'combat' | 'panic' | 'injured' | 'escaping' | 'infected' | 'dead';
+  infectedDowned?: boolean;
+  infectedIsCrawler?: boolean;
   investigatePos: THREE.Vector3 | null;
   investigateTimer: number;
   fireCooldown: number;
@@ -440,6 +444,12 @@ export class LevelSession {
   private alphaRig!: AnimatedRig;
   private readonly alphaPos = new THREE.Vector3();
   private alphaVelY = 0;
+  private ladderAutoCooldown = 0;
+  private isAiming = false;
+  private aimLocked = false;
+  private outpostCaptured = false;
+  private worldMapAvailable = false;
+  private zoneName = '';
   private alphaFacingYaw = Math.PI;
   private alphaHp = 100;
   private alphaMaxHp = 100;
@@ -1924,6 +1934,43 @@ export class LevelSession {
     this.emitHUD();
   }
 
+  public setWorldMapAvailable(avail: boolean, zoneName = ''): void {
+    this.worldMapAvailable = avail;
+    this.zoneName = zoneName;
+  }
+
+  public actionJump(): void {
+    if (this.phase !== 'scout' && this.phase !== 'raid') return;
+    if (this.climbState || this.diveTimer > 0) return;
+    const surfaceY = this.getWalkableSurfaceY(this.alphaPos.x, this.alphaPos.z);
+    if (this.alphaPos.y <= surfaceY + 0.14 && Math.abs(this.alphaVelY) < 0.2) {
+      this.alphaVelY = 8.4;
+      this.alphaPos.y += 0.08;
+      this.crouchToggle = false;
+      this.isCrouching = false;
+      this.effects.spawnDiveDust(this.alphaPos);
+      sound.playLure();
+      this.emitHUD();
+    }
+  }
+
+  public toggleAim(): void {
+    if (this.phase !== 'scout' && this.phase !== 'raid') return;
+    if (this.equippedWeapon === 'none') return;
+    this.isAiming = !this.isAiming;
+    if (!this.isAiming) this.aimLocked = false;
+    this.cameraRig.setAimMode(this.isAiming);
+    sound.playClick();
+    this.emitHUD();
+  }
+
+  public finishCapturedOutpost(): void {
+    if (this.completed) return;
+    this.completed = true;
+    sound.setRainAmbience(false);
+    this.callbacks.onMissionComplete(this.buildResultPayload(true, false));
+  }
+
   public toggleSprint(): void {
     if (this.climbState || this.diveTimer > 0) return;
     this.sprintToggle = !this.sprintToggle;
@@ -2189,12 +2236,22 @@ export class LevelSession {
       target.destroyed = true;
       target.handle.setDestroyed?.();
       this.c4Available += 2;
-      this.ammoByWeapon = { ...this.maxAmmoByWeapon };
       this.bonusSuppliesLooted += 15;
       this.hasLootedArmoryOnce = true;
       sound.playScan();
       this.effects.spawnBiteBurst(new THREE.Vector3(target.def.x, 0.7, target.def.z), false);
-      this.triggerBark('ALPHA Z', 'Armory raided: +2 C4, ammo topped off, +15 Supplies.', 'alpha', 3.2);
+      if (!this.unlockedWeapons.includes('pistol')) {
+        this.unlockedWeapons.push('pistol');
+        this.maxAmmoByWeapon.pistol = 12;
+        this.ammoByWeapon.pistol = 12;
+        this.equippedWeapon = 'pistol';
+        this.alphaRig.setWeapon?.('pistol');
+        this.callbacks.onWeaponStolen?.('pistol');
+        this.triggerBark('ALPHA Z', 'Stole Suppressed Pistol + 2 C4! Tap AIM to scope & auto-fire.', 'alpha', 4.0);
+      } else {
+        this.ammoByWeapon = { ...this.maxAmmoByWeapon };
+        this.triggerBark('ALPHA Z', 'Armory raided: +2 C4, ammo topped off, +15 Supplies.', 'alpha', 3.2);
+      }
     } else if (kind === 'cache' && !target.destroyed) {
       target.destroyed = true;
       target.handle.setDestroyed?.();
@@ -2393,11 +2450,41 @@ export class LevelSession {
 
     if (this.victoryDelayTimer > 0) {
       this.victoryDelayTimer -= rawDt;
-      if (this.victoryDelayTimer <= 0 && !this.completed) {
-        this.completed = true;
-        sound.setRainAmbience(false);
-        this.callbacks.onMissionComplete(this.buildResultPayload(true, false));
-        return;
+      if (this.victoryDelayTimer <= 0 && !this.outpostCaptured) {
+        this.outpostCaptured = true;
+        this.isAiming = false;
+        this.aimLocked = false;
+        this.cameraRig.setAimMode(false);
+        const cb = this.level.compoundBounds;
+        const cx = (cb.minX + cb.maxX) * 0.5;
+        const cz = (cb.minZ + cb.maxZ) * 0.5;
+        this.cameraRig.startCaptureSweep(cx, cz, 3.2);
+        sound.playVictory();
+        // Surviving infected humans rise and join your horde!
+        let risenCount = 0;
+        for (const h of this.humans) {
+          if (h.infectedDowned && h.hp > 0) {
+            h.infectedDowned = false;
+            h.state = 'dead';
+            h.rig.group.visible = false;
+            risenCount += 1;
+            const zClass: ZombieClass = h.infectedIsCrawler ? 'crawler' : 'normie';
+            this.humansBitten += 1;
+            if (h.def.archetype === 'civilian') this.civiliansTurned += 1;
+            if (h.infectedIsCrawler) this.crawlersCreatedFromBlast += 1;
+            this.spawnZombieUnit(zClass, h.pos.clone(), 'start', null, null, true, false);
+          }
+        }
+        this.triggerBark(
+          'ALPHA Z',
+          risenCount > 0
+            ? `OUTPOST CAPTURED! ${risenCount} infected rose into your horde. Explore & loot, or open MAP to leave.`
+            : 'OUTPOST CAPTURED! Explore & loot the armory, or open MAP to leave.',
+          'alpha',
+          6.0
+        );
+        this.callbacks.onOutpostCaptured?.(this.buildResultPayload(true, false));
+        this.emitHUD();
       }
     }
 
@@ -2664,6 +2751,72 @@ export class LevelSession {
     }
 
     // Rooftop / Watchtower elevation + smooth gravity drop off edges
+    if (this.ladderAutoCooldown > 0) {
+      this.ladderAutoCooldown = Math.max(0, this.ladderAutoCooldown - dt);
+    }
+    // Auto-climb when stepping into a ladder (no button required!)
+    if (!this.climbState && this.ladderAutoCooldown <= 0 && mag > 0.25 && this.alphaVelY <= 0.1) {
+      const elevated = this.alphaPos.y > 1.2;
+      for (const obs of this.obstacles) {
+        if (obs.destroyed || obs.def.kind !== 'ladder') continue;
+        const topY = obs.def.climbTargetY ?? 3.4;
+        const topX = obs.def.climbTopPos?.x ?? obs.def.x;
+        const topZ = obs.def.climbTopPos?.z ?? obs.def.z;
+        if (!elevated) {
+          const dBase = Math.hypot(obs.def.x - this.alphaPos.x, obs.def.z - this.alphaPos.z);
+          if (dBase < 1.25) {
+            this.climbState = {
+              goingUp: true,
+              progress: 0,
+              duration: 0.72,
+              facingYaw: Math.atan2(obs.def.x - this.alphaPos.x, obs.def.z - this.alphaPos.z),
+              startPos: this.alphaPos.clone(),
+              endPos: new THREE.Vector3(topX, topY, topZ),
+            };
+            this.crouchToggle = false;
+            this.isCrouching = false;
+            this.isSprinting = false;
+            this.hasClimbedOnce = true;
+            this.ladderAutoCooldown = 1.0;
+            sound.playClick();
+            break;
+          }
+        } else {
+          const dTop = Math.hypot(topX - this.alphaPos.x, topZ - this.alphaPos.z);
+          if (dTop < 1.2) {
+            this.climbState = {
+              goingUp: false,
+              progress: 0,
+              duration: 0.72,
+              facingYaw: Math.atan2(obs.def.x - topX, obs.def.z - topZ),
+              startPos: this.alphaPos.clone(),
+              endPos: new THREE.Vector3(obs.def.x, 0, obs.def.z),
+            };
+            this.crouchToggle = false;
+            this.isCrouching = false;
+            this.isSprinting = false;
+            this.ladderAutoCooldown = 1.0;
+            sound.playClick();
+            break;
+          }
+        }
+      }
+    }
+
+    // FPS Scope Aiming: align facing with camera & auto-shoot when reticle locks onto a human!
+    if (this.isAiming && this.equippedWeapon !== 'none' && !this.climbState) {
+      const camYaw = this.cameraRig.getForwardYaw();
+      this.alphaFacingYaw = Math.atan2(Math.sin(camYaw), -Math.cos(camYaw));
+      const range = this.equippedWeapon === 'shotgun' ? 12.5 : 22.0;
+      const aimTarget = this.findShootAssistTarget(range);
+      this.aimLocked = Boolean(aimTarget && aimTarget.kind === 'human');
+      if (this.aimLocked && this.alphaShootCooldown <= 0 && this.ammoByWeapon[this.equippedWeapon] > 0) {
+        this.actionShoot();
+      }
+    } else {
+      this.aimLocked = false;
+    }
+
     this.updateAlphaElevation(dt);
 
     this.alphaRig.group.position.copy(this.alphaPos);
@@ -2706,8 +2859,8 @@ export class LevelSession {
 
   private updateAlphaElevation(dt: number): void {
     const surfaceY = this.getWalkableSurfaceY(this.alphaPos.x, this.alphaPos.z);
-    if (this.alphaPos.y > 0.05) {
-      if (surfaceY > 0.5 && this.alphaPos.y >= surfaceY - 0.65 && this.alphaVelY <= 0) {
+    if (this.alphaPos.y > 0.02 || this.alphaVelY > 0) {
+      if (surfaceY > 0.5 && this.alphaPos.y >= surfaceY - 0.65 && this.alphaPos.y <= surfaceY + 0.35 && this.alphaVelY <= 0) {
         this.alphaPos.y = surfaceY;
         this.alphaVelY = 0;
       } else {
@@ -3170,7 +3323,7 @@ export class LevelSession {
 
     for (const h of this.humans) {
       if (!h.alive) {
-        h.rig.update(dt, 0, 'dead', this.animTime);
+        h.rig.update(dt, 0, h.infectedDowned ? 'infected' : 'dead', this.animTime);
         continue;
       }
 

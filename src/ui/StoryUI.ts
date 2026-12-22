@@ -123,7 +123,30 @@ export class StoryUI {
       )
       .join('');
 
+    const portraitMap: Record<string, string> = {
+      cole: './art/portrait_cole.jpg',
+      elena: './art/portrait_elena.jpg',
+      dale: './art/portrait_vance.jpg',
+      mara: './art/portrait_kess.jpg',
+      shopkeeper: './art/portrait_shopkeeper.jpg',
+    };
+    const brollMap: Record<string, string> = {
+      evac_gate: './art/broll_evac_gate.jpg',
+      valley_outpost: './art/broll_valley_outpost.jpg',
+      horde_rising: './art/broll_horde_rising.jpg',
+    };
+    const portraitSrc = portraitMap[beat.portrait];
+    const brollSrc = beat.broll ? brollMap[beat.broll] : undefined;
+    const portraitHtml = portraitSrc
+      ? `<img src="${portraitSrc}" alt="${esc(beat.speaker)}" class="az-story-portrait-img" />`
+      : portraitSvg(beat.portrait === 'shopkeeper' ? 'radio' : beat.portrait);
+
     this.root.innerHTML = `
+      ${
+        brollSrc
+          ? `<div class="az-story-broll" style="background-image:url('${brollSrc}')"></div>`
+          : ''
+      }
       <div class="az-story-top">
         <div class="az-story-dots" aria-hidden="true">${dots}</div>
         <button type="button" class="az-btn az-btn-sm az-btn-ghost" data-action="skip">
@@ -133,7 +156,7 @@ export class StoryUI {
 
       <div class="az-story-box az-p-${beat.portrait}">
         <div class="az-story-portrait">
-          ${portraitSvg(beat.portrait)}
+          ${portraitHtml}
         </div>
         <div class="az-story-copy">
           <div>

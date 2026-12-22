@@ -9,7 +9,7 @@ export interface BlueprintPointerCallbacks {
 
 const JOYSTICK_MAX_RADIUS = 58;
 const JOYSTICK_DEADZONE = 0.08;
-const JOYSTICK_SPRINT_THRESHOLD = 0.85;
+const JOYSTICK_SPRINT_THRESHOLD = 0.78;
 const TAP_DRIFT_PX = 10;
 
 /**
@@ -352,6 +352,8 @@ export class InputController {
     const halfWidth = window.innerWidth * 0.5;
     for (let i = 0; i < e.changedTouches.length; i++) {
       const t = e.changedTouches[i];
+      const targetEl = t.target as HTMLElement | null;
+      if (targetEl && targetEl.closest('button, .az-pad, .az-btn')) continue;
       if (t.clientX < halfWidth && this.joyTouchId === null) {
         this.joyTouchId = t.identifier;
         const pad = JOYSTICK_MAX_RADIUS + 12;
@@ -544,7 +546,7 @@ export class InputController {
 
     if (code === 'Space') {
       e.preventDefault();
-      if (!isRepeat) this.emitKeyAction('pause');
+      if (!isRepeat) this.emitKeyAction('jump');
       return;
     }
 
@@ -574,7 +576,13 @@ export class InputController {
         this.emitKeyAction('detonate_c4');
         break;
       case 'KeyV':
-        this.emitKeyAction('shoot');
+        this.emitKeyAction('aim_toggle');
+        break;
+      case 'KeyP':
+        this.emitKeyAction('pause');
+        break;
+      case 'KeyM':
+        this.emitKeyAction('map');
         break;
       case 'KeyQ':
         this.emitKeyAction('lure');

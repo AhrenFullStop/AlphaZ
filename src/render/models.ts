@@ -17,6 +17,7 @@ import {
   createToonGradientMap,
   createWoodPlankTexture,
 } from './textures';
+import { getAlphaZRigSpec, getHumanRigSpec, getZombieRigSpec, wrapWithRiggedGLB } from './gltfRig';
 
 export type RigAnimState =
   | 'idle'
@@ -28,7 +29,10 @@ export type RigAnimState =
   | 'attack'
   | 'injured'
   | 'dead'
-  | 'warm_hands';
+  | 'warm_hands'
+  | 'jump'
+  | 'infected'
+  | 'aim';
 
 export interface AnimatedRig {
   group: THREE.Group;
@@ -463,6 +467,10 @@ function buildOrganicLeg(opts: {
  * crouch-dive, and ladder climb!
  */
 export function createAlphaZMesh(): AnimatedRig {
+  return wrapWithRiggedGLB(createAlphaZProceduralMesh(), getAlphaZRigSpec());
+}
+
+function createAlphaZProceduralMesh(): AnimatedRig {
   const group = new THREE.Group();
   const root = new THREE.Group();
   group.add(root);
@@ -820,6 +828,10 @@ export function createAlphaZMesh(): AnimatedRig {
  * - 'brute': massive V-tapered hulking build in vivid orange hi-vis vest (#f97316) + reflective stripes!
  */
 export function createZombieMesh(zClass: ZombieClass): AnimatedRig {
+  return wrapWithRiggedGLB(createZombieProceduralMesh(zClass), getZombieRigSpec(zClass));
+}
+
+function createZombieProceduralMesh(zClass: ZombieClass): AnimatedRig {
   if (zClass === 'crawler') {
     return createLeglessCrawlerMesh();
   }
@@ -1201,6 +1213,10 @@ const CIVILIAN_JACKET_PALETTE = [
  * All feature crisp #0d1524 ink outlines, floating health bars, and blast-injured ground crawl!
  */
 export function createHumanMesh(archetype: HumanArchetype): AnimatedRig {
+  return wrapWithRiggedGLB(createHumanProceduralMesh(archetype), getHumanRigSpec(archetype));
+}
+
+function createHumanProceduralMesh(archetype: HumanArchetype): AnimatedRig {
   const group = new THREE.Group();
   const root = new THREE.Group();
   group.add(root);

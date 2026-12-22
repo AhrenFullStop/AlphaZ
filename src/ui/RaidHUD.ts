@@ -15,7 +15,10 @@ export interface RaidHUDCallbacks {
   onGoA: () => void;
   onGoB: () => void;
   onToggleCrouch: () => void;
-  onToggleSprint: () => void;
+  onToggleSprint?: () => void;
+  onJump: () => void;
+  onToggleAim: () => void;
+  onOpenWorldMap?: () => void;
   onSkipCinematic: () => void;
   onRetryBlueprint: () => void;
   onRetryScout: () => void;
@@ -100,7 +103,10 @@ export class RaidHUD {
   private readonly swapBtn: HTMLButtonElement;
   private readonly shootBtn: HTMLButtonElement;
   private readonly ammoPip: HTMLSpanElement;
-  private readonly sprintBtn: HTMLButtonElement;
+  private readonly jumpBtn: HTMLButtonElement;
+  private readonly mapBtn: HTMLButtonElement;
+  private readonly scopeOverlay: HTMLDivElement;
+  private readonly scopeReticle: HTMLDivElement;
 
   private readonly crouchBtn: HTMLButtonElement;
   private readonly crouchIcon: HTMLSpanElement;
@@ -183,7 +189,10 @@ export class RaidHUD {
     this.swapBtn = this.q<HTMLButtonElement>('[data-btn="swap-weapon"]');
     this.shootBtn = this.q<HTMLButtonElement>('[data-btn="shoot"]');
     this.ammoPip = this.q<HTMLSpanElement>('[data-el="ammo-pip"]');
-    this.sprintBtn = this.q<HTMLButtonElement>('[data-btn="sprint"]');
+    this.jumpBtn = this.q<HTMLButtonElement>('[data-btn="jump"]');
+    this.mapBtn = this.q<HTMLButtonElement>('[data-btn="world-map"]');
+    this.scopeOverlay = this.q<HTMLDivElement>('[data-el="scope-overlay"]');
+    this.scopeReticle = this.q<HTMLDivElement>('[data-el="scope-reticle"]');
 
     this.crouchBtn = this.q<HTMLButtonElement>('[data-btn="crouch"]');
     this.crouchIcon = this.q<HTMLSpanElement>('[data-el="crouch-icon"]');
@@ -215,6 +224,7 @@ export class RaidHUD {
     this.visible = false;
     this.menuOpen = false;
     this.endScanIfActive();
+    this.scopeOverlay.classList.add('az-hidden');
     this.root.classList.add('az-hidden');
   }
 
@@ -396,7 +406,7 @@ export class RaidHUD {
     }
 
     // Contextual Interact chip (whenever in range of gate/alarm/ladder/c4/armory/power/loot)
-    this.interactBtn.classList.toggle('az-hidden', !state.canInteract);
+    this.interactBtn.classList.toggle('az-hidden', !state.canInteract || state.interactKind === 'ladder');
     if (state.canInteract) {
       const iKey = `${state.interactKind}:${state.interactLabel}`;
       if (iKey !== this.lastInteractKey) {
@@ -454,7 +464,12 @@ export class RaidHUD {
     }
 
     // Sprint toggle pad
-    this.sprintBtn.classList.toggle('az-pad-brass', state.isSprinting);
+    this.jumpBtn.classList.toggle('az-pad-cyan', Boolean(state.isJumping));
+    this.mapBtn.classList.toggle('az-hidden', !state.worldMapAvailable);
+    const aiming = Boolean(state.isAiming) && state.equippedWeapon !== 'none';
+    this.shootBtn.classList.toggle('az-pad-crimson', aiming);
+    this.scopeOverlay.classList.toggle('az-hidden', !aiming);
+    this.scopeReticle.classList.toggle('az-locked', Boolean(state.aimLocked));
 
     // Crouch / MGSV Dive pad (morphs to DIVE while sprinting!)
     const crouchMode = state.isSprinting ? 'dive' : state.isCrouching ? 'crouch_on' : 'crouch_off';
@@ -554,6 +569,9 @@ export class RaidHUD {
               </span>
               <span class="az-kbd">TAB</span>
             </button>
+            <button type="button" class="az-btn az-btn-sm az-btn-ghost az-hidden" data-btn="world-map" aria-label="Valley Map" style="padding:0 8px;">
+              ${iconSvg('map', 15)}<span>VALLEY</span>
+            </button>
             <button type="button" class="az-btn az-btn-sm az-btn-ghost" data-btn="hud-menu" aria-label="Menu" style="padding:0;width:36px;">
               ${iconSvg('menu', 17)}
             </button>
@@ -621,10 +639,10 @@ export class RaidHUD {
             </button>
           </div>
 
-          <button type="button" class="az-pad az-pad-sm" data-btn="sprint" aria-label="Sprint">
+          <button type="button" class="az-pad az-pad-sm" data-btn="jump" aria-label="Jump">
             ${iconSvg('sprint', 19)}
-            <span class="az-pad-lbl">SPRINT</span>
-            <span class="az-kbd az-pad-kbd">⇧</span>
+            <span class="az-pad-lbl">JUMP</span>
+            <span class="az-kbd az-pad-kbd">SPC</span>
           </button>
         </div>
 
@@ -645,6 +663,11 @@ export class RaidHUD {
       </div>
 
       <!-- GO-CODE THIN CINEMA LETTERBOX -->
+      <div class="az-scope-overlay az-hidden" data-el="scope-overlay">
+        <div class="az-scope-reticle" data-el="scope-reticle">
+          <div class="az-scope-dot"></div>
+        </div>
+      </div>
       <div class="az-cinematic-overlay az-hidden" data-el="cinematic-overlay">
         <div class="az-letterbox">
           <span class="az-cinematic-tag" data-el="cinematic-tag">GO-A</span>
@@ -724,16 +747,25 @@ export class RaidHUD {
     this.scanBtn.addEventListener('pointercancel', releaseScan);
     this.scanBtn.addEventListener('pointerleave', releaseScan);
 
-    this.lureBtn.addEventListener('click', () => this.callbacks.onLure());
-    this.interactBtn.addEventListener('click', () => this.callbacks.onInteract());
-    this.detonateBtn.addEventListener('click', () => this.callbacks.onDetonateC4());
-    this.biteBtn.addEventListener('click', () => this.callbacks.onBite());
-    this.crouchBtn.addEventListener('click', () => this.callbacks.onToggleCrouch());
-    this.sprintBtn.addEventListener('click', () => this.callbacks.onToggleSprint());
-    this.goABtn.addEventListener('click', () => this.callbacks.onGoA());
-    this.goBBtn.addEventListener('click', () => this.callbacks.onGoB());
-    this.swapBtn.addEventListener('click', () => this.callbacks.onSwapWeapon());
-    this.shootBtn.addEventListener('click', () => this.callbacks.onShoot());
+    const bindMultiTouch = (btn: HTMLButtonElement, fn: () => void) => {
+      btn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (btn.disabled) return;
+        fn();
+      });
+    };
+    bindMultiTouch(this.lureBtn, () => this.callbacks.onLure());
+    bindMultiTouch(this.interactBtn, () => this.callbacks.onInteract());
+    bindMultiTouch(this.detonateBtn, () => this.callbacks.onDetonateC4());
+    bindMultiTouch(this.biteBtn, () => this.callbacks.onBite());
+    bindMultiTouch(this.crouchBtn, () => this.callbacks.onToggleCrouch());
+    bindMultiTouch(this.jumpBtn, () => this.callbacks.onJump());
+    bindMultiTouch(this.goABtn, () => this.callbacks.onGoA());
+    bindMultiTouch(this.goBBtn, () => this.callbacks.onGoB());
+    bindMultiTouch(this.swapBtn, () => this.callbacks.onSwapWeapon());
+    bindMultiTouch(this.shootBtn, () => this.callbacks.onToggleAim());
+    this.mapBtn.addEventListener('click', () => this.callbacks.onOpenWorldMap?.());
     this.cinematicOverlay.addEventListener('click', () => this.callbacks.onSkipCinematic());
 
     this.q<HTMLButtonElement>('[data-btn="resume-pause"]').addEventListener('click', () => {

@@ -23,7 +23,7 @@ export class CameraRig {
 
   // Third-person orbit & posture state (orbitYaw = 0 faces North / -Z into compound)
   private orbitYaw = 0;
-  private orbitPitch = 0.08;
+  private orbitPitch = 0.18;
   private readonly baseFov = 52;
   private currentFov = 52;
 
@@ -31,6 +31,11 @@ export class CameraRig {
   private sprintBlend = 0;
   private diveBlend = 0;
   private elevationBlend = 0;
+  private aimBlend = 0;
+  private aiming = false;
+  private captureSweepTimer = 0;
+  private captureSweepDuration = 3.2;
+  private readonly captureSweepCenter = new THREE.Vector3();
 
   // Visceral bite FOV/zoom punch
   private punchIntensity = 0;
@@ -66,7 +71,7 @@ export class CameraRig {
   private readonly projScratch = new THREE.Vector3();
 
   constructor(aspect = 16 / 9, mapWidth = 64, mapDepth = 52) {
-    this.camera = new THREE.PerspectiveCamera(this.baseFov, Math.max(0.2, aspect), 0.25, 290);
+    this.camera = new THREE.PerspectiveCamera(this.baseFov, Math.max(0.2, aspect), 0.25, 520);
     this.mapWidth = Math.max(16, mapWidth);
     this.mapDepth = Math.max(16, mapDepth);
     this.recomputeZoomLimits();
@@ -198,6 +203,20 @@ export class CameraRig {
   /**
    * Brief visceral FOV/zoom kick on Far Cry 3 Bite takedowns!
    */
+  public setAimMode(aiming: boolean): void {
+    this.aiming = aiming;
+  }
+
+  public startCaptureSweep(centerX: number, centerZ: number, duration = 3.2): void {
+    this.captureSweepCenter.set(centerX, 0, centerZ);
+    this.captureSweepDuration = duration;
+    this.captureSweepTimer = duration;
+  }
+
+  public isCaptureSweeping(): boolean {
+    return this.captureSweepTimer > 0;
+  }
+
   public addPunch(amount: number): void {
     if (!Number.isFinite(amount) || amount <= 0) return;
     this.punchIntensity = Math.min(1.0, this.punchIntensity + amount);
@@ -329,19 +348,38 @@ export class CameraRig {
       );
       dampSpeed = 10.5;
     } else {
-      // Third-person MGSV/Far Cry 3 follow with verticality & crisp posture framing
-      let baseDist = 7.0;
-      let baseHeight = 4.3;
-      let shoulder = 0.48;
-      let lookY = 1.15;
-      let lookAhead = 2.8;
+      // Zoomed-out dramatic capture crane sweep over liberated outpost!
+      if (this.captureSweepTimer > 0) {
+        this.captureSweepTimer = Math.max(0, this.captureSweepTimer - step);
+        const progress = 1 - this.captureSweepTimer / Math.max(0.1, this.captureSweepDuration);
+        const angle = this.orbitYaw + progress * 1.15;
+        const sweepRadius = 21 + Math.sin(progress * Math.PI) * 7;
+        const sweepHeight = 16 + Math.sin(progress * Math.PI) * 8;
+        this.desiredPos.set(
+          this.captureSweepCenter.x - Math.sin(angle) * sweepRadius,
+          sweepHeight,
+          this.captureSweepCenter.z + Math.cos(angle) * sweepRadius
+        );
+        this.desiredLook.set(this.captureSweepCenter.x, 1.4, this.captureSweepCenter.z);
+        desiredFov = 54;
+        dampSpeed = 4.2;
+      } else {
+      // Smooth FPS aim blend
+      this.aimBlend += ((this.aiming ? 1 : 0) - this.aimBlend) * (1 - Math.exp(-14 * step));
 
-      // Crouch: low & tight over-the-shoulder
-      baseDist = THREE.MathUtils.lerp(baseDist, 5.5, this.crouchBlend);
-      baseHeight = THREE.MathUtils.lerp(baseHeight, 3.0, this.crouchBlend);
-      shoulder = THREE.MathUtils.lerp(shoulder, 0.56, this.crouchBlend);
-      lookY = THREE.MathUtils.lerp(lookY, 0.80, this.crouchBlend);
-      lookAhead = THREE.MathUtils.lerp(lookAhead, 3.1, this.crouchBlend);
+      // Third-person camera: slightly more zoomed-out & tilted down for tactical clarity
+      let baseDist = 8.9;
+      let baseHeight = 5.7;
+      let shoulder = 0.44;
+      let lookY = 1.05;
+      let lookAhead = 2.5;
+
+      // Crouch: slightly tighter but still clear overhead readability
+      baseDist = THREE.MathUtils.lerp(baseDist, 7.5, this.crouchBlend);
+      baseHeight = THREE.MathUtils.lerp(baseHeight, 4.5, this.crouchBlend);
+      shoulder = THREE.MathUtils.lerp(shoulder, 0.52, this.crouchBlend);
+      lookY = THREE.MathUtils.lerp(lookY, 0.82, this.crouchBlend);
+      lookAhead = THREE.MathUtils.lerp(lookAhead, 2.8, this.crouchBlend);
 
       // Sprint: slightly wider dynamic chase angle
       baseDist = THREE.MathUtils.lerp(baseDist, 7.8, this.sprintBlend);
@@ -358,6 +396,13 @@ export class CameraRig {
       baseDist += this.elevationBlend * 2.1;
       baseHeight += this.elevationBlend * 1.65;
       lookAhead += this.elevationBlend * 1.4;
+
+      // FPS Scope / Over-the-Shoulder Aim mode
+      baseDist = THREE.MathUtils.lerp(baseDist, 2.05, this.aimBlend);
+      baseHeight = THREE.MathUtils.lerp(baseHeight, 1.78, this.aimBlend);
+      shoulder = THREE.MathUtils.lerp(shoulder, 0.68, this.aimBlend);
+      lookY = THREE.MathUtils.lerp(lookY, 1.42, this.aimBlend);
+      lookAhead = THREE.MathUtils.lerp(lookAhead, 14.0, this.aimBlend);
 
       // Visceral bite punch pull-in
       baseDist -= this.punchIntensity * 1.15;
@@ -382,11 +427,16 @@ export class CameraRig {
       );
 
       desiredFov =
-        this.baseFov +
-        this.sprintBlend * 5.2 +
-        this.elevationBlend * 3.8 -
-        this.punchIntensity * 7.5;
-      dampSpeed = 10.0;
+        THREE.MathUtils.lerp(
+          this.baseFov +
+            this.sprintBlend * 5.2 +
+            this.elevationBlend * 3.8 -
+            this.punchIntensity * 7.5,
+          36,
+          this.aimBlend
+        );
+      dampSpeed = this.aiming ? 15.0 : 10.0;
+      }
     }
 
     const alpha = 1 - Math.exp(-dampSpeed * step);
