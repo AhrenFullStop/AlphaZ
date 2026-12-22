@@ -143,18 +143,19 @@ Designed specifically so phones never feel cramped, with **zero 4-finger claw gr
 
 ---
 
-## 3. The Horde (5 Zombie Classes), Upkeep Economy & Alpha Z Kit
+## 3. The Horde (3 Focused Zombie Classes), Upkeep Economy & Alpha Z Kit
 
-### 3.1 The 5 Zombie Classes ("Stupid, Expendable & Specialized")
-Every zombie is hilariously single-minded once unleashed. Your job isn't micromanaging their feelings—it's aiming their quirks at the right human problem.
+### 3.1 The 3 Zombie Classes ("Stupid, Expendable & Specialized")
+Trimmed to 3 high-contrast, immediately readable classes so mobile tactics stay fast, clean, and legible without UI clutter:
 
-| Class | Silhouette & Origin | Primary Role | Stupid Quirk (Improvisation Hook) | Upkeep / Raid | Evolution Cost (from Shambler) |
-| :--- | :--- | :--- | :--- | :---: | :---: |
-| **Shambler** | Slouched suburban clothes, uneven shuffle | **Meat Shield / Fire Sponge.** Absorbs shotgun blasts and pins guards so smarter units flank. | Easily distracted by bright flares or open doors if unguided. | `1 Supply` | Base (recruited via Bite) |
-| **Runner** | Lean athletic track gear, frantic sprint | **Aggro Bait & Flanker.** Draws guard sightlines, triggers alarms away from your real breach, chases fleeing scouts. | Sprints straight at the first human who shoots at it. | `2 Supplies` | `15 Mutagen` |
-| **Brute** | Hulking industrial hi-vis vest, massive arms | **Wall Breaker & Heavy.** Shatters cracked wooden barricades, crates, and fortified doors; tanks heavy fire. | Keeps smashing adjacent props for 1–2s after breaching a wall. | `3 Supplies` | `30 Mutagen` |
-| **Crawler** | **Legless** infected human (lost legs to blasts or severe raid trauma), dragging swiftly on arms in dark coveralls | **Infiltrator & Gate Opener.** Zero-profile silhouette slips through vents and under chain-link gaps unseen to unlatch security gates and hamstring guards. *(Bonus: biting blast-injured humans converts them straight into Crawlers!)* | Slow across wide open asphalt; vulnerable if caught in a floodlight. | `2 Supplies` | `20 Mutagen` |
-| **Screamer** | Gaunt security windbreaker, glowing violet throat | **Sonic Lure & Horde Magnet.** Emits pulsing acoustic waves that pull human guards toward its alley and rally nearby zombies into frenzy. | Draws *everyone*—guards and stray Shamblers alike—so stage with care. | `2 Supplies` | `25 Mutagen` |
+| Class | Silhouette & Origin | Primary Role | Upkeep / Raid | Evolution Cost (from Normie) |
+| :--- | :--- | :--- | :---: | :---: |
+| **Normie** | Slouched suburban sweater & jeans, uneven shuffle | **Meat Shield & Swarm.** Soaks shotgun fire, pins guards, recruited live whenever Alpha Z bites a healthy human. | `1 Supply` | Base (recruited via Bite) |
+| **Crawler** | **Legless** infected human (lost legs to blasts or severe raid trauma), dragging swiftly by both arms in dark coveralls | **Infiltrator & Gate Opener.** Zero-profile silhouette slips under chain-link gaps and vents unseen to unlatch gates, flank inside buildings, and ambush guards. *(Biting blast-injured humans converts them straight into legless Crawlers!)* | `2 Supplies` | `20 Mutagen` |
+| **Brute** | Hulking industrial hi-vis orange vest, massive shoulders | **Wall Breaker & Heavy.** Shatters cracked wooden barricades, interior doors, and fortifications; absorbs heavy fire. | `3 Supplies` | `30 Mutagen` |
+
+### 3.2 Bigger Strongholds & Explorable Building Interiors
+Every stronghold spans an expanded layered layout (`64×52m` to `80×62m`) with **enterable buildings** (guardhouses, strip-mall backrooms, HOA clubhouses, power control rooms, freight warehouses) whose roofs smoothly dissolve when Alpha Z steps inside or switches to Top-Down Blueprint — letting you sneak through doorways, evade indoor patrols, cut interior breakers, and loot hidden supply caches.
 
 ### 3.2 Horde Upkeep & Solo Tradeoff Math
 - **Upkeep Rule:** At the end of every raid, your persistent roster consumes Supplies equal to total roster Upkeep (capped cleanly so upkeep creates meaningful pressure without soft-locking—if Supplies hit `0`, unfed excess Shamblers wander off into the woods until Upkeep is covered, while evolved elites stay loyal).

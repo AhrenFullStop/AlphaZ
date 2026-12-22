@@ -1,7 +1,13 @@
 import * as THREE from 'three';
 import type { HordeCounts, WeaponId, ZombieClass } from '../types';
 import { createAlphaZMesh, createZombieMesh, type AnimatedRig } from './models';
-import { createConcreteTexture, createWetAsphaltTextures, createWoodPlankTexture } from './textures';
+import {
+  createConcreteTexture,
+  createCorrugatedRoofTexture,
+  createRustedSteelTexture,
+  createWetAsphaltTextures,
+  createWoodPlankTexture,
+} from './textures';
 
 export type LairCameraView = 'main_menu' | 'war_table' | 'mutagen_bench' | 'roster';
 
@@ -12,20 +18,20 @@ interface CameraPreset {
 
 const CAMERA_PRESETS: Record<LairCameraView, CameraPreset> = {
   main_menu: {
-    pos: new THREE.Vector3(-4.2, 6.4, 10.6),
-    lookAt: new THREE.Vector3(0.1, 1.5, -0.3),
+    pos: new THREE.Vector3(-4.1, 6.2, 10.5),
+    lookAt: new THREE.Vector3(0.15, 1.45, -0.25),
   },
   war_table: {
-    pos: new THREE.Vector3(-2.6, 4.1, 4.4),
-    lookAt: new THREE.Vector3(-2.1, 1.15, 0.7),
+    pos: new THREE.Vector3(-2.5, 4.05, 4.35),
+    lookAt: new THREE.Vector3(-2.1, 1.15, 0.75),
   },
   mutagen_bench: {
-    pos: new THREE.Vector3(0.4, 2.75, 4.2),
-    lookAt: new THREE.Vector3(3.8, 1.45, 0.4),
+    pos: new THREE.Vector3(0.45, 2.75, 4.15),
+    lookAt: new THREE.Vector3(3.85, 1.45, 0.35),
   },
   roster: {
-    pos: new THREE.Vector3(-0.2, 3.2, 6.8),
-    lookAt: new THREE.Vector3(0.3, 1.35, -2.0),
+    pos: new THREE.Vector3(-0.15, 3.15, 6.75),
+    lookAt: new THREE.Vector3(0.35, 1.32, -2.0),
   },
 };
 
@@ -37,16 +43,16 @@ interface LoiterSlot {
 }
 
 const LOITER_SLOTS: LoiterSlot[] = [
-  { x: 1.55, z: -1.65, rotY: 0.25, preferred: 'shambler' }, // standing awkwardly in moonlight spill
-  { x: -1.35, z: -3.25, rotY: 0.42, preferred: 'shambler' }, // slumped near shelves & tires
-  { x: -0.25, z: -3.1, rotY: -0.2, preferred: 'runner' }, // crouched/hunched by tires
-  { x: 2.85, z: -2.55, rotY: -0.65, preferred: 'brute' }, // hulking in back-right corner
-  { x: 2.3, z: 1.85, rotY: -1.1, preferred: 'crawler' }, // legless crawler near workbench
-  { x: -3.9, z: -2.4, rotY: 0.85, preferred: 'screamer' }, // gaunt screamer by back-left rack
-  { x: 0.55, z: -2.6, rotY: 0.15 },
-  { x: -2.6, z: -2.8, rotY: 0.55 },
-  { x: 2.4, z: -0.5, rotY: -0.8 },
-  { x: -0.4, z: 2.5, rotY: 2.6 },
+  { x: 1.52, z: -1.65, rotY: 0.24, preferred: 'normie' }, // standing awkwardly in cool moonlight spill
+  { x: -1.32, z: -3.22, rotY: 0.42, preferred: 'normie' }, // slumped near shelving & tires
+  { x: 2.75, z: -2.45, rotY: -0.62, preferred: 'brute' }, // towering Brute in back-right bay
+  { x: 2.25, z: 1.85, rotY: -1.15, preferred: 'crawler' }, // legless Crawler near mutagen workbench
+  { x: -0.22, z: -3.12, rotY: -0.18, preferred: 'normie' }, // slouching by stacked tires
+  { x: 0.62, z: -2.55, rotY: 0.14 },
+  { x: -3.75, z: -2.45, rotY: 0.82 },
+  { x: 2.45, z: -0.45, rotY: -0.82 },
+  { x: -2.55, z: -2.85, rotY: 0.52 },
+  { x: -0.35, z: 2.45, rotY: 2.6 },
 ];
 
 function createWarMapTexture(): THREE.CanvasTexture {
@@ -55,19 +61,16 @@ function createWarMapTexture(): THREE.CanvasTexture {
   canvas.height = 384;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    // Aged folded paper map base
-    ctx.fillStyle = '#d9cfb8';
+    ctx.fillStyle = '#dfd5be';
     ctx.fillRect(0, 0, 512, 384);
 
-    // Subtle topographic suburban blocks
-    ctx.fillStyle = 'rgba(138, 148, 128, 0.35)';
+    ctx.fillStyle = 'rgba(130, 146, 122, 0.36)';
     ctx.fillRect(42, 46, 128, 92);
     ctx.fillRect(212, 54, 162, 108);
     ctx.fillRect(396, 62, 78, 128);
     ctx.fillRect(68, 184, 145, 134);
     ctx.fillRect(256, 206, 174, 118);
 
-    // Road grid
     ctx.strokeStyle = '#736a58';
     ctx.lineWidth = 6;
     ctx.beginPath();
@@ -79,7 +82,6 @@ function createWarMapTexture(): THREE.CanvasTexture {
     ctx.lineTo(374, 384);
     ctx.stroke();
 
-    // Fine crease lines
     ctx.strokeStyle = 'rgba(65, 55, 42, 0.25)';
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -89,7 +91,6 @@ function createWarMapTexture(): THREE.CanvasTexture {
     ctx.lineTo(512, 192);
     ctx.stroke();
 
-    // Tactical hand-drawn circles around strongholds
     ctx.strokeStyle = '#b91c1c';
     ctx.lineWidth = 4;
     for (const [cx, cy, r] of [
@@ -123,16 +124,16 @@ const SHAFT_FRAG = /* glsl */ `
   uniform float uTime;
   void main() {
     float across = sin(vUv.x * 3.14159265);
-    float along = smoothstep(0.0, 0.14, vUv.y) * pow(1.0 - vUv.y, 1.45);
-    float streak = 0.85 + 0.15 * sin(vUv.x * 16.0 + uTime * 0.6);
-    float alpha = across * along * streak * 0.22;
+    float along = smoothstep(0.0, 0.14, vUv.y) * pow(1.0 - vUv.y, 1.42);
+    float streak = 0.85 + 0.15 * sin(vUv.x * 16.0 + uTime * 0.65);
+    float alpha = across * along * streak * 0.24;
     gl_FragColor = vec4(uColor, alpha);
   }
 `;
 
 /**
- * Live 3D Cutaway Garage Diorama for the Main Menu & Lair Hub
- * (faithfully matching assets/concept/04_lair_hub_diorama.jpg).
+ * Live 3D Cutaway Garage Diorama for Main Menu & Lair Hub
+ * faithfully matching assets/concept/04_lair_hub_diorama.jpg with 3-class HordeCounts.
  */
 export class LairDioramaScene {
   private readonly scene = new THREE.Scene();
@@ -165,8 +166,8 @@ export class LairDioramaScene {
   private readonly ownedTextures: THREE.Texture[] = [];
 
   constructor() {
-    this.scene.background = new THREE.Color(0x0a101d);
-    this.scene.fog = new THREE.FogExp2(0x0a101d, 0.032);
+    this.scene.background = new THREE.Color(0x111b2c);
+    this.scene.fog = new THREE.FogExp2(0x111b2c, 0.028);
 
     this.camera = new THREE.PerspectiveCamera(38, 16 / 9, 0.2, 60);
     this.camera.position.copy(this.camPos);
@@ -175,30 +176,29 @@ export class LairDioramaScene {
     this.scene.add(this.dioramaRoot);
     this.dioramaRoot.add(this.rosterGroup);
 
-    // Ambient cool nocturnal fill so shadows stay painterly
-    const hemi = new THREE.HemisphereLight(0x3a5485, 0x101520, 0.78);
+    // Rich twilight ambient fill matching 04_lair_hub_diorama.jpg
+    const hemi = new THREE.HemisphereLight(0x4c6e99, 0x1a2332, 0.92);
     this.scene.add(hemi);
 
-    // Warm amber hanging work-lamp lighting over War Table
-    this.lampLight = new THREE.SpotLight(0xffb44c, 16, 13, Math.PI * 0.42, 0.65, 1.35);
+    // Warm golden-amber hanging caged work-lamp pooling over the wooden War Table
+    this.lampLight = new THREE.SpotLight(0xffbe55, 19, 14, Math.PI * 0.44, 0.66, 1.3);
     this.lampLight.castShadow = true;
     this.lampLight.shadow.mapSize.set(1024, 1024);
-    this.lampLight.shadow.bias = -0.001;
+    this.lampLight.shadow.bias = -0.0009;
 
-    // Cool blue moonlight pouring under the half-open roll-up garage door
-    this.moonlightSpot = new THREE.SpotLight(0x7dd3fc, 15, 16, Math.PI * 0.34, 0.6, 1.2);
-    this.moonlightSpot.position.set(1.6, 2.3, -5.8);
-    this.moonlightSpot.target.position.set(1.1, 0, 1.4);
+    // Cool blue moonlight pouring under the half-open roll-up garage door onto wet concrete
+    this.moonlightSpot = new THREE.SpotLight(0x7dd3fc, 18, 16, Math.PI * 0.36, 0.62, 1.15);
+    this.moonlightSpot.position.set(1.6, 2.35, -5.8);
+    this.moonlightSpot.target.position.set(1.15, 0, 1.5);
     this.moonlightSpot.castShadow = true;
     this.moonlightSpot.shadow.mapSize.set(1024, 1024);
     this.scene.add(this.moonlightSpot, this.moonlightSpot.target);
 
-    // Emerald glow from Mutagen Workbench jars
-    this.mutagenLight = new THREE.PointLight(0x4ade80, 5.5, 6.8, 1.5);
-    this.mutagenLight.position.set(3.8, 1.7, 0.3);
+    // Vibrant emerald glow from Mutagen Workbench glass jars
+    this.mutagenLight = new THREE.PointLight(0x4ade80, 6.2, 7.2, 1.45);
+    this.mutagenLight.position.set(3.8, 1.75, 0.25);
     this.scene.add(this.mutagenLight);
 
-    // Volumetric moonlight shaft shader material
     this.shaftMat = new THREE.ShaderMaterial({
       vertexShader: SHAFT_VERT,
       fragmentShader: SHAFT_FRAG,
@@ -217,8 +217,7 @@ export class LairDioramaScene {
     this.buildMutagenWorkbench();
     this.buildGarageProps();
 
-    // Floating dust motes catching warm lamp & cool moonlight
-    const dustCount = 70;
+    const dustCount = 74;
     const dustPos = new Float32Array(dustCount * 3);
     this.dustBaseY = new Float32Array(dustCount);
     for (let i = 0; i < dustCount; i++) {
@@ -231,10 +230,10 @@ export class LairDioramaScene {
     const dustGeo = new THREE.BufferGeometry();
     dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
     const dustMat = new THREE.PointsMaterial({
-      color: 0xdbeafe,
+      color: 0xe0f2fe,
       size: 0.055,
       transparent: true,
-      opacity: 0.55,
+      opacity: 0.58,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
@@ -243,27 +242,28 @@ export class LairDioramaScene {
 
     // Alpha Z standing thoughtfully beside the War Table
     this.alphaRig = createAlphaZMesh();
-    this.alphaRig.group.position.set(-3.35, 0, 1.6);
-    this.alphaRig.group.rotation.y = 1.05;
+    this.alphaRig.group.position.set(-3.32, 0, 1.55);
+    this.alphaRig.group.rotation.y = 1.02;
     this.dioramaRoot.add(this.alphaRig.group);
 
-    // Default preview roster until syncRoster is called
-    this.syncRoster({ shambler: 3, runner: 1, brute: 0, crawler: 0, screamer: 0 }, []);
+    // Default 3-class preview roster until syncRoster is called
+    this.syncRoster({ normie: 3, crawler: 1, brute: 0 }, []);
   }
 
   private buildGarageStructure(): void {
     const wet = createWetAsphaltTextures();
     const concrete = createConcreteTexture();
     const wood = createWoodPlankTexture();
+    const roofTex = createCorrugatedRoofTexture();
 
     const floorMap = wet.map.clone();
-    floorMap.repeat.set(2.2, 1.8);
+    floorMap.repeat.set(2.0, 1.6);
     floorMap.needsUpdate = true;
     const floorRough = wet.roughnessMap.clone();
-    floorRough.repeat.set(2.2, 1.8);
+    floorRough.repeat.set(2.0, 1.6);
     floorRough.needsUpdate = true;
     const floorBump = wet.bumpMap.clone();
-    floorBump.repeat.set(2.2, 1.8);
+    floorBump.repeat.set(2.0, 1.6);
     floorBump.needsUpdate = true;
     this.ownedTextures.push(floorMap, floorRough, floorBump);
 
@@ -272,76 +272,73 @@ export class LairDioramaScene {
       roughnessMap: floorRough,
       bumpMap: floorBump,
       bumpScale: 0.03,
-      color: 0x7b8594,
-      roughness: 0.95,
+      color: 0xa2acb8,
+      roughness: 0.9,
       metalness: 0.1,
     });
 
     const slabSideMat = new THREE.MeshStandardMaterial({
       map: concrete,
-      color: 0x3b4454,
-      roughness: 0.9,
+      color: 0x4c5869,
+      roughness: 0.88,
     });
 
-    // Cutaway garage floor slab
     const slab = new THREE.Mesh(
-      new THREE.BoxGeometry(10.6, 0.55, 8.6),
+      new THREE.BoxGeometry(10.6, 0.56, 8.6),
       [slabSideMat, slabSideMat, floorMat, slabSideMat, slabSideMat, slabSideMat]
     );
-    slab.position.set(0, -0.275, 0);
+    slab.position.set(0, -0.28, 0);
     slab.receiveShadow = true;
     this.dioramaRoot.add(slab);
 
     const wallMat = new THREE.MeshStandardMaterial({
       map: concrete,
-      color: 0x5c636e,
-      roughness: 0.88,
+      color: 0x76808d,
+      roughness: 0.86,
     });
     const timberMat = new THREE.MeshStandardMaterial({
       map: wood,
-      color: 0x755438,
-      roughness: 0.86,
+      color: 0x8c6543,
+      roughness: 0.84,
     });
     const darkMetal = new THREE.MeshStandardMaterial({
-      color: 0x2b3442,
-      roughness: 0.55,
-      metalness: 0.58,
+      map: createRustedSteelTexture(),
+      color: 0x4b5868,
+      roughness: 0.52,
+      metalness: 0.56,
     });
 
-    // Left cutaway wall
     const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.32, 3.85, 8.4), wallMat);
     leftWall.position.set(-5.15, 1.925, 0);
     leftWall.castShadow = true;
     leftWall.receiveShadow = true;
     this.dioramaRoot.add(leftWall);
 
-    // Back wall left segment (beside roll-up door)
     const backLeft = new THREE.Mesh(new THREE.BoxGeometry(5.2, 3.85, 0.34), wallMat);
     backLeft.position.set(-2.6, 1.925, -4.15);
     backLeft.castShadow = true;
     backLeft.receiveShadow = true;
     this.dioramaRoot.add(backLeft);
 
-    // Back wall header above roll-up door + right pillar
     const backHeader = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.72, 0.34), wallMat);
     backHeader.position.set(1.8, 3.5, -4.15);
     const backRightPillar = new THREE.Mesh(new THREE.BoxGeometry(1.7, 3.85, 0.34), wallMat);
     backRightPillar.position.set(4.45, 1.925, -4.15);
     this.dioramaRoot.add(backHeader, backRightPillar);
 
-    // Right cutaway wall (behind Mutagen Workbench)
     const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.32, 3.4, 7.2), wallMat);
     rightWall.position.set(5.15, 1.7, -0.5);
     rightWall.castShadow = true;
     rightWall.receiveShadow = true;
     this.dioramaRoot.add(rightWall);
 
-    // Half-open corrugated roll-up garage door (x: 0.0 -> 3.6)
+    // Half-open ribbed corrugated roll-up garage door
     const doorGroup = new THREE.Group();
     doorGroup.position.set(1.8, 2.38, -4.08);
     const slatMat = new THREE.MeshStandardMaterial({
-      color: 0x4b5563,
-      roughness: 0.58,
+      map: createRustedSteelTexture(),
+      color: 0x627080,
+      roughness: 0.56,
       metalness: 0.52,
     });
     for (let i = 0; i < 6; i++) {
@@ -356,18 +353,17 @@ export class LairDioramaScene {
     doorGroup.add(drum);
     this.dioramaRoot.add(doorGroup);
 
-    // Moonlit exterior backdrop visible under the half-open roll-up door
     const outsideGlow = new THREE.Mesh(
       new THREE.PlaneGeometry(3.7, 1.9),
-      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.32 })
+      new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.38 })
     );
     outsideGlow.position.set(1.8, 0.92, -4.55);
     this.dioramaRoot.add(outsideGlow);
 
-    // Angled volumetric cool-blue moonlight shafts spilling onto the wet garage floor
+    // Angled volumetric cool-blue moonlight shafts spilling onto wet floor
     for (const cfg of [
-      { x: 1.35, rotZ: -0.06, w: 2.8 },
-      { x: 2.15, rotZ: 0.05, w: 2.4 },
+      { x: 1.35, rotZ: -0.06, w: 2.9 },
+      { x: 2.15, rotZ: 0.05, w: 2.5 },
     ]) {
       const shaft = new THREE.Mesh(new THREE.PlaneGeometry(cfg.w, 5.8), this.shaftMat);
       shaft.position.set(cfg.x, 1.08, -1.65);
@@ -376,7 +372,7 @@ export class LairDioramaScene {
       this.dioramaRoot.add(shaft);
     }
 
-    // Exposed heavy timber roof trusses & rafters spanning overhead
+    // Exposed timber roof trusses & rafters
     for (const tx of [-4.6, -2.2, 0.2, 2.6]) {
       const truss = new THREE.Group();
       truss.position.set(tx, 3.85, 0);
@@ -398,18 +394,16 @@ export class LairDioramaScene {
       this.dioramaRoot.add(truss);
     }
 
-    // Ridge beam & partial cutaway shingles on back roof slope
     const ridge = new THREE.Mesh(new THREE.BoxGeometry(8.8, 0.2, 0.2), timberMat);
     ridge.position.set(-0.6, 5.1, 0);
     const roofDeck = new THREE.Mesh(
       new THREE.BoxGeometry(8.6, 0.14, 4.4),
-      new THREE.MeshStandardMaterial({ color: 0x262d38, roughness: 0.85, metalness: 0.12 })
+      new THREE.MeshStandardMaterial({ map: roofTex, color: 0x455162, roughness: 0.82, metalness: 0.2 })
     );
     roofDeck.position.set(-0.6, 4.55, -2.1);
     roofDeck.rotation.x = -0.29;
     this.dioramaRoot.add(ridge, roofDeck);
 
-    // Front-left timber support post
     const frontPost = new THREE.Mesh(new THREE.BoxGeometry(0.22, 3.9, 0.22), timberMat);
     frontPost.position.set(-4.6, 1.95, 3.6);
     frontPost.castShadow = true;
@@ -420,8 +414,8 @@ export class LairDioramaScene {
     const wood = createWoodPlankTexture();
     const tableWood = new THREE.MeshStandardMaterial({
       map: wood,
-      color: 0x85603e,
-      roughness: 0.82,
+      color: 0xa2764d,
+      roughness: 0.80,
     });
 
     const tableGroup = new THREE.Group();
@@ -429,7 +423,6 @@ export class LairDioramaScene {
     tableGroup.rotation.y = 0.12;
     this.dioramaRoot.add(tableGroup);
 
-    // Heavy wooden tabletop & 4 sturdy legs
     const top = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.12, 1.7), tableWood);
     top.position.y = 0.96;
     top.castShadow = true;
@@ -446,28 +439,26 @@ export class LairDioramaScene {
       }
     }
 
-    // Tactical suburban map sheet spread across table
     const mapTex = createWarMapTexture();
     this.ownedTextures.push(mapTex);
     const mapMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(2.05, 1.32),
-      new THREE.MeshStandardMaterial({ map: mapTex, roughness: 0.78 })
+      new THREE.PlaneGeometry(2.08, 1.34),
+      new THREE.MeshStandardMaterial({ map: mapTex, roughness: 0.76 })
     );
     mapMesh.rotation.x = -Math.PI / 2;
     mapMesh.position.set(0, 1.028, 0);
     mapMesh.receiveShadow = true;
     tableGroup.add(mapMesh);
 
-    // Glowing tactical map pins & red intel yarn connecting strongholds
     const pinPositions: Array<{ p: THREE.Vector3; col: number }> = [
       { p: new THREE.Vector3(-0.62, 1.07, -0.30), col: 0x4ade80 },
       { p: new THREE.Vector3(0.12, 1.07, -0.22), col: 0xf97316 },
       { p: new THREE.Vector3(-0.34, 1.07, 0.32), col: 0x38bdf8 },
       { p: new THREE.Vector3(0.56, 1.07, 0.28), col: 0xef4444 },
-      { p: new THREE.Vector3(0.46, 1.07, -0.34), col: 0xc084fc },
+      { p: new THREE.Vector3(0.46, 1.07, -0.34), col: 0xfacc15 },
     ];
 
-    const pinGeo = new THREE.SphereGeometry(0.042, 8, 8);
+    const pinGeo = new THREE.SphereGeometry(0.044, 8, 8);
     const stemGeo = new THREE.CylinderGeometry(0.008, 0.008, 0.08, 6);
     const stemMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.7 });
 
@@ -477,7 +468,7 @@ export class LairDioramaScene {
         new THREE.MeshStandardMaterial({
           color: pin.col,
           emissive: pin.col,
-          emissiveIntensity: 1.9,
+          emissiveIntensity: 2.0,
           roughness: 0.2,
         })
       );
@@ -487,7 +478,6 @@ export class LairDioramaScene {
       tableGroup.add(head, stem);
     }
 
-    // Red string lines connecting pins
     const stringPts = [
       pinPositions[0].p, pinPositions[1].p,
       pinPositions[1].p, pinPositions[3].p,
@@ -496,10 +486,7 @@ export class LairDioramaScene {
       pinPositions[1].p, pinPositions[4].p,
     ];
     const strGeo = new THREE.BufferGeometry().setFromPoints(stringPts);
-    const strLine = new THREE.LineSegments(
-      strGeo,
-      new THREE.LineBasicMaterial({ color: 0xef4444 })
-    );
+    const strLine = new THREE.LineSegments(strGeo, new THREE.LineBasicMaterial({ color: 0xef4444 }));
     tableGroup.add(strLine);
 
     // Wooden chair tucked on front side of table
@@ -521,7 +508,7 @@ export class LairDioramaScene {
     }
     tableGroup.add(chair);
 
-    // Hanging warm amber caged work-lamp directly above the War Table
+    // Hanging warm golden-amber caged work-lamp directly above the War Table
     this.hangingLampPivot.position.set(-2.1, 3.85, 0.85);
     this.dioramaRoot.add(this.hangingLampPivot);
 
@@ -531,7 +518,7 @@ export class LairDioramaScene {
     );
     cord.position.y = -0.625;
     const shade = new THREE.Mesh(
-      new THREE.ConeGeometry(0.32, 0.24, 12, 1, true),
+      new THREE.ConeGeometry(0.34, 0.24, 12, 1, true),
       new THREE.MeshStandardMaterial({
         color: 0x2d3748,
         roughness: 0.45,
@@ -541,11 +528,11 @@ export class LairDioramaScene {
     );
     shade.position.y = -1.26;
     const bulb = new THREE.Mesh(
-      new THREE.SphereGeometry(0.11, 10, 10),
+      new THREE.SphereGeometry(0.115, 10, 10),
       new THREE.MeshStandardMaterial({
         color: 0xfef08a,
-        emissive: 0xf59e0b,
-        emissiveIntensity: 3.8,
+        emissive: 0xffbe55,
+        emissiveIntensity: 4.0,
         roughness: 0.1,
       })
     );
@@ -560,11 +547,11 @@ export class LairDioramaScene {
     const wood = createWoodPlankTexture();
     const benchMat = new THREE.MeshStandardMaterial({
       map: wood,
-      color: 0x624d3b,
-      roughness: 0.82,
+      color: 0x7b6047,
+      roughness: 0.80,
     });
     const metalMat = new THREE.MeshStandardMaterial({
-      color: 0x2a3442,
+      color: 0x334152,
       roughness: 0.48,
       metalness: 0.65,
     });
@@ -573,7 +560,6 @@ export class LairDioramaScene {
     benchGroup.position.set(4.32, 0, 0.3);
     this.dioramaRoot.add(benchGroup);
 
-    // Workbench top, lower shelf, and steel legs
     const top = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.1, 3.3), benchMat);
     top.position.y = 0.96;
     top.castShadow = true;
@@ -591,17 +577,16 @@ export class LairDioramaScene {
       }
     }
 
-    // Wall-mounted upper mutagen jar shelf & pegboard
     const pegboard = new THREE.Mesh(
       new THREE.BoxGeometry(0.06, 1.15, 2.4),
-      new THREE.MeshStandardMaterial({ color: 0x3b4450, roughness: 0.85 })
+      new THREE.MeshStandardMaterial({ color: 0x455262, roughness: 0.84 })
     );
     pegboard.position.set(0.62, 1.65, 0);
     const upperShelf = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.08, 2.5), benchMat);
     upperShelf.position.set(0.42, 2.38, 0);
     benchGroup.add(pegboard, upperShelf);
 
-    // Glowing emerald glass mutagen jars (#4ade80) on workbench & upper shelf
+    // Glowing emerald glass mutagen jars (#4ade80) on workbench & shelf
     const glassMat = new THREE.MeshStandardMaterial({
       color: 0x86efac,
       transparent: true,
@@ -618,8 +603,8 @@ export class LairDioramaScene {
       const coreMat = new THREE.MeshStandardMaterial({
         color: 0x4ade80,
         emissive: 0x22c55e,
-        emissiveIntensity: 2.5,
-        roughness: 0.2,
+        emissiveIntensity: 2.7,
+        roughness: 0.18,
       });
       this.jarCoreMats.push(coreMat);
 
@@ -634,19 +619,15 @@ export class LairDioramaScene {
       benchGroup.add(jar);
     };
 
-    // Bench jars
     addMutagenJar(-0.1, 1.01, -0.95, 0.15, 0.36);
     addMutagenJar(-0.22, 1.01, -0.56, 0.10, 0.25);
     addMutagenJar(0.18, 1.01, -0.78, 0.09, 0.22);
-    // Upper shelf jars
     addMutagenJar(0.36, 2.42, -0.78, 0.13, 0.34);
     addMutagenJar(0.38, 2.42, -0.35, 0.10, 0.26);
 
-    // Salvaged Firearms displayed on the Mutagen Workbench when unlocked!
-    const gunMetal = new THREE.MeshStandardMaterial({ color: 0x1d232b, roughness: 0.35, metalness: 0.78 });
-    const stockWood = new THREE.MeshStandardMaterial({ color: 0x5c3c24, roughness: 0.75 });
+    const gunMetal = new THREE.MeshStandardMaterial({ color: 0x222933, roughness: 0.34, metalness: 0.78 });
+    const stockWood = new THREE.MeshStandardMaterial({ color: 0x6b462a, roughness: 0.75 });
 
-    // Suppressed Pistol lying flat on bench
     this.benchPistol = new THREE.Group();
     this.benchPistol.position.set(-0.08, 1.05, 0.28);
     this.benchPistol.rotation.y = 0.24;
@@ -660,7 +641,6 @@ export class LairDioramaScene {
     this.benchPistol.visible = false;
     benchGroup.add(this.benchPistol);
 
-    // Scavenged Trench Shotgun resting alongside on bench
     this.benchShotgun = new THREE.Group();
     this.benchShotgun.position.set(0.12, 1.05, 0.98);
     this.benchShotgun.rotation.y = -0.14;
@@ -678,12 +658,11 @@ export class LairDioramaScene {
   }
 
   private buildGarageProps(): void {
-    const rackMat = new THREE.MeshStandardMaterial({ color: 0x3b4554, roughness: 0.6, metalness: 0.55 });
-    const tireMat = new THREE.MeshStandardMaterial({ color: 0x161a22, roughness: 0.9, metalness: 0.05 });
-    const redPropMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.55, metalness: 0.25 });
-    const boxMat = new THREE.MeshStandardMaterial({ color: 0x7c6244, roughness: 0.88 });
+    const rackMat = new THREE.MeshStandardMaterial({ color: 0x455264, roughness: 0.58, metalness: 0.55 });
+    const tireMat = new THREE.MeshStandardMaterial({ color: 0x1a1f28, roughness: 0.9, metalness: 0.05 });
+    const redPropMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.52, metalness: 0.25 });
+    const boxMat = new THREE.MeshStandardMaterial({ color: 0x8f714e, roughness: 0.86 });
 
-    // Back-left metal storage rack with supply crates
     const rack = new THREE.Group();
     rack.position.set(-2.3, 0, -3.55);
     for (const sy of [0.55, 1.35, 2.15]) {
@@ -704,7 +683,6 @@ export class LairDioramaScene {
     rack.add(cardboard);
     this.dioramaRoot.add(rack);
 
-    // Stacked rubber tires near back-center (matching 04_lair_hub_diorama.jpg)
     const tireGeo = new THREE.TorusGeometry(0.36, 0.14, 10, 18);
     for (let i = 0; i < 3; i++) {
       const tire = new THREE.Mesh(tireGeo, tireMat);
@@ -719,17 +697,15 @@ export class LairDioramaScene {
     leaningTire.rotation.x = -0.22;
     this.dioramaRoot.add(leaningTire);
 
-    // Red gas can by the Mutagen Bench & battery charger by left wall
     const gasCan = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.44, 0.2), redPropMat);
     gasCan.position.set(3.45, 0.22, -1.65);
     const charger = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.82, 0.44), redPropMat);
     charger.position.set(-4.55, 0.41, -0.6);
     this.dioramaRoot.add(gasCan, charger);
 
-    // Left wall tool pegboard
     const toolBoard = new THREE.Mesh(
       new THREE.BoxGeometry(0.08, 1.05, 2.2),
-      new THREE.MeshStandardMaterial({ color: 0x6b4f35, roughness: 0.85 })
+      new THREE.MeshStandardMaterial({ color: 0x7d5d3e, roughness: 0.84 })
     );
     toolBoard.position.set(-4.95, 1.9, -1.6);
     this.dioramaRoot.add(toolBoard);
@@ -740,30 +716,27 @@ export class LairDioramaScene {
   }
 
   /**
-   * Synchronizes the live loitering zombies inside the garage with SaveState.roster
-   * and reveals unlocked salvaged firearms on the right-side Mutagen Workbench.
+   * Synchronizes the live loitering zombies inside the garage with the 3-class SaveState.roster
+   * (`normie`, `crawler`, `brute`) and reveals unlocked firearms on the Mutagen Workbench.
    */
   public syncRoster(roster: HordeCounts, unlockedWeapons: WeaponId[]): void {
     this.benchPistol.visible = unlockedWeapons.includes('pistol');
     this.benchShotgun.visible = unlockedWeapons.includes('shotgun');
 
-    // Also let Alpha Z show highest unlocked sidearm optionally or keep hands relaxed
-    const key = `${roster.shambler}|${roster.runner}|${roster.brute}|${roster.crawler}|${roster.screamer}`;
+    const key = `${roster.normie}|${roster.crawler}|${roster.brute}`;
     if (key === this.lastRosterKey) return;
     this.lastRosterKey = key;
 
-    // Clear existing loiter rigs
     while (this.rosterGroup.children.length > 0) {
       this.rosterGroup.remove(this.rosterGroup.children[0]);
     }
     this.hordeRigs.length = 0;
 
-    // Build representative list of up to LOITER_SLOTS.length zombies, prioritizing 1 of each owned class first
-    const classes: ZombieClass[] = ['brute', 'crawler', 'screamer', 'runner', 'shambler'];
+    const classes: ZombieClass[] = ['brute', 'crawler', 'normie'];
     const remaining: HordeCounts = { ...roster };
     const spawnList: ZombieClass[] = [];
 
-    // Pass 1: guarantee at least one visual model of every owned class
+    // Pass 1: guarantee at least one visual model of each owned class
     for (const c of classes) {
       if (remaining[c] > 0 && spawnList.length < LOITER_SLOTS.length) {
         spawnList.push(c);
@@ -787,7 +760,6 @@ export class LairDioramaScene {
 
     for (let i = 0; i < spawnList.length; i++) {
       const zClass = spawnList[i];
-      // Prefer class-matched corner slot if still free
       let slotIdx = LOITER_SLOTS.findIndex((s, idx) => !usedSlotIndices.has(idx) && s.preferred === zClass);
       if (slotIdx === -1) {
         slotIdx = LOITER_SLOTS.findIndex((_, idx) => !usedSlotIndices.has(idx));
@@ -808,7 +780,6 @@ export class LairDioramaScene {
     const step = Math.min(dt, 0.1);
     this.elapsed += step;
 
-    // Smooth camera pan/dolly between main_menu, war_table, mutagen_bench, and roster views
     const preset = CAMERA_PRESETS[this.currentView];
     const lerpFactor = Math.min(1, step * 4.5);
     const swayX = Math.sin(this.elapsed * 0.42) * 0.18;
@@ -820,22 +791,18 @@ export class LairDioramaScene {
     this.camera.position.copy(this.camPos);
     this.camera.lookAt(this.camLookAt);
 
-    // Subtle pendulum sway on the warm hanging amber work-lamp
     this.hangingLampPivot.rotation.z = Math.sin(this.elapsed * 0.95) * 0.032;
     this.hangingLampPivot.rotation.x = Math.cos(this.elapsed * 0.72) * 0.018;
-    this.lampLight.intensity = 15.5 + Math.sin(this.elapsed * 7.3) * 0.45;
+    this.lampLight.intensity = 18.5 + Math.sin(this.elapsed * 7.3) * 0.5;
 
-    // Pulsing emerald mutagen jar glow
-    const jarPulse = 2.25 + Math.sin(this.elapsed * 2.2) * 0.45;
+    const jarPulse = 2.4 + Math.sin(this.elapsed * 2.2) * 0.48;
     for (let i = 0; i < this.jarCoreMats.length; i++) {
       this.jarCoreMats[i].emissiveIntensity = jarPulse + (i % 2) * 0.25;
     }
-    this.mutagenLight.intensity = 5.0 + Math.sin(this.elapsed * 2.2) * 0.7;
+    this.mutagenLight.intensity = 5.8 + Math.sin(this.elapsed * 2.2) * 0.75;
 
-    // Moonlight shaft shimmer
     this.shaftMat.uniforms.uTime.value = this.elapsed;
 
-    // Floating dust motes
     const dustAttr = this.dustPoints.geometry.getAttribute('position') as THREE.BufferAttribute;
     const arr = dustAttr.array as Float32Array;
     for (let i = 0; i < this.dustBaseY.length; i++) {
@@ -843,7 +810,6 @@ export class LairDioramaScene {
     }
     dustAttr.needsUpdate = true;
 
-    // Animate Alpha Z and loitering horde zombies
     this.alphaRig.update(step, 0, 'idle', this.elapsed);
     for (let i = 0; i < this.hordeRigs.length; i++) {
       const h = this.hordeRigs[i];

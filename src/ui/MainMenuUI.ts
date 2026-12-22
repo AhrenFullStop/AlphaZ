@@ -1,4 +1,5 @@
 import type { GameSettings, GraphicsQuality, LevelDef, SaveState } from '../types';
+import { iconSvg } from './icons';
 import { ensureOrientationBanner } from './TouchControls';
 
 export interface MainMenuCallbacks {
@@ -10,7 +11,7 @@ export interface MainMenuCallbacks {
 
 type ActiveModal = 'none' | 'settings' | 'archive' | 'confirm_new';
 
-function escapeHtml(text: string): string {
+function esc(text: string): string {
   return text
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -83,15 +84,9 @@ export class MainMenuUI {
 
   private hasCampaignProgress(): boolean {
     if (!this.save) return false;
-    const anyCleared = Object.values(this.save.records).some((r) => r.cleared);
-    if (anyCleared) return true;
+    if (Object.values(this.save.records).some((r) => r.cleared)) return true;
     if (this.save.upgrades.length > 0) return true;
-    const evolved =
-      this.save.roster.runner +
-      this.save.roster.brute +
-      this.save.roster.crawler +
-      this.save.roster.screamer;
-    return evolved > 0;
+    return this.save.roster.crawler + this.save.roster.brute > 0;
   }
 
   private openModal(modal: ActiveModal): void {
@@ -106,52 +101,53 @@ export class MainMenuUI {
 
   private renderMain(): void {
     const hasProgress = this.hasCampaignProgress();
-    const clearedCount = this.save
+    const cleared = this.save
       ? this.levels.filter((l) => !l.isStragglerHunt && this.save?.records[l.id]?.cleared).length
       : 0;
-    const totalStrongholds = this.levels.filter((l) => !l.isStragglerHunt).length;
+    const total = this.levels.filter((l) => !l.isStragglerHunt).length;
 
     this.root.innerHTML = `
-      <div>
-        <div class="az-menu-hero">
-          <div class="az-menu-eyebrow">
-            <span class="az-eye-pair" aria-hidden="true">
-              <span class="az-eye-dot"></span>
-              <span class="az-eye-dot"></span>
-            </span>
-            <span>STEALTH HEIST &amp; HORDE TACTICS</span>
+      <div class="az-menu-topbar">
+        <div class="az-stencil-mark">
+          <div class="az-eye-glint" aria-hidden="true">
+            <span></span>
+            <span></span>
           </div>
           <h1 class="az-menu-title">ALPHA <span>Z</span></h1>
-          <p class="az-menu-subtitle">LEAD THE IDIOTS. TAKE THE VALLEY.</p>
         </div>
-
-        <div class="az-menu-actions">
-          <button type="button" class="az-btn az-btn-primary" data-action="continue">
-            <span>${hasProgress ? 'CONTINUE CAMPAIGN' : 'START CAMPAIGN'}</span>
-            <span>${hasProgress && totalStrongholds > 0 ? `${clearedCount}/${totalStrongholds} ▶` : '▶'}</span>
-          </button>
-          ${
-            hasProgress
-              ? `<button type="button" class="az-btn" data-action="new">
-                  <span>NEW CAMPAIGN</span>
-                  <span style="color:var(--az-text-muted);font-size:11px;">RESET</span>
-                </button>`
-              : ''
-          }
-          <button type="button" class="az-btn" data-action="archive">
-            <span>RAID ARCHIVE</span>
-            <span style="color:var(--az-cyan);font-size:11px;">REPLAY</span>
-          </button>
-          <button type="button" class="az-btn az-btn-ghost" data-action="settings">
-            <span>SETTINGS</span>
-            <span style="color:var(--az-text-muted);font-size:11px;">⚙</span>
-          </button>
-        </div>
+        <button type="button" class="az-btn az-btn-icon az-btn-ghost" data-action="settings" aria-label="Settings">
+          ${iconSvg('gear', 20)}
+        </button>
       </div>
 
-      <div class="az-menu-footer">
-        <span>TWO-THUMB TOUCH &bull; WASD + MOUSE PARITY</span>
-        <span class="az-mono">ALPHA Z // VALLEY BUILD</span>
+      <div class="az-menu-rail">
+        <button type="button" class="az-btn az-btn-go" data-action="continue">
+          <span style="display:inline-flex;align-items:center;gap:8px;">
+            ${iconSvg('play', 16)}
+            <span>PLAY</span>
+          </span>
+          ${
+            hasProgress && total > 0
+              ? `<span class="az-mono" style="font-size:11px;opacity:0.85;">${cleared}/${total}</span>`
+              : ''
+          }
+        </button>
+
+        ${
+          hasProgress
+            ? `<button type="button" class="az-btn" data-action="new">
+                <span>NEW</span>
+                <span style="font-size:10px;color:var(--az-ink-muted);">RESET</span>
+              </button>`
+            : ''
+        }
+
+        <button type="button" class="az-btn az-btn-ghost" data-action="archive">
+          <span style="display:inline-flex;align-items:center;gap:8px;">
+            ${iconSvg('archive', 16)}
+            <span>ARCHIVE</span>
+          </span>
+        </button>
       </div>
     `;
 
@@ -180,19 +176,16 @@ export class MainMenuUI {
 
     if (this.activeModal === 'confirm_new') {
       this.modalLayer.innerHTML = `
-        <div class="az-modal" style="max-width:420px;">
-          <div class="az-modal-header">
-            <h2 class="az-modal-title" style="color:var(--az-red);">WIPE CAMPAIGN SAVE?</h2>
-            <button type="button" class="az-btn az-btn-sm az-btn-ghost" data-close>✕</button>
+        <div class="az-modal" style="max-width:340px;">
+          <div class="az-modal-hdr">
+            <h2 class="az-modal-title" style="color:var(--az-crimson);">RESET SAVE?</h2>
+            <button type="button" class="az-btn az-btn-sm az-btn-ghost" data-close aria-label="Close">
+              ${iconSvg('close', 16)}
+            </button>
           </div>
-          <div class="az-modal-body">
-            <p style="margin:0;color:var(--az-text-dim);font-size:13px;">
-              Starting a new campaign resets your Lair roster, Mutagen evolutions, salvaged firearms, and cleared strongholds.
-            </p>
-            <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px;">
-              <button type="button" class="az-btn az-btn-ghost" data-close>CANCEL</button>
-              <button type="button" class="az-btn az-btn-danger" data-confirm-new>RESET &amp; START NEW</button>
-            </div>
+          <div class="az-modal-body" style="flex-direction:row;justify-content:flex-end;">
+            <button type="button" class="az-btn az-btn-ghost" data-close>CANCEL</button>
+            <button type="button" class="az-btn az-btn-danger" data-confirm-new>RESET</button>
           </div>
         </div>
       `;
@@ -212,54 +205,46 @@ export class MainMenuUI {
 
       this.modalLayer.innerHTML = `
         <div class="az-modal">
-          <div class="az-modal-header">
+          <div class="az-modal-hdr">
             <h2 class="az-modal-title">SETTINGS</h2>
-            <button type="button" class="az-btn az-btn-sm az-btn-ghost" data-close>✕</button>
+            <button type="button" class="az-btn az-btn-sm az-btn-ghost" data-close aria-label="Close">
+              ${iconSvg('close', 16)}
+            </button>
           </div>
           <div class="az-modal-body az-scroll">
             <div class="az-setting-row">
-              <div>
-                <div class="az-setting-label">Graphics Quality</div>
-                <div class="az-setting-sub">Shadow map &amp; volumetric light budget</div>
-              </div>
-              <div class="az-segmented" data-setting="quality">
+              <span class="az-setting-name">GRAPHICS</span>
+              <div class="az-seg" data-setting="quality">
                 ${qualities
                   .map(
                     (q) =>
-                      `<button type="button" class="${s.quality === q ? 'az-active' : ''}" data-val="${q}">${q}</button>`
+                      `<button type="button" class="${s.quality === q ? 'az-active' : ''}" data-val="${q}">${
+                        q === 'medium' ? 'MED' : q
+                      }</button>`
                   )
                   .join('')}
               </div>
             </div>
 
             <div class="az-setting-row">
-              <div>
-                <div class="az-setting-label">Sound FX &amp; Ambience</div>
-                <div class="az-setting-sub">Procedural WebAudio stealth &amp; horde cues</div>
-              </div>
-              <div class="az-segmented" data-setting="soundEnabled">
+              <span class="az-setting-name">AUDIO</span>
+              <div class="az-seg" data-setting="soundEnabled">
                 <button type="button" class="${s.soundEnabled ? 'az-active' : ''}" data-val="true">ON</button>
                 <button type="button" class="${!s.soundEnabled ? 'az-active' : ''}" data-val="false">OFF</button>
               </div>
             </div>
 
             <div class="az-setting-row">
-              <div>
-                <div class="az-setting-label">Auto-Skip Go-Code Cuts</div>
-                <div class="az-setting-sub">Stay in continuous raid view on breach</div>
-              </div>
-              <div class="az-segmented" data-setting="autoSkipCinematics">
+              <span class="az-setting-name">AUTO-SKIP CUTS</span>
+              <div class="az-seg" data-setting="autoSkipCinematics">
                 <button type="button" class="${s.autoSkipCinematics ? 'az-active' : ''}" data-val="true">ON</button>
                 <button type="button" class="${!s.autoSkipCinematics ? 'az-active' : ''}" data-val="false">OFF</button>
               </div>
             </div>
 
             <div class="az-setting-row">
-              <div>
-                <div class="az-setting-label">Invert Camera X</div>
-                <div class="az-setting-sub">Reverse horizontal touch/mouse orbit</div>
-              </div>
-              <div class="az-segmented" data-setting="invertCameraX">
+              <span class="az-setting-name">INVERT CAM X</span>
+              <div class="az-seg" data-setting="invertCameraX">
                 <button type="button" class="${s.invertCameraX ? 'az-active' : ''}" data-val="true">ON</button>
                 <button type="button" class="${!s.invertCameraX ? 'az-active' : ''}" data-val="false">OFF</button>
               </div>
@@ -309,10 +294,12 @@ export class MainMenuUI {
       });
 
       this.modalLayer.innerHTML = `
-        <div class="az-modal" style="width:min(680px, 100%);">
-          <div class="az-modal-header">
-            <h2 class="az-modal-title">RAID ARCHIVE</h2>
-            <button type="button" class="az-btn az-btn-sm az-btn-ghost" data-close>✕</button>
+        <div class="az-modal" style="width:min(620px, 100%);">
+          <div class="az-modal-hdr">
+            <h2 class="az-modal-title">ARCHIVE</h2>
+            <button type="button" class="az-btn az-btn-sm az-btn-ghost" data-close aria-label="Close">
+              ${iconSvg('close', 16)}
+            </button>
           </div>
           <div class="az-modal-body az-scroll">
             <div class="az-archive-grid">
@@ -321,29 +308,25 @@ export class MainMenuUI {
                   const rec = this.save?.records[lvl.id];
                   const cleared = Boolean(rec?.cleared);
                   const grade = rec?.bestGrade;
-                  const tag = lvl.isStragglerHunt ? 'AMBUSH HUNT' : `REGION ${lvl.region} • #${lvl.order}`;
+                  const label = lvl.shortName || lvl.name;
                   return `
-                    <div class="az-archive-card ${cleared ? 'az-cleared' : ''}">
-                      <div>
-                        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
-                          <span style="font-size:10px;font-weight:800;letter-spacing:0.08em;color:${
-                            lvl.isStragglerHunt ? 'var(--az-yellow)' : 'var(--az-moonlight)'
-                          };">${tag}</span>
+                    <div class="az-archive-tile ${cleared ? 'az-cleared' : ''}">
+                      <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;">
+                        <span class="az-mono" style="font-size:10px;font-weight:800;color:${
+                          lvl.isStragglerHunt ? 'var(--az-lamp)' : 'var(--az-ink-muted)'
+                        };">${lvl.isStragglerHunt ? 'HUNT' : `R${lvl.region}•0${lvl.order}`}</span>
+                        <div style="display:flex;align-items:center;gap:4px;">
+                          ${rec?.soloCleared ? `<span style="color:var(--az-cyan);" title="Solo">${iconSvg('solo', 14)}</span>` : ''}
                           ${
                             grade
-                              ? `<span class="az-pill" style="border-color:var(--az-emerald);color:var(--az-emerald-bright);">RANK ${grade}</span>`
-                              : `<span class="az-pill" style="color:var(--az-text-muted);">UNCLAIMED</span>`
+                              ? `<span class="az-tag" style="border-color:var(--az-emerald);color:var(--az-emerald);">${grade}</span>`
+                              : ''
                           }
                         </div>
-                        <div style="font-size:13px;font-weight:800;margin-top:4px;">${escapeHtml(lvl.name)}</div>
-                        <div style="font-size:11px;color:var(--az-text-muted);">${escapeHtml(lvl.subtitle)}</div>
-                        <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:6px;">
-                          ${rec?.soloCleared ? '<span class="az-pill" style="color:var(--az-cyan);border-color:rgba(56,189,248,0.45);">SOLO GHOST</span>' : ''}
-                          ${rec?.zeroLossCleared ? '<span class="az-pill" style="color:var(--az-emerald-bright);border-color:rgba(34,197,94,0.45);">0 LOSSES</span>' : ''}
-                        </div>
                       </div>
-                      <button type="button" class="az-btn az-btn-sm ${cleared ? 'az-btn-cyan' : 'az-btn-primary'}" data-archive-id="${escapeHtml(lvl.id)}">
-                        DEPLOY TO BASE ▶
+                      <div style="font-size:13px;font-weight:900;letter-spacing:0.04em;">${esc(label)}</div>
+                      <button type="button" class="az-btn az-btn-sm ${cleared ? 'az-btn-brass' : 'az-btn-go'}" data-archive-id="${esc(lvl.id)}">
+                        ${iconSvg('play', 13)} GO
                       </button>
                     </div>
                   `;

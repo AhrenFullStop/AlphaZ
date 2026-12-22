@@ -1,4 +1,5 @@
 import type { InputState } from '../types';
+import { iconSvg } from './icons';
 
 export interface BlueprintPointerCallbacks {
   onTap?: (clientX: number, clientY: number, ndcX: number, ndcY: number) => void;
@@ -25,14 +26,9 @@ export function ensureOrientationBanner(root: HTMLElement = document.body): void
   banner.className = 'az-portrait-banner';
   banner.setAttribute('role', 'status');
   banner.innerHTML = `
-    <svg class="az-portrait-banner__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <rect x="7" y="2" width="10" height="20" rx="2"></rect>
-      <path d="M12 18h.01"></path>
-      <path d="M21 12a9 9 0 0 0-3-6.7"></path>
-      <polyline points="21 7 21 12 16 12"></polyline>
-    </svg>
-    <span class="az-portrait-banner__text">Rotate phone to landscape for best play</span>
-    <button type="button" class="az-portrait-banner__dismiss">Dismiss</button>
+    <span style="color:var(--az-lamp);display:flex;">${iconSvg('rotatePhone', 18)}</span>
+    <span class="az-portrait-banner__text">Rotate to landscape</span>
+    <button type="button" class="az-portrait-banner__dismiss">OK</button>
   `;
 
   const dismissBtn = banner.querySelector<HTMLButtonElement>('.az-portrait-banner__dismiss');
@@ -46,8 +42,8 @@ export function ensureOrientationBanner(root: HTMLElement = document.body): void
 
 /**
  * Two-thumb mobile touch controller + full desktop keyboard/mouse parity.
- * Owns a transparent input overlay layer sitting beneath HUD buttons so
- * touches on buttons never conflict with movement or camera drag.
+ * Inner 55% joystick ring signals crouch-sneak with a subtle emerald tint;
+ * outer ring signals full jog.
  */
 export class InputController {
   private readonly container: HTMLElement;
@@ -161,6 +157,12 @@ export class InputController {
 
   public setCrouchToggle(crouching: boolean): void {
     this.crouchToggled = crouching;
+    if (this.joyTouchId !== null) {
+      const sneaking = this.crouchToggled || this.joyAutoCrouch;
+      this.joyBase.classList.toggle('az-sneak', sneaking);
+      this.joyBase.classList.toggle('az-jog', !sneaking);
+      this.joyTag.textContent = sneaking ? 'SNEAK' : 'JOG';
+    }
   }
 
   public setScanHeld(held: boolean): void {
@@ -188,7 +190,6 @@ export class InputController {
       };
     }
 
-    // Keyboard directional vector (forward = +1)
     let kbX = 0;
     let kbY = 0;
     if (this.keysDown.has('KeyA')) kbX -= 1;
@@ -202,7 +203,6 @@ export class InputController {
       kbY *= inv;
     }
 
-    // Desktop keyboard camera rotation (ArrowLeft / ArrowRight / [ / ])
     const keyRotSpeed = 3.2;
     let keyCamX = 0;
     if (this.keysDown.has('ArrowLeft') || this.keysDown.has('BracketLeft')) keyCamX -= keyRotSpeed;
@@ -219,7 +219,6 @@ export class InputController {
     const outCamX = (this.cameraDeltaX + keyCamX) * sign;
     const outCamY = this.cameraDeltaY;
 
-    // Reset per-frame deltas cleanly
     this.cameraDeltaX = 0;
     this.cameraDeltaY = 0;
 
@@ -281,7 +280,7 @@ export class InputController {
     this.bpTouchId = null;
     this.bpDragged = false;
     this.bpPinchDist = null;
-    this.joyBase.classList.remove('az-visible', 'az-jog');
+    this.joyBase.classList.remove('az-visible', 'az-jog', 'az-sneak');
     this.joyKnob.style.transform = 'translate3d(0, 0, 0)';
   }
 
@@ -305,10 +304,6 @@ export class InputController {
   private handleWindowBlur = (): void => {
     this.resetPointersAndKeys();
   };
-
-  // =========================================================================
-  // Multi-Touch Handlers
-  // =========================================================================
 
   private handleTouchStart = (e: TouchEvent): void => {
     if (!this.active) return;
@@ -425,7 +420,7 @@ export class InputController {
         this.joyMoveX = 0;
         this.joyMoveY = 0;
         this.joyAutoCrouch = false;
-        this.joyBase.classList.remove('az-visible', 'az-jog');
+        this.joyBase.classList.remove('az-visible', 'az-jog', 'az-sneak');
         this.joyKnob.style.transform = 'translate3d(0, 0, 0)';
       } else if (t.identifier === this.camTouchId) {
         this.camTouchId = null;
@@ -449,6 +444,7 @@ export class InputController {
       this.joyMoveX = 0;
       this.joyMoveY = 0;
       this.joyAutoCrouch = false;
+      this.joyBase.classList.toggle('az-sneak', this.crouchToggled);
       this.joyBase.classList.remove('az-jog');
       this.joyTag.textContent = 'SNEAK';
       return;
@@ -456,18 +452,15 @@ export class InputController {
 
     const scaled = (normMag - JOYSTICK_DEADZONE) / (1 - JOYSTICK_DEADZONE);
     this.joyMoveX = Math.cos(angle) * scaled;
-    // Screen -Y is forward (+1 in InputState.moveY)
     this.joyMoveY = -Math.sin(angle) * scaled;
 
     const isSneakZone = normMag < JOYSTICK_CROUCH_THRESHOLD;
     this.joyAutoCrouch = isSneakZone;
-    this.joyBase.classList.toggle('az-jog', !isSneakZone && !this.crouchToggled);
-    this.joyTag.textContent = isSneakZone || this.crouchToggled ? 'SNEAK' : 'JOG';
+    const sneaking = isSneakZone || this.crouchToggled;
+    this.joyBase.classList.toggle('az-sneak', sneaking);
+    this.joyBase.classList.toggle('az-jog', !sneaking);
+    this.joyTag.textContent = sneaking ? 'SNEAK' : 'JOG';
   }
-
-  // =========================================================================
-  // Desktop Mouse & Keyboard Handlers
-  // =========================================================================
 
   private handleMouseDown = (e: MouseEvent): void => {
     if (!this.active) return;
@@ -520,7 +513,6 @@ export class InputController {
 
   private handleKeyDown = (e: KeyboardEvent): void => {
     if (!this.active) return;
-    // Ignore typing if an input element ever has focus
     const tag = (e.target as HTMLElement | null)?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;
 

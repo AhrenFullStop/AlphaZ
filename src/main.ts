@@ -69,7 +69,7 @@ let currentScreen: AppScreen = 'main_menu';
 let currentLairTab: LairTab = 'war_table';
 let activeSession: LevelSession | null = null;
 let activeLevel: LevelDef | null = null;
-let lastDeployedSquad: HordeCounts = { shambler: 0, runner: 0, brute: 0, crawler: 0, screamer: 0 };
+let lastDeployedSquad: HordeCounts = { normie: 0, crawler: 0, brute: 0 };
 let lastPhase: MissionPhase | null = null;
 
 // Input Controller (mounted first so HUD buttons always sit cleanly above the touch layer)
@@ -123,7 +123,7 @@ const lairHubUI = new LairHubUI(uiLayer, {
     startMission(level, squad);
   },
   onEvolveZombie: (targetClass) => {
-    if (saveStore.evolveShambler(targetClass)) {
+    if (saveStore.evolveNormie(targetClass)) {
       sound.playScan();
     } else {
       sound.playClick();
@@ -246,11 +246,9 @@ const debriefUI = new DebriefUI(uiLayer, {
     // Clamp previous deployed squad to current available roster
     const roster = saveStore.getState().roster;
     const clamped: HordeCounts = {
-      shambler: Math.min(lastDeployedSquad.shambler, roster.shambler),
-      runner: Math.min(lastDeployedSquad.runner, roster.runner),
-      brute: Math.min(lastDeployedSquad.brute, roster.brute),
+      normie: Math.min(lastDeployedSquad.normie, roster.normie),
       crawler: Math.min(lastDeployedSquad.crawler, roster.crawler),
-      screamer: Math.min(lastDeployedSquad.screamer, roster.screamer),
+      brute: Math.min(lastDeployedSquad.brute, roster.brute),
     };
     startMission(activeLevel, clamped);
   },

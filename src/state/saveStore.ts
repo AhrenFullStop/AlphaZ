@@ -19,8 +19,8 @@ import type {
   ZombieClass,
 } from '../types';
 
-const STORAGE_KEY = 'alpha_z_save_v1';
-const SAVE_VERSION = 1;
+const STORAGE_KEY = 'alpha_z_save_v2';
+const SAVE_VERSION = 2;
 
 const GRADE_RANK: Record<'S' | 'A' | 'B' | 'C', number> = {
   S: 4,
@@ -39,6 +39,7 @@ export interface ApplyRaidResultParams {
   humansBitten: number;
   humansShot: number;
   crawlersCreatedFromBlast: number;
+  bonusSuppliesLooted?: number;
   spottedDuringScout: boolean;
   nemesisBitten?: boolean;
   nemesisEscaped?: boolean;
@@ -46,11 +47,9 @@ export interface ApplyRaidResultParams {
 
 function createZeroHorde(): HordeCounts {
   return {
-    shambler: 0,
-    runner: 0,
-    brute: 0,
+    normie: 0,
     crawler: 0,
-    screamer: 0,
+    brute: 0,
   };
 }
 
@@ -60,11 +59,9 @@ function createInitialState(): SaveState {
     supplies: 45,
     mutagen: 25,
     roster: {
-      shambler: 3,
-      runner: 1,
-      brute: 1,
+      normie: 4,
       crawler: 1,
-      screamer: 1,
+      brute: 1,
     },
     upgrades: [],
     unlockedWeapons: ['none'],
@@ -83,18 +80,15 @@ function createInitialState(): SaveState {
       autoSkipCinematics: false,
       invertCameraX: false,
     },
-    lastRadioTicker:
-      'OAKRIDGE WATCH NET: Curfew remains 20:00 sharp. Unapproved lawn ornaments and loiterers will be cited.',
+    lastRadioTicker: 'OAKRIDGE NET: Curfew 20:00 sharp. Stay off the lawns.',
   };
 }
 
-function cloneHorde(h: HordeCounts): HordeCounts {
+function cloneHorde(h: Partial<HordeCounts> | undefined): HordeCounts {
   return {
-    shambler: Math.max(0, Math.floor(h.shambler || 0)),
-    runner: Math.max(0, Math.floor(h.runner || 0)),
-    brute: Math.max(0, Math.floor(h.brute || 0)),
-    crawler: Math.max(0, Math.floor(h.crawler || 0)),
-    screamer: Math.max(0, Math.floor(h.screamer || 0)),
+    normie: Math.max(0, Math.floor(h?.normie ?? 0)),
+    crawler: Math.max(0, Math.floor(h?.crawler ?? 0)),
+    brute: Math.max(0, Math.floor(h?.brute ?? 0)),
   };
 }
 
@@ -127,19 +121,16 @@ function cloneState(state: SaveState): SaveState {
 function computeActiveCounters(adaptation: AdaptationState): string[] {
   const counters: string[] = [];
   if (adaptation.classDeployCounts.brute >= 3) {
-    counters.push('Anti-Brute Reinforced Braces');
+    counters.push('Steel Braces');
   }
   if (adaptation.classDeployCounts.crawler >= 3) {
-    counters.push('Vent Floodlights');
+    counters.push('Vent Lights');
   }
-  if (adaptation.classDeployCounts.screamer >= 3) {
-    counters.push('Headset Ear-Pro');
+  if (adaptation.classDeployCounts.normie >= 8) {
+    counters.push('Extra Shotguns');
   }
   if (adaptation.soloClears >= 2) {
-    counters.push('Overlapping Watch Patrols');
-  }
-  if (adaptation.classDeployCounts.runner >= 4) {
-    counters.push('Chokepoint Shotgun Teams');
+    counters.push('Double Patrols');
   }
   return counters;
 }
@@ -161,7 +152,9 @@ export class SaveStore {
       const raw = window.localStorage.getItem(STORAGE_KEY);
       if (!raw) return fallback;
       const parsed = JSON.parse(raw) as Partial<SaveState>;
-      if (!parsed || typeof parsed !== 'object') return fallback;
+      if (!parsed || typeof parsed !== 'object' || parsed.version !== SAVE_VERSION) {
+        return fallback;
+      }
 
       const unlockedWeapons: WeaponId[] = Array.isArray(parsed.unlockedWeapons)
         ? (Array.from(new Set(['none', ...parsed.unlockedWeapons])) as WeaponId[])
@@ -173,7 +166,7 @@ export class SaveStore {
           : 'none';
 
       const mergedAdaptation: AdaptationState = {
-        classDeployCounts: cloneHorde(parsed.adaptation?.classDeployCounts ?? createZeroHorde()),
+        classDeployCounts: cloneHorde(parsed.adaptation?.classDeployCounts),
         soloClears: typeof parsed.adaptation?.soloClears === 'number' ? parsed.adaptation.soloClears : 0,
         activeCounters: [],
         daleStatus: parsed.adaptation?.daleStatus ?? 'unmet',
@@ -183,8 +176,14 @@ export class SaveStore {
 
       return {
         version: SAVE_VERSION,
-        supplies: typeof parsed.supplies === 'number' && Number.isFinite(parsed.supplies) ? Math.max(0, Math.floor(parsed.supplies)) : fallback.supplies,
-        mutagen: typeof parsed.mutagen === 'number' && Number.isFinite(parsed.mutagen) ? Math.max(0, Math.floor(parsed.mutagen)) : fallback.mutagen,
+        supplies:
+          typeof parsed.supplies === 'number' && Number.isFinite(parsed.supplies)
+            ? Math.max(0, Math.floor(parsed.supplies))
+            : fallback.supplies,
+        mutagen:
+          typeof parsed.mutagen === 'number' && Number.isFinite(parsed.mutagen)
+            ? Math.max(0, Math.floor(parsed.mutagen))
+            : fallback.mutagen,
         roster: parsed.roster ? cloneHorde(parsed.roster) : cloneHorde(fallback.roster),
         upgrades: Array.isArray(parsed.upgrades) ? [...parsed.upgrades] : [],
         unlockedWeapons,
@@ -211,7 +210,7 @@ export class SaveStore {
         window.localStorage.setItem(STORAGE_KEY, JSON.stringify(this.state));
       }
     } catch {
-      // Ignore quota / private-browsing storage errors gracefully.
+      // Ignore storage quota or private-mode errors gracefully.
     }
   }
 
@@ -279,14 +278,14 @@ export class SaveStore {
     return Boolean(this.state.records[prevLevel.id]?.cleared);
   }
 
-  evolveShambler(targetClass: Exclude<ZombieClass, 'shambler'>): boolean {
+  evolveNormie(targetClass: 'crawler' | 'brute'): boolean {
     const spec = ZOMBIE_CLASSES[targetClass];
     if (!spec) return false;
-    if (this.state.roster.shambler < 1) return false;
+    if (this.state.roster.normie < 1) return false;
     if (this.state.mutagen < spec.evolveMutagenCost) return false;
 
     this.state.mutagen -= spec.evolveMutagenCost;
-    this.state.roster.shambler -= 1;
+    this.state.roster.normie -= 1;
     this.state.roster[targetClass] += 1;
     this.persist();
     this.notify();
@@ -304,23 +303,23 @@ export class SaveStore {
   canBuyUpgrade(upgradeId: string): { ok: boolean; reason?: string } {
     const spec = ALPHA_UPGRADES.find((u) => u.id === upgradeId);
     if (!spec) {
-      return { ok: false, reason: 'Upgrade not found.' };
+      return { ok: false, reason: 'Missing.' };
     }
     if (this.state.upgrades.includes(upgradeId)) {
-      return { ok: false, reason: 'Already installed.' };
+      return { ok: false, reason: 'Owned.' };
     }
     if (spec.requiresStrongholdId && !this.state.records[spec.requiresStrongholdId]?.cleared) {
       const reqLevel = getLevelById(spec.requiresStrongholdId);
       return {
         ok: false,
-        reason: `Clear ${reqLevel ? reqLevel.name : spec.requiresStrongholdId} first.`,
+        reason: `Clear ${reqLevel ? reqLevel.shortName : spec.requiresStrongholdId}.`,
       };
     }
     if (this.state.supplies < spec.supplyCost) {
-      return { ok: false, reason: `Needs ${spec.supplyCost} Supplies.` };
+      return { ok: false, reason: `Need ${spec.supplyCost} SUP.` };
     }
     if (this.state.mutagen < spec.mutagenCost) {
-      return { ok: false, reason: `Needs ${spec.mutagenCost} Mutagen.` };
+      return { ok: false, reason: `Need ${spec.mutagenCost} MUT.` };
     }
     return { ok: true };
   }
@@ -370,6 +369,7 @@ export class SaveStore {
 
     const deployed = cloneHorde(params.deployed);
     const surviving = cloneHorde(params.surviving);
+    const bonusSuppliesLooted = Math.max(0, Math.floor(params.bonusSuppliesLooted ?? 0));
 
     const deployedTotal = this.getTotalRosterCount(deployed);
     const survivingTotal = this.getTotalRosterCount(surviving);
@@ -377,18 +377,18 @@ export class SaveStore {
     const zombiesLost = Math.max(0, deployedTotal - survivingTotal);
 
     const gainedCrawlers = Math.max(0, Math.floor(crawlersCreatedFromBlast));
-    const gainedShamblers = Math.max(0, Math.floor(humansBitten) - gainedCrawlers);
+    const gainedNormies = Math.max(0, Math.floor(humansBitten) - gainedCrawlers);
 
-    // Remaining un-deployed roster + surviving deployed + gained Shamblers + gained legless Crawlers
+    // Remaining un-deployed + surviving deployed + newly recruited Normies & legless Crawlers
     const nextRoster = createZeroHorde();
     for (const cls of ZOMBIE_CLASS_ORDER) {
       const undeployed = Math.max(0, this.state.roster[cls] - deployed[cls]);
       nextRoster[cls] = undeployed + surviving[cls];
     }
-    nextRoster.shambler += gainedShamblers;
+    nextRoster.normie += gainedNormies;
     nextRoster.crawler += gainedCrawlers;
 
-    // Rewards
+    // Rewards (+ indoor supply_cache loot!)
     const existingRecord = this.state.records[level.id];
     const wasClearedBefore = Boolean(existingRecord?.cleared);
 
@@ -398,21 +398,21 @@ export class SaveStore {
     if (victory) {
       const replayScale = !level.isStragglerHunt && wasClearedBefore ? 0.5 : 1;
       const baseSupplies = Math.round(level.rewardSupplies * replayScale);
-      suppliesEarned = soloRun ? Math.round(baseSupplies * 1.25) : baseSupplies;
+      suppliesEarned = (soloRun ? Math.round(baseSupplies * 1.25) : baseSupplies) + bonusSuppliesLooted;
       mutagenEarned = Math.round(level.rewardMutagen * replayScale);
     } else if (retreated) {
-      suppliesEarned = Math.min(20, humansBitten * 4 + humansShot * 2);
+      suppliesEarned = Math.min(20, humansBitten * 4 + humansShot * 2) + bonusSuppliesLooted;
       mutagenEarned = Math.min(10, humansBitten * 2);
     }
 
     let nextSupplies = this.state.supplies + suppliesEarned;
     const nextMutagen = this.state.mutagen + mutagenEarned;
 
-    // Horde Upkeep deduction: if Supplies would go below 0, excess unfed Shamblers wander off
+    // Horde Upkeep deduction: if Supplies would drop below 0, unfed Normies wander off
     let unfedLost = 0;
     let currentUpkeep = this.getRosterUpkeep(nextRoster);
-    while (nextSupplies < currentUpkeep && nextRoster.shambler > 0) {
-      nextRoster.shambler -= 1;
+    while (nextSupplies < currentUpkeep && nextRoster.normie > 0) {
+      nextRoster.normie -= 1;
       unfedLost += 1;
       currentUpkeep = this.getRosterUpkeep(nextRoster);
     }
@@ -428,7 +428,7 @@ export class SaveStore {
       let score = 100;
       if (spottedDuringScout) score -= 15;
       score -= zombiesLost * 8;
-      const parSec = level.isStragglerHunt ? 90 : 180;
+      const parSec = level.isStragglerHunt ? 110 : 210;
       if (durationSec > parSec) score -= 10;
       if (soloRun) score += 20;
       if (!soloRun && zombiesLost === 0) score += 10;
@@ -440,12 +440,12 @@ export class SaveStore {
 
       if (soloRun) badges.push('SOLO GHOST');
       if (!soloRun && zombiesLost === 0) badges.push('ZERO LOSSES');
-      if (!spottedDuringScout) badges.push('UNSEEN SCOUT');
-      if (gainedCrawlers > 0) badges.push('BLAST RECRUITER');
-      if (humansShot === 0 && humansBitten > 0) badges.push('PURE PREDATOR');
+      if (!spottedDuringScout) badges.push('UNSEEN');
+      if (gainedCrawlers > 0) badges.push('BLAST CRAWLER');
+      if (bonusSuppliesLooted > 0) badges.push('LOOTED');
       if (nemesisBitten) badges.push('NEMESIS TURNED');
     } else if (retreated) {
-      badges.push('TACTICAL RETREAT');
+      badges.push('RETREAT');
     }
 
     // Update stronghold record
@@ -459,11 +459,13 @@ export class SaveStore {
         soloCleared: Boolean(prev?.soloCleared || soloRun),
         zeroLossCleared: Boolean(prev?.zeroLossCleared || zombiesLost === 0),
         bestTimeSec:
-          prev?.bestTimeSec != null ? Math.min(prev.bestTimeSec, Math.round(durationSec)) : Math.round(durationSec),
+          prev?.bestTimeSec != null
+            ? Math.min(prev.bestTimeSec, Math.round(durationSec))
+            : Math.round(durationSec),
       };
     }
 
-    // Update AdaptationState (class deploy counts, solo clears, Dale/Mara status, active counters)
+    // Adaptation updates
     for (const cls of ZOMBIE_CLASS_ORDER) {
       this.state.adaptation.classDeployCounts[cls] += deployed[cls];
     }
@@ -475,20 +477,17 @@ export class SaveStore {
     if (level.nemesisId === 'dale') {
       if (nemesisBitten) {
         this.state.adaptation.daleStatus = 'bitten';
-        nemesisOutcome =
-          'Dale Vance was bitten in the clubhouse courtyard. His clipboard remains at large.';
+        nemesisOutcome = 'Dale Vance turned. Clipboard unaccounted for.';
       } else if (nemesisEscaped || victory) {
         if (this.state.adaptation.daleStatus !== 'bitten') {
           this.state.adaptation.daleStatus = 'escaped';
         }
-        nemesisOutcome =
-          'Dale Vance reversed his watch truck through his own shrubbery and fled toward Civic HQ.';
+        nemesisOutcome = 'Dale Vance fled toward Civic HQ.';
       }
     } else if (level.nemesisId === 'mara') {
       if (nemesisBitten || victory) {
         this.state.adaptation.maraStatus = 'bitten';
-        nemesisOutcome =
-          'Lieutenant Mara Kess was turned at Civic Emergency HQ. Municipal containment has officially ended.';
+        nemesisOutcome = 'Lt. Mara Kess turned. Valley is yours.';
       } else if (this.state.adaptation.maraStatus === 'unmet') {
         this.state.adaptation.maraStatus = 'active';
       }
@@ -527,9 +526,8 @@ export class SaveStore {
 
     const radioHeadline = victory
       ? level.radioAftermath
-      : `${level.name.toUpperCase()} WATCH: Perimeter contact repelled. Shift supervisors are revising patrol schedules.`;
+      : `${level.shortName.toUpperCase()}: Perimeter contact repelled. Patrols doubled.`;
 
-    // Commit state
     this.state.roster = nextRoster;
     this.state.supplies = nextSupplies;
     this.state.mutagen = nextMutagen;
@@ -549,8 +547,9 @@ export class SaveStore {
       crawlersCreatedFromBlast: gainedCrawlers,
       zombiesLost,
       survivingSquad: surviving,
-      gainedShamblers,
+      gainedNormies,
       gainedCrawlers,
+      bonusSuppliesLooted,
       spottedDuringScout,
       suppliesEarned,
       mutagenEarned,

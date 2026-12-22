@@ -1,17 +1,18 @@
 import type { RaidSummary, WeaponId } from '../types';
+import { classIcon, iconSvg } from './icons';
 
 export interface DebriefCallbacks {
   onReturnToLair: () => void;
   onReplay: () => void;
 }
 
-const WEAPON_DISPLAY: Record<WeaponId, string> = {
-  none: 'Unarmed',
-  pistol: 'SUPPRESSED PISTOL',
-  shotgun: 'TRENCH SHOTGUN',
+const WEAPON_META: Record<WeaponId, { label: string; icon: 'bite' | 'pistol' | 'shotgun' }> = {
+  none: { label: 'UNARMED', icon: 'bite' },
+  pistol: { label: 'PISTOL', icon: 'pistol' },
+  shotgun: { label: 'SHOTGUN', icon: 'shotgun' },
 };
 
-function escapeHtml(text: string): string {
+function esc(text: string): string {
   return text
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -19,11 +20,9 @@ function escapeHtml(text: string): string {
     .replace(/"/g, '&quot;');
 }
 
-function formatDuration(seconds: number): string {
-  const s = Math.max(0, Math.round(seconds));
-  const m = Math.floor(s / 60);
-  const rem = s % 60;
-  return `${m}:${rem.toString().padStart(2, '0')}`;
+function fmtTime(sec: number): string {
+  const s = Math.max(0, Math.round(sec));
+  return `${Math.floor(s / 60)}:${(s % 60).toString().padStart(2, '0')}`;
 }
 
 export class DebriefUI {
@@ -41,152 +40,133 @@ export class DebriefUI {
   }
 
   public show(summary: RaidSummary): void {
-    const netSupplies = summary.suppliesEarned - summary.upkeepPaid;
-    const outcomeText = summary.victory
-      ? 'STRONGHOLD CLEARED'
+    const net = summary.suppliesEarned - summary.upkeepPaid;
+    const statusLabel = summary.victory ? 'CLEARED' : summary.retreated ? 'RETREAT' : 'FAILED';
+    const statusColor = summary.victory
+      ? 'var(--az-emerald)'
       : summary.retreated
-        ? 'TACTICAL RETREAT'
-        : 'RAID FAILED';
-    const outcomeColor = summary.victory
-      ? 'var(--az-emerald-bright)'
-      : summary.retreated
-        ? 'var(--az-amber)'
-        : 'var(--az-red)';
+        ? 'var(--az-brass)'
+        : 'var(--az-crimson)';
 
     const badgesHtml =
       summary.badges.length > 0
-        ? `
-          <div style="display:flex;flex-wrap:wrap;gap:6px;">
+        ? `<div style="display:flex;flex-wrap:wrap;gap:5px;">
             ${summary.badges
-              .map((badge) => {
-                const upper = badge.toUpperCase();
-                const accent = upper.includes('SOLO')
-                  ? 'var(--az-cyan)'
-                  : upper.includes('BLAST') || upper.includes('CRAWLER')
-                    ? 'var(--az-amber)'
-                    : upper.includes('UNSEEN')
-                      ? 'var(--az-violet)'
-                      : 'var(--az-emerald-bright)';
-                return `<span class="az-pill" style="border-color:${accent};color:${accent};">★ ${escapeHtml(badge)}</span>`;
-              })
+              .map(
+                (b) =>
+                  `<span class="az-tag" style="border-color:rgba(245,158,11,0.45);color:var(--az-lamp);">${esc(b)}</span>`
+              )
               .join('')}
-          </div>
-        `
+          </div>`
         : '';
 
-    const weaponBanner =
+    const unlockHtml =
       summary.newlyUnlockedWeapon && summary.newlyUnlockedWeapon !== 'none'
-        ? `
-          <div class="az-unlock-banner">
-            🔫 NEW SALVAGED FIREARM UNLOCKED: ${WEAPON_DISPLAY[summary.newlyUnlockedWeapon]} — EQUIP AT MUTAGEN BENCH
-          </div>
-        `
+        ? `<div class="az-tag" style="padding:6px 10px;border-color:var(--az-emerald);color:var(--az-emerald);background:rgba(20,83,45,0.34);gap:7px;">
+            ${iconSvg(WEAPON_META[summary.newlyUnlockedWeapon].icon, 16)}
+            <span>UNLOCKED: ${WEAPON_META[summary.newlyUnlockedWeapon].label}</span>
+          </div>`
         : '';
 
-    const nemesisBanner = summary.nemesisOutcome
-      ? `<div class="az-nemesis-box">⚠ ${escapeHtml(summary.nemesisOutcome)}</div>`
-      : '';
-
-    const gainedParts: string[] = [];
-    if (summary.gainedShamblers > 0) gainedParts.push(`+${summary.gainedShamblers} Shambler`);
-    if (summary.gainedCrawlers > 0) gainedParts.push(`+${summary.gainedCrawlers} Crawler`);
+    const recruitChips: string[] = [];
+    if (summary.gainedNormies > 0) {
+      recruitChips.push(
+        `<span class="az-tag az-mono" style="color:var(--az-emerald);border-color:rgba(74,222,128,0.4);">${classIcon('normie', 12)} +${summary.gainedNormies}</span>`
+      );
+    }
+    if (summary.gainedCrawlers > 0) {
+      recruitChips.push(
+        `<span class="az-tag az-mono" style="color:var(--az-cyan);border-color:rgba(56,189,248,0.4);">${classIcon('crawler', 12)} +${summary.gainedCrawlers}</span>`
+      );
+    }
+    if (summary.bonusSuppliesLooted > 0) {
+      recruitChips.push(
+        `<span class="az-tag az-mono" style="color:var(--az-lamp);border-color:rgba(245,158,11,0.4);">${iconSvg('cache', 12)} +${summary.bonusSuppliesLooted}</span>`
+      );
+    }
 
     this.root.innerHTML = `
       <section class="az-debrief-card">
-        <header class="az-debrief-header">
+        <header class="az-debrief-hdr">
           <div>
-            <div style="font-size:11px;font-weight:900;letter-spacing:0.16em;color:${outcomeColor};">
-              ${outcomeText} &bull; <span class="az-mono">${formatDuration(summary.durationSec)}</span>
-              ${summary.soloRun ? ' &bull; <span style="color:var(--az-cyan);">SOLO RUN</span>' : ''}
+            <div style="display:flex;align-items:center;gap:8px;font-size:10px;font-weight:900;letter-spacing:0.14em;color:${statusColor};">
+              <span>${statusLabel}</span>
+              <span class="az-mono" style="color:var(--az-ink-muted);">${fmtTime(summary.durationSec)}</span>
+              ${summary.soloRun ? `<span style="color:var(--az-cyan);display:inline-flex;align-items:center;gap:3px;">${iconSvg('solo', 12)} SOLO</span>` : ''}
             </div>
-            <h2 style="margin:3px 0 0;font-size:20px;font-weight:900;">${escapeHtml(summary.levelName)}</h2>
+            <h2 style="margin:3px 0 0;font-size:18px;font-weight:900;letter-spacing:0.04em;">${esc(summary.levelName)}</h2>
           </div>
-          <div class="az-rank-stamp az-grade-${summary.grade}" aria-label="Rank ${summary.grade}">
+          <div class="az-grade-stamp az-${summary.grade}" aria-label="Grade ${summary.grade}">
             ${summary.grade}
           </div>
         </header>
 
         <div class="az-debrief-body az-scroll">
           ${badgesHtml}
-          ${weaponBanner}
-          ${nemesisBanner}
+          ${unlockHtml}
 
-          <div class="az-debrief-cols">
-            <!-- Left: Combat & Horde Stats -->
-            <div class="az-debrief-box">
-              <div class="az-bp-section-title" style="margin:0 0 2px;">RAID TELEMETRY</div>
-              <div class="az-stat-line">
-                <span style="color:var(--az-text-dim);">Humans Bitten</span>
-                <span class="az-mono" style="font-weight:800;color:var(--az-emerald-bright);">${summary.humansBitten}</span>
-              </div>
-              <div class="az-stat-line">
-                <span style="color:var(--az-text-dim);">Humans Shot</span>
-                <span class="az-mono" style="font-weight:800;color:var(--az-yellow);">${summary.humansShot}</span>
-              </div>
-              <div class="az-stat-line">
-                <span style="color:var(--az-text-dim);">Blast-Crawlers Created</span>
-                <span class="az-mono" style="font-weight:800;color:var(--az-cyan);">${summary.crawlersCreatedFromBlast}</span>
-              </div>
-              <div class="az-stat-line">
-                <span style="color:var(--az-text-dim);">Zombies Lost</span>
-                <span class="az-mono" style="font-weight:800;color:${summary.zombiesLost > 0 ? 'var(--az-red)' : 'var(--az-emerald-bright)'};">${summary.zombiesLost}</span>
-              </div>
-              ${
-                gainedParts.length > 0
-                  ? `<div class="az-stat-line" style="border-top:1px solid var(--az-border);padding-top:4px;margin-top:2px;">
-                      <span style="color:var(--az-text-dim);">New Recruits</span>
-                      <span class="az-mono" style="font-weight:800;color:var(--az-emerald-bright);">${escapeHtml(gainedParts.join(', '))}</span>
-                    </div>`
-                  : ''
-              }
+          <!-- Minimal Icon Telemetry Grid -->
+          <div class="az-stat-grid">
+            <div class="az-stat-tile">
+              <span style="color:var(--az-emerald);">${iconSvg('bite', 18)}</span>
+              <span class="az-stat-val az-mono">${summary.humansBitten}</span>
+              <span class="az-stat-lbl">BITTEN</span>
             </div>
+            <div class="az-stat-tile">
+              <span style="color:var(--az-lamp);">${iconSvg('shoot', 18)}</span>
+              <span class="az-stat-val az-mono">${summary.humansShot}</span>
+              <span class="az-stat-lbl">SHOT</span>
+            </div>
+            <div class="az-stat-tile">
+              <span style="color:var(--az-cyan);">${classIcon('crawler', 18)}</span>
+              <span class="az-stat-val az-mono">${summary.crawlersCreatedFromBlast}</span>
+              <span class="az-stat-lbl">BLAST</span>
+            </div>
+            <div class="az-stat-tile">
+              <span style="color:${summary.zombiesLost > 0 ? 'var(--az-crimson)' : 'var(--az-ink-muted)'};">${iconSvg('skull', 18)}</span>
+              <span class="az-stat-val az-mono">${summary.zombiesLost}</span>
+              <span class="az-stat-lbl">LOST</span>
+            </div>
+          </div>
 
-            <!-- Right: Economy Ledger -->
-            <div class="az-debrief-box">
-              <div class="az-bp-section-title" style="margin:0 0 2px;">ECONOMY LEDGER</div>
-              <div class="az-stat-line">
-                <span style="color:var(--az-text-dim);">Supplies Earned</span>
-                <span class="az-mono" style="font-weight:800;color:var(--az-amber);">+${summary.suppliesEarned}</span>
-              </div>
-              <div class="az-stat-line">
-                <span style="color:var(--az-text-dim);">Horde Upkeep Paid</span>
-                <span class="az-mono" style="font-weight:800;color:#fca5a5;">−${summary.upkeepPaid}</span>
-              </div>
-              <div class="az-stat-line" style="border-top:1px solid var(--az-border);padding-top:4px;">
-                <span style="font-weight:800;">Net Supplies</span>
-                <span class="az-mono" style="font-weight:900;color:${netSupplies >= 0 ? 'var(--az-emerald-bright)' : 'var(--az-red)'};">
-                  ${netSupplies >= 0 ? '+' : ''}${netSupplies}
-                </span>
-              </div>
+          <!-- Visual Supply - Upkeep Ledger Bar -->
+          <div class="az-ledger-bar">
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <span class="az-mono" style="display:inline-flex;align-items:center;gap:4px;font-weight:800;color:var(--az-brass);">
+                ${iconSvg('crate', 15)} +${summary.suppliesEarned}
+              </span>
+              <span class="az-mono" style="font-weight:800;color:#fca5a5;">−${summary.upkeepPaid}</span>
+              <span class="az-mono" style="font-weight:900;color:${net >= 0 ? 'var(--az-emerald)' : 'var(--az-crimson)'};">
+                = ${net >= 0 ? '+' : ''}${net}
+              </span>
               ${
                 summary.unfedLost > 0
-                  ? `<div class="az-stat-line">
-                      <span style="color:#fca5a5;font-weight:700;">Unfed Wandered Off</span>
-                      <span class="az-mono" style="font-weight:900;color:var(--az-red);">−${summary.unfedLost}</span>
-                    </div>`
+                  ? `<span class="az-tag az-mono" style="color:#fecaca;border-color:var(--az-crimson);">−${summary.unfedLost} UNFED</span>`
                   : ''
               }
-              <div class="az-stat-line">
-                <span style="color:var(--az-text-dim);">Mutagen Earned</span>
-                <span class="az-mono" style="font-weight:800;color:var(--az-emerald-bright);">+${summary.mutagenEarned} ⚗</span>
-              </div>
+            </div>
+
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              ${recruitChips.join('')}
+              <span class="az-mono" style="display:inline-flex;align-items:center;gap:4px;font-weight:900;color:var(--az-emerald);">
+                ${iconSvg('flask', 15)} +${summary.mutagenEarned}
+              </span>
             </div>
           </div>
 
-          <div class="az-alpha-quote">
-            <strong style="color:var(--az-emerald-bright);font-style:normal;">ALPHA Z:</strong>
-            “${escapeHtml(summary.alphaDebrief)}”
-          </div>
-
-          <div class="az-radio-ticker" style="margin-top:2px;">
-            <span class="az-radio-tag">📻 VALLEY RADIO</span>
-            <span class="az-radio-msg">${escapeHtml(summary.radioHeadline)}</span>
-          </div>
+          ${
+            summary.alphaDebrief
+              ? `<div class="az-alpha-line">“${esc(summary.alphaDebrief)}”</div>`
+              : ''
+          }
         </div>
 
-        <footer class="az-debrief-footer">
-          <button type="button" class="az-btn" data-action="replay">REPLAY</button>
-          <button type="button" class="az-btn az-btn-primary" data-action="return-lair">RETURN TO LAIR ▶</button>
+        <footer class="az-debrief-ftr">
+          <button type="button" class="az-btn az-btn-ghost" data-action="replay">REPLAY</button>
+          <button type="button" class="az-btn az-btn-go" data-action="return-lair">
+            <span>LAIR</span>
+            ${iconSvg('play', 14)}
+          </button>
         </footer>
       </section>
     `;

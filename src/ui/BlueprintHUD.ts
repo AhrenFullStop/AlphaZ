@@ -1,4 +1,5 @@
 import type { GoCode, LevelDef, MissionHUDState, ZombieClass } from '../types';
+import { CLASS_COLOR, CLASS_NAME, classIcon, iconSvg } from './icons';
 
 export interface BlueprintSelection {
   stagingZoneId: string;
@@ -15,26 +16,29 @@ export interface BlueprintHUDCallbacks {
   onExecuteHeist: () => void;
 }
 
-const ZOMBIE_CLASSES: Array<{ id: ZombieClass; label: string; color: string; icon: string }> = [
-  { id: 'shambler', label: 'Shambler', color: '#22c55e', icon: '🧟' },
-  { id: 'runner', label: 'Runner', color: '#facc15', icon: '⚡' },
-  { id: 'brute', label: 'Brute', color: '#f97316', icon: '🧱' },
-  { id: 'crawler', label: 'Crawler', color: '#38bdf8', icon: '🕳' },
-  { id: 'screamer', label: 'Screamer', color: '#c084fc', icon: '🔊' },
-];
+const CLASSES: ZombieClass[] = ['normie', 'crawler', 'brute'];
 
 const GO_CODES: Array<{ id: GoCode; label: string; color: string }> = [
-  { id: 'start', label: 'START', color: '#22c55e' },
-  { id: 'A', label: 'GO-A', color: '#38bdf8' },
-  { id: 'B', label: 'GO-B', color: '#f97316' },
+  { id: 'start', label: '●', color: '#4ade80' },
+  { id: 'A', label: 'A', color: '#38bdf8' },
+  { id: 'B', label: 'B', color: '#f97316' },
 ];
 
-function escapeHtml(text: string): string {
+function esc(text: string): string {
   return text
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+function shortZoneLabel(label: string): string {
+  const clean = label.trim().toUpperCase();
+  if (clean.startsWith('NORTH')) return 'N';
+  if (clean.startsWith('SOUTH')) return 'S';
+  if (clean.startsWith('EAST')) return 'E';
+  if (clean.startsWith('WEST')) return 'W';
+  return clean.slice(0, 4);
 }
 
 export class BlueprintHUD {
@@ -49,7 +53,7 @@ export class BlueprintHUD {
 
   private selection: BlueprintSelection = {
     stagingZoneId: '',
-    zombieClass: 'shambler',
+    zombieClass: 'normie',
     goCode: 'start',
   };
 
@@ -67,7 +71,6 @@ export class BlueprintHUD {
     this.lastState = state;
     this.visible = true;
 
-    // Default staging zone to first defined zone if unset or mismatched
     if (
       !this.selection.stagingZoneId ||
       !level.stagingZones.some((z) => z.id === this.selection.stagingZoneId)
@@ -92,8 +95,8 @@ export class BlueprintHUD {
       return;
     }
 
-    const changedClass = this.ensureAvailableClassSelected(state);
-    if (changedClass) {
+    const changed = this.ensureAvailableClassSelected(state);
+    if (changed) {
       this.callbacks.onSelectionChange({ ...this.selection });
     }
 
@@ -121,9 +124,9 @@ export class BlueprintHUD {
     if (state.stagedUnassigned[this.selection.zombieClass] > 0) {
       return false;
     }
-    const nextAvail = ZOMBIE_CLASSES.find((c) => state.stagedUnassigned[c.id] > 0);
-    if (nextAvail && nextAvail.id !== this.selection.zombieClass) {
-      this.selection.zombieClass = nextAvail.id;
+    const nextAvail = CLASSES.find((cls) => state.stagedUnassigned[cls] > 0);
+    if (nextAvail && nextAvail !== this.selection.zombieClass) {
+      this.selection.zombieClass = nextAvail;
       return true;
     }
     return false;
@@ -132,46 +135,43 @@ export class BlueprintHUD {
   private computeHash(state: MissionHUDState): string {
     const u = state.stagedUnassigned;
     const ord = state.orders.map((o) => `${o.id}:${o.zombieClass}:${o.count}:${o.goCode}`).join(',');
-    return `${Math.round(state.scoutedPercent)}|${state.baseAlerted}|${u.shambler},${u.runner},${u.brute},${u.crawler},${u.screamer}|${ord}|${this.selection.stagingZoneId}|${this.selection.zombieClass}|${this.selection.goCode}`;
+    return `${Math.round(state.scoutedPercent)}|${state.baseAlerted}|${u.normie},${u.crawler},${u.brute}|${ord}|${this.selection.stagingZoneId}|${this.selection.zombieClass}|${this.selection.goCode}`;
   }
 
   private render(state: MissionHUDState): void {
     const zones = this.level?.stagingZones ?? [];
     const totalUnassigned =
-      state.stagedUnassigned.shambler +
-      state.stagedUnassigned.runner +
-      state.stagedUnassigned.brute +
+      state.stagedUnassigned.normie +
       state.stagedUnassigned.crawler +
-      state.stagedUnassigned.screamer;
-
-    const isSoloReady = totalUnassigned === 0 && state.orders.length === 0;
-    const activeMeta =
-      ZOMBIE_CLASSES.find((c) => c.id === this.selection.zombieClass) ?? ZOMBIE_CLASSES[0];
+      state.stagedUnassigned.brute;
+    const hasHordeAtAll = totalUnassigned > 0 || state.orders.length > 0;
 
     const zonesHtml = zones
       .map((z) => {
         const active = this.selection.stagingZoneId === z.id;
         return `
-          <button type="button" class="az-bp-chip ${active ? 'az-active' : ''}" data-zone-id="${escapeHtml(z.id)}" style="justify-content:center;">
-            ${escapeHtml(z.label)}
+          <button type="button" class="az-dock-chip ${active ? 'az-active' : ''}" data-zone-id="${esc(z.id)}" title="${esc(z.label)}">
+            ${esc(shortZoneLabel(z.label))}
           </button>
         `;
       })
       .join('');
 
-    const classesHtml = ZOMBIE_CLASSES.map((c) => {
-      const avail = state.stagedUnassigned[c.id];
-      const active = this.selection.zombieClass === c.id;
+    const classesHtml = CLASSES.map((cls) => {
+      const avail = state.stagedUnassigned[cls];
+      const active = this.selection.zombieClass === cls;
+      const color = CLASS_COLOR[cls];
       return `
         <button
           type="button"
-          class="az-bp-chip ${active ? 'az-active' : ''}"
-          data-class-id="${c.id}"
-          style="border-left:3px solid ${c.color};${avail <= 0 ? 'opacity:0.42;' : ''}"
+          class="az-dock-chip ${active ? 'az-active' : ''}"
+          data-class-id="${cls}"
+          title="${CLASS_NAME[cls]}"
+          style="${active ? `border-color:${color};color:${color};` : `color:${color};`}"
           ${avail <= 0 ? 'disabled' : ''}
         >
-          <span>${c.icon} ${c.label}</span>
-          <span class="az-mono" style="color:${avail > 0 ? c.color : 'var(--az-text-muted)'};">${avail}</span>
+          ${classIcon(cls, 17)}
+          <span class="az-mono">${avail}</span>
         </button>
       `;
     }).join('');
@@ -181,114 +181,92 @@ export class BlueprintHUD {
       return `
         <button
           type="button"
-          class="az-bp-chip ${active ? 'az-active' : ''}"
+          class="az-dock-chip ${active ? 'az-active' : ''}"
           data-gocode="${g.id}"
-          style="justify-content:center;${active ? `border-color:${g.color};color:${g.color};` : ''}"
+          title="${g.id === 'start' ? 'On Start' : `Go-Code ${g.id}`}"
+          style="${active ? `border-color:${g.color};color:${g.color};background:rgba(255,255,255,0.08);` : ''}"
         >
           ${g.label}
         </button>
       `;
     }).join('');
 
-    const ordersHtml =
-      state.orders.length === 0
-        ? `<span style="font-size:11px;color:var(--az-text-muted);white-space:nowrap;">
-            ${isSoloReady ? 'SOLO GHOST RUN — No horde assigned (ready to execute!)' : 'Tap compound map to drop an order arrow'}
-          </span>`
-        : state.orders
-            .map((order) => {
-              const meta =
-                ZOMBIE_CLASSES.find((c) => c.id === order.zombieClass) ?? ZOMBIE_CLASSES[0];
-              const goTag = order.goCode === 'start' ? 'START' : `GO-${order.goCode}`;
-              const goColor =
-                order.goCode === 'A'
-                  ? 'var(--az-cyan)'
-                  : order.goCode === 'B'
-                    ? 'var(--az-amber)'
-                    : 'var(--az-emerald-bright)';
-              return `
-                <div class="az-order-chip" style="border-color:${meta.color};">
-                  <span class="az-dot" style="background:${meta.color};"></span>
-                  <span>${meta.label} ×${order.count}</span>
-                  <span style="color:${goColor};font-size:10px;">${goTag}</span>
-                  <button type="button" class="az-order-remove" data-remove-order="${escapeHtml(order.id)}" aria-label="Remove order">×</button>
-                </div>
-              `;
-            })
-            .join('');
+    const ordersHtml = state.orders
+      .map((order) => {
+        const color = CLASS_COLOR[order.zombieClass];
+        const codeTag = order.goCode === 'start' ? '●' : order.goCode;
+        const codeColor =
+          order.goCode === 'A'
+            ? 'var(--az-cyan)'
+            : order.goCode === 'B'
+              ? 'var(--az-orange)'
+              : 'var(--az-emerald)';
+        return `
+          <div class="az-order-pill" style="border-color:${color};">
+            <span style="color:${color};display:flex;">${classIcon(order.zombieClass, 13)}</span>
+            <span class="az-mono">×${order.count}</span>
+            <span style="color:${codeColor};">${codeTag}</span>
+            <button type="button" class="az-order-x" data-remove-order="${esc(order.id)}" aria-label="Remove">
+              ${iconSvg('close', 11)}
+            </button>
+          </div>
+        `;
+      })
+      .join('');
 
     this.root.innerHTML = `
-      <!-- TOP BAR -->
+      <!-- SLIM TOP BAR (90% viewport unobstructed) -->
       <div class="az-bp-top">
-        <div class="az-bp-top-left">
-          <button type="button" class="az-btn az-btn-sm" data-action="back-scout">
-            ← BACK TO SCOUT <span class="az-kbd">TAB</span>
+        <div class="az-bp-top-group">
+          <button type="button" class="az-btn az-btn-sm az-btn-ghost" data-action="back-scout" aria-label="Back to Scout" style="padding:0 10px;">
+            ${iconSvg('back', 17)}
+            <span class="az-kbd">TAB</span>
           </button>
-          <div class="az-panel" style="display:flex;align-items:center;gap:8px;padding:6px 12px;">
-            <span style="font-size:12px;font-weight:900;letter-spacing:0.12em;">HEIST BLUEPRINT</span>
-            <span class="az-pill az-mono" style="border-color:var(--az-emerald);color:var(--az-emerald-bright);">
-              SCOUTED ${Math.round(state.scoutedPercent)}%
-            </span>
-          </div>
+          <span class="az-plate az-mono" style="display:inline-flex;align-items:center;gap:5px;padding:6px 10px;font-size:11px;font-weight:800;color:var(--az-emerald);">
+            ${iconSvg('eye', 14)} ${Math.round(state.scoutedPercent)}%
+          </span>
           ${
             state.baseAlerted
-              ? `<div class="az-alert-badge">⚠ ALERT: PATROLS SHUFFLED</div>`
+              ? `<span class="az-alert-dot" title="Alert: Patrols Shuffled">!</span>`
               : ''
           }
         </div>
-
-        <div class="az-bp-top-right">
-          <div class="az-panel" style="padding:6px 10px;font-size:11px;font-weight:700;color:var(--az-moonlight);">
-            ${
-              totalUnassigned > 0
-                ? `TAP MAP → ASSIGN <span style="color:${activeMeta.color};">${activeMeta.label.toUpperCase()}</span> (${
-                    this.selection.goCode === 'start' ? 'START' : `GO-${this.selection.goCode}`
-                  })`
-                : isSoloReady
-                  ? 'SOLO GHOST MODE READY'
-                  : 'ALL SQUADS ASSIGNED'
-            }
-          </div>
-        </div>
       </div>
 
-      <!-- LEFT COMPACT DRAWER -->
-      <aside class="az-panel az-bp-drawer az-scroll">
-        <div>
-          <div class="az-bp-section-title">1. STAGING ZONE</div>
-          <div class="az-bp-zone-grid">${zonesHtml}</div>
-        </div>
+      <!-- SLIM FLOATING BOTTOM DOCK + TINY ORDER PILLS -->
+      <div class="az-bp-bottom-wrap">
+        ${
+          ordersHtml
+            ? `<div class="az-bp-orders az-hscroll-clean">${ordersHtml}</div>`
+            : ''
+        }
 
-        <div>
-          <div class="az-bp-section-title">2. ZOMBIE CLASS (${totalUnassigned} LEFT)</div>
-          <div class="az-bp-class-list">${classesHtml}</div>
-        </div>
+        <div class="az-plate az-bp-dock az-hscroll-clean">
+          ${
+            hasHordeAtAll
+              ? `
+                <div class="az-dock-seg">${zonesHtml}</div>
+                <span class="az-dock-div"></span>
+                <div class="az-dock-seg">${classesHtml}</div>
+                <span class="az-dock-div"></span>
+                <div class="az-dock-seg">${goCodesHtml}</div>
+                <span class="az-dock-div"></span>
+                <div class="az-dock-seg">
+                  <button type="button" class="az-dock-chip" data-action="auto-plan" title="Auto-Plan" style="color:var(--az-lamp);">
+                    ${iconSvg('auto', 16)}
+                  </button>
+                  <button type="button" class="az-dock-chip" data-action="preview" title="3s Preview" ${state.orders.length === 0 ? 'disabled' : ''}>
+                    ${iconSvg('preview', 16)}
+                  </button>
+                </div>
+                <span class="az-dock-div"></span>
+              `
+              : `<span class="az-tag" style="color:var(--az-cyan);border-color:rgba(56,189,248,0.4);margin-right:4px;">${iconSvg('solo', 13)} SOLO</span>`
+          }
 
-        <div>
-          <div class="az-bp-section-title">3. GO-CODE TRIGGER</div>
-          <div class="az-bp-gocode-row">${goCodesHtml}</div>
-        </div>
-      </aside>
-
-      <!-- BOTTOM BAR -->
-      <div class="az-panel az-bp-bottom">
-        <div class="az-bp-orders-strip">
-          ${ordersHtml}
-        </div>
-
-        <div class="az-bp-actions">
-          <button type="button" class="az-btn az-btn-sm az-btn-cyan" data-action="auto-plan" ${
-            totalUnassigned === 0 && state.orders.length === 0 ? 'disabled' : ''
-          }>
-            AUTO-PLAN
-          </button>
-          <button type="button" class="az-btn az-btn-sm" data-action="preview" ${
-            state.orders.length === 0 ? 'disabled' : ''
-          }>
-            3s PREVIEW
-          </button>
-          <button type="button" class="az-btn az-btn-primary" data-action="execute">
-            ${isSoloReady ? 'EXECUTE SOLO ▶' : 'EXECUTE HEIST ▶'}
+          <button type="button" class="az-btn az-btn-sm az-btn-go" data-action="execute" style="min-height:38px;padding:0 14px;">
+            ${iconSvg('play', 14)}
+            <span>GO</span>
           </button>
         </div>
       </div>
@@ -337,10 +315,8 @@ export class BlueprintHUD {
 
     this.root.querySelectorAll<HTMLButtonElement>('[data-remove-order]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const orderId = btn.dataset.removeOrder;
-        if (orderId) {
-          this.callbacks.onRemoveOrder(orderId);
-        }
+        const id = btn.dataset.removeOrder;
+        if (id) this.callbacks.onRemoveOrder(id);
       });
     });
 

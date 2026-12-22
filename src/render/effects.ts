@@ -2,11 +2,9 @@ import * as THREE from 'three';
 import type { BlueprintOrder, StagingZoneDef, ZombieClass } from '../types';
 
 const CLASS_HEX: Record<ZombieClass, number> = {
-  shambler: 0x4ade80,
-  runner: 0xfacc15,
-  brute: 0xf97316,
+  normie: 0x4ade80,
   crawler: 0x38bdf8,
-  screamer: 0xc084fc,
+  brute: 0xf97316,
 };
 
 interface ParticleItem {
@@ -47,17 +45,18 @@ interface TracerItem {
   maxAge: number;
 }
 
-interface BlueprintAnimatedBead {
+interface BlueprintAnimatedMarker {
   mesh: THREE.Mesh;
   curve: THREE.QuadraticBezierCurve3;
   offset: number;
   speed: number;
+  alignTangent: boolean;
 }
 
 /**
- * Manages transient 3D gameplay VFX (wood shatter, explosions, Screamer sonic rings,
- * bite conversion bursts, muzzle tracers, pebble lure ripples) and animated 3D Blueprint
- * tactical order arrows matching VISUAL_BIBLE.md & 02_heist_blueprint_view.jpg.
+ * Manages transient 3D gameplay VFX (wood shatter, explosions, bite bursts,
+ * muzzle tracers, pebble lure ripples) and glowing dotted/dashed curved Blueprint
+ * trajectory arrows matching 02_heist_blueprint_view.jpg for the 3 horde classes.
  */
 export class EffectsManager {
   private readonly scene: THREE.Scene;
@@ -68,15 +67,16 @@ export class EffectsManager {
   private readonly rings: ExpandingRingItem[] = [];
   private readonly lights: FlashLightItem[] = [];
   private readonly tracers: TracerItem[] = [];
-  private readonly blueprintBeads: BlueprintAnimatedBead[] = [];
+  private readonly blueprintMarkers: BlueprintAnimatedMarker[] = [];
   private readonly blueprintPulses: Array<{ mesh: THREE.Mesh; baseScale: number; phase: number }> = [];
 
-  // Shared lightweight geometries
   private readonly boxGeo = new THREE.BoxGeometry(1, 1, 1);
   private readonly sphereGeo = new THREE.SphereGeometry(0.5, 10, 8);
+  private readonly dotGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.08, 12);
+  private readonly dashGeo = new THREE.BoxGeometry(0.24, 0.08, 0.68);
   private readonly ringGeo = new THREE.RingGeometry(0.76, 1.0, 32);
   private readonly torusGeo = new THREE.TorusGeometry(1.0, 0.065, 8, 36);
-  private readonly coneGeo = new THREE.ConeGeometry(0.32, 0.72, 8);
+  private readonly arrowGeo = new THREE.ConeGeometry(0.46, 1.05, 4);
 
   private elapsed = 0;
 
@@ -176,16 +176,22 @@ export class EffectsManager {
     });
   }
 
-  private addFlashLight(pos: THREE.Vector3, color: number, intensity: number, distance: number, maxAge: number): void {
+  private addFlashLight(
+    pos: THREE.Vector3,
+    color: number,
+    intensity: number,
+    distance: number,
+    maxAge: number
+  ): void {
     const light = new THREE.PointLight(color, intensity, distance, 1.5);
     light.position.copy(pos);
     this.fxGroup.add(light);
     this.lights.push({ light, age: 0, maxAge, peakIntensity: intensity });
   }
 
-  /** Tumbling wood splinters & dust when a Brute smashes a weak wooden wall or crate. */
+  /** Tumbling wood splinters & impact ring when a Brute smashes a weak wooden wall. */
   public spawnWoodShatter(pos: THREE.Vector3): void {
-    const woodColors = [0x8c6239, 0x6b4827, 0xa87c4f, 0x4e351e];
+    const woodColors = [0x9c6e41, 0x75502c, 0xb88958, 0x563b22];
     for (let i = 0; i < 20; i++) {
       const ang = Math.random() * Math.PI * 2;
       const spd = 2.4 + Math.random() * 5.2;
@@ -209,22 +215,20 @@ export class EffectsManager {
       });
     }
 
-    // Brief warm dust impact ring
     this.addRing({
       pos: new THREE.Vector3(pos.x, 0.12, pos.z),
       color: 0xf97316,
       startScale: 0.4,
-      endScale: 2.6,
-      maxAge: 0.38,
-      opacity: 0.55,
+      endScale: 2.8,
+      maxAge: 0.4,
+      opacity: 0.6,
     });
   }
 
-  /** Fiery expanding blast sphere + hot flying sparks + temporary orange PointLight flash. */
+  /** Fiery expanding blast sphere + sparks + temporary orange PointLight flash. */
   public spawnExplosion(pos: THREE.Vector3): void {
     const origin = new THREE.Vector3(pos.x, Math.max(0.55, pos.y), pos.z);
 
-    // Core fireball puff (bright yellow-orange expanding sphere)
     this.addParticle({
       pos: origin,
       vel: new THREE.Vector3(0, 0.9, 0),
@@ -233,14 +237,13 @@ export class EffectsManager {
       sphere: true,
       size: new THREE.Vector3(1.1, 1.1, 1.1),
       startScale: 0.6,
-      endScale: 3.4,
+      endScale: 3.5,
       maxAge: 0.34,
       gravity: 0,
       drag: 0.92,
       bounceFloor: false,
     });
 
-    // Secondary orange flame & dark smoke billowing puffs
     for (let i = 0; i < 10; i++) {
       const ang = Math.random() * Math.PI * 2;
       const spd = 1.2 + Math.random() * 3.0;
@@ -250,7 +253,7 @@ export class EffectsManager {
           new THREE.Vector3((Math.random() - 0.5) * 0.6, Math.random() * 0.4, (Math.random() - 0.5) * 0.6)
         ),
         vel: new THREE.Vector3(Math.cos(ang) * spd, 2.2 + Math.random() * 3.4, Math.sin(ang) * spd),
-        color: isFlame ? (i % 2 === 0 ? 0xf97316 : 0xef4444) : 0x1e2430,
+        color: isFlame ? (i % 2 === 0 ? 0xf97316 : 0xef4444) : 0x222a38,
         emissive: isFlame,
         sphere: true,
         size: new THREE.Vector3(0.75, 0.75, 0.75),
@@ -263,7 +266,6 @@ export class EffectsManager {
       });
     }
 
-    // Radial flying hot sparks
     for (let i = 0; i < 24; i++) {
       const ang = Math.random() * Math.PI * 2;
       const spd = 5.0 + Math.random() * 8.5;
@@ -279,46 +281,38 @@ export class EffectsManager {
       });
     }
 
-    // Shockwave ring
     this.addRing({
       pos: new THREE.Vector3(pos.x, 0.16, pos.z),
       color: 0xf97316,
       startScale: 0.5,
-      endScale: 6.2,
+      endScale: 6.4,
       maxAge: 0.48,
       opacity: 0.95,
       torus: true,
     });
 
-    // Dramatic temporary orange PointLight flash
-    this.addFlashLight(
-      new THREE.Vector3(pos.x, 1.8, pos.z),
-      0xff7b24,
-      14.0,
-      20.0,
-      0.55
-    );
+    this.addFlashLight(new THREE.Vector3(pos.x, 1.8, pos.z), 0xff8a30, 15.0, 22.0, 0.55);
   }
 
-  /** Expanding violet torus shockwaves for the Screamer's sonic lure. */
+  /** Expanding shockwave ring (kept available for alarm/loud-ping pulses). */
   public spawnSonicRing(pos: THREE.Vector3): void {
-    const base = new THREE.Vector3(pos.x, 0.85, pos.z);
+    const base = new THREE.Vector3(pos.x, 0.8, pos.z);
     for (let i = 0; i < 3; i++) {
       this.addRing({
-        pos: new THREE.Vector3(base.x, base.y - i * 0.22, base.z),
+        pos: new THREE.Vector3(base.x, base.y - i * 0.2, base.z),
         color: i === 0 ? 0xe879f9 : 0xc084fc,
         startScale: 0.35 + i * 0.35,
-        endScale: 8.5 - i * 1.1,
-        maxAge: 0.85 + i * 0.18,
-        opacity: 0.92 - i * 0.18,
+        endScale: 7.8 - i * 1.0,
+        maxAge: 0.8 + i * 0.16,
+        opacity: 0.88 - i * 0.18,
         torus: true,
-        riseSpeed: 0.35,
+        riseSpeed: 0.3,
       });
     }
-    this.addFlashLight(new THREE.Vector3(pos.x, 1.5, pos.z), 0xc084fc, 5.5, 11, 0.45);
+    this.addFlashLight(new THREE.Vector3(pos.x, 1.5, pos.z), 0xc084fc, 5.0, 10, 0.42);
   }
 
-  /** Emerald (or cyan-emerald for legless Crawler conversion) particle pop on bite/infection. */
+  /** Emerald (or cyan-emerald for legless Crawler) particle pop on bite conversion or cache loot. */
   public spawnBiteBurst(pos: THREE.Vector3, isCrawler = false): void {
     const primary = isCrawler ? 0x38bdf8 : 0x4ade80;
     const secondary = isCrawler ? 0x4ade80 : 0x22c55e;
@@ -347,16 +341,16 @@ export class EffectsManager {
       pos: new THREE.Vector3(pos.x, 0.14, pos.z),
       color: primary,
       startScale: 0.25,
-      endScale: 2.4,
+      endScale: 2.5,
       maxAge: 0.46,
       opacity: 0.9,
       torus: true,
     });
 
-    this.addFlashLight(origin, primary, 4.5, 8.5, 0.32);
+    this.addFlashLight(origin, primary, 4.8, 9.0, 0.34);
   }
 
-  /** Bullet tracer line + impact sparks + brief muzzle PointLight (subtle if suppressed, fiery if loud). */
+  /** Bullet tracer line + impact sparks + brief muzzle PointLight. */
   public spawnMuzzleFlash(from: THREE.Vector3, to: THREE.Vector3, loud: boolean): void {
     const geo = new THREE.BufferGeometry().setFromPoints([from.clone(), to.clone()]);
     const mat = new THREE.LineBasicMaterial({
@@ -370,7 +364,6 @@ export class EffectsManager {
     this.fxGroup.add(line);
     this.tracers.push({ line, mat, age: 0, maxAge: loud ? 0.14 : 0.09 });
 
-    // Muzzle flash star puff
     this.addParticle({
       pos: from,
       vel: new THREE.Vector3(0, 0.2, 0),
@@ -385,16 +378,14 @@ export class EffectsManager {
       bounceFloor: false,
     });
 
-    // Brief muzzle PointLight
     this.addFlashLight(
       from,
-      loud ? 0xf59e0b : 0x93c5fd,
-      loud ? 9.5 : 2.2,
-      loud ? 13 : 5,
+      loud ? 0xffbe55 : 0x93c5fd,
+      loud ? 10.0 : 2.4,
+      loud ? 14 : 5.5,
       loud ? 0.14 : 0.08
     );
 
-    // Impact sparks at hit point
     const sparkCount = loud ? 7 : 3;
     for (let i = 0; i < sparkCount; i++) {
       this.addParticle({
@@ -415,28 +406,29 @@ export class EffectsManager {
 
   /** Subtle concentric ground ripple rings when Alpha Z tosses a distraction pebble. */
   public spawnLureRipple(pos: THREE.Vector3): void {
-    const p = new THREE.Vector3(pos.x, 0.09, pos.z);
     this.addRing({
-      pos: p,
+      pos: new THREE.Vector3(pos.x, 0.09, pos.z),
       color: 0x7dd3fc,
       startScale: 0.15,
-      endScale: 2.2,
+      endScale: 2.3,
       maxAge: 0.55,
-      opacity: 0.72,
+      opacity: 0.76,
     });
     this.addRing({
       pos: new THREE.Vector3(pos.x, 0.11, pos.z),
       color: 0xe2e8f0,
       startScale: 0.05,
-      endScale: 1.35,
+      endScale: 1.4,
       maxAge: 0.42,
-      opacity: 0.52,
+      opacity: 0.56,
     });
   }
 
   /**
-   * Renders stylized 3D animated curved dotted/dashed arrows from staging zones to targets
-   * in Blueprint view (matching 02_heist_blueprint_view.jpg).
+   * Glowing curved dotted/dashed Blueprint trajectory arrows matching 02_heist_blueprint_view.jpg:
+   * - Crawler (#38bdf8): bright cyan circular glowing dots arcing smoothly into vents/gates
+   * - Brute (#f97316): vivid amber-orange glowing curved dashes aiming at weak walls
+   * - Normie (#4ade80): crisp emerald glowing dots arcing toward ambush targets
    */
   public setBlueprintArrows(orders: BlueprintOrder[], stagingZones: StagingZoneDef[]): void {
     this.clearBlueprintArrows();
@@ -451,108 +443,83 @@ export class EffectsManager {
       if (!zone) return;
 
       const color = CLASS_HEX[order.zombieClass] ?? 0x4ade80;
-      const start = new THREE.Vector3(zone.x, 0.45, zone.z);
-      const end = new THREE.Vector3(order.targetPos.x, 0.45, order.targetPos.z);
+      const start = new THREE.Vector3(zone.x, 1.35, zone.z);
+      const end = new THREE.Vector3(order.targetPos.x, 1.35, order.targetPos.z);
 
       const dir = new THREE.Vector3().subVectors(end, start);
       const dist = dir.length();
-      if (dist < 0.2) return;
+      if (dist < 0.25) return;
 
-      // Gentle lateral arc so multiple orders from the same zone don't overlap identically
+      // Graceful sweeping lateral curve (matching the curved dotted/dashed arcs in 02_heist_blueprint_view.jpg)
       const perp = new THREE.Vector3(-dir.z, 0, dir.x).normalize();
       const arcSign = idx % 2 === 0 ? 1 : -1;
-      const arcAmt = Math.min(3.0, dist * 0.18) * arcSign * (0.65 + (idx % 3) * 0.25);
+      const arcAmt = Math.min(4.6, Math.max(1.4, dist * 0.24)) * arcSign * (0.72 + (idx % 3) * 0.2);
       const mid = new THREE.Vector3()
         .addVectors(start, end)
         .multiplyScalar(0.5)
         .addScaledVector(perp, arcAmt);
-      mid.y = 0.72;
+      mid.y = 1.65;
 
       const curve = new THREE.QuadraticBezierCurve3(start, mid, end);
 
-      // Faint glowing guide ribbon line
-      const pts = curve.getPoints(28);
-      const lineGeo = new THREE.BufferGeometry().setFromPoints(pts);
-      const lineMat = new THREE.LineBasicMaterial({
-        color,
-        transparent: true,
-        opacity: 0.35,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      });
-      this.blueprintGroup.add(new THREE.Line(lineGeo, lineMat));
+      const isDashed = order.zombieClass === 'brute';
+      const markerGeo = isDashed ? this.dashGeo : this.dotGeo;
+      const markerCount = Math.max(6, Math.min(20, Math.floor(dist * (isDashed ? 0.85 : 1.15))));
 
-      // Animated flowing glowing dots/dashes along the curve
-      const beadCount = Math.max(5, Math.min(18, Math.floor(dist * 1.15)));
-      const beadMat = new THREE.MeshBasicMaterial({
-        color,
-        transparent: true,
-        opacity: 0.95,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      });
-
-      for (let i = 0; i < beadCount; i++) {
-        const bead = new THREE.Mesh(this.sphereGeo, beadMat);
-        bead.scale.set(0.24, 0.14, 0.34);
-        this.blueprintGroup.add(bead);
-        this.blueprintBeads.push({
-          mesh: bead,
-          curve,
-          offset: i / beadCount,
-          speed: order.goCode === 'start' ? 0.42 : 0.28,
-        });
-      }
-
-      // Crisp directional arrowhead at destination
-      const tangent = curve.getTangent(0.98).normalize();
-      const arrowMat = new THREE.MeshBasicMaterial({
+      const glowMat = new THREE.MeshBasicMaterial({
         color,
         transparent: true,
         opacity: 0.96,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       });
-      const arrow = new THREE.Mesh(this.coneGeo, arrowMat);
-      arrow.position.copy(end);
-      arrow.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tangent);
-      this.blueprintGroup.add(arrow);
 
-      // Pulsing ground target reticle ring
-      const reticleMat = new THREE.MeshBasicMaterial({
+      const haloMat = new THREE.MeshBasicMaterial({
         color,
         transparent: true,
-        opacity: 0.85,
-        side: THREE.DoubleSide,
+        opacity: 0.34,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       });
-      const reticle = new THREE.Mesh(this.torusGeo, reticleMat);
-      reticle.rotation.x = -Math.PI / 2;
-      reticle.position.set(end.x, 0.18, end.z);
-      reticle.scale.setScalar(0.85);
-      this.blueprintGroup.add(reticle);
-      this.blueprintPulses.push({ mesh: reticle, baseScale: 0.85, phase: idx * 0.9 });
 
-      // Screamer orders show signature concentric violet sonic lure radius rings
-      if (order.zombieClass === 'screamer') {
-        for (const r of [2.2, 4.2, 6.2]) {
-          const sonicMat = new THREE.MeshBasicMaterial({
-            color: 0xc084fc,
-            transparent: true,
-            opacity: 0.42,
-            side: THREE.DoubleSide,
-            blending: THREE.AdditiveBlending,
-            depthWrite: false,
-          });
-          const sRing = new THREE.Mesh(this.torusGeo, sonicMat);
-          sRing.rotation.x = -Math.PI / 2;
-          sRing.position.set(end.x, 0.2, end.z);
-          sRing.scale.setScalar(r);
-          this.blueprintGroup.add(sRing);
-          this.blueprintPulses.push({ mesh: sRing, baseScale: r, phase: r * 0.7 });
-        }
+      for (let i = 0; i < markerCount; i++) {
+        const marker = new THREE.Mesh(markerGeo, glowMat);
+        marker.renderOrder = 10;
+        this.blueprintGroup.add(marker);
+        this.blueprintMarkers.push({
+          mesh: marker,
+          curve,
+          offset: i / markerCount,
+          speed: order.goCode === 'start' ? 0.38 : 0.26,
+          alignTangent: isDashed,
+        });
       }
+
+      // Sharp glowing arrowhead hovering at the destination
+      const tangent = curve.getTangent(0.97).normalize();
+      const arrow = new THREE.Mesh(this.arrowGeo, glowMat);
+      arrow.position.copy(end);
+      arrow.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tangent);
+      arrow.scale.set(1.0, 1.0, 0.38);
+      arrow.renderOrder = 11;
+      this.blueprintGroup.add(arrow);
+
+      // Soft outer halo ring + crisp inner target reticle on ground
+      const reticle = new THREE.Mesh(this.torusGeo, glowMat);
+      reticle.rotation.x = -Math.PI / 2;
+      reticle.position.set(end.x, 0.22, end.z);
+      reticle.scale.setScalar(0.92);
+      reticle.renderOrder = 10;
+      this.blueprintGroup.add(reticle);
+      this.blueprintPulses.push({ mesh: reticle, baseScale: 0.92, phase: idx * 0.85 });
+
+      const outerHalo = new THREE.Mesh(this.ringGeo, haloMat);
+      outerHalo.rotation.x = -Math.PI / 2;
+      outerHalo.position.set(end.x, 0.18, end.z);
+      outerHalo.scale.setScalar(1.38);
+      outerHalo.renderOrder = 9;
+      this.blueprintGroup.add(outerHalo);
+      this.blueprintPulses.push({ mesh: outerHalo, baseScale: 1.38, phase: idx * 0.85 + 1.2 });
     });
   }
 
@@ -560,9 +527,11 @@ export class EffectsManager {
     const sharedGeos = new Set<THREE.BufferGeometry>([
       this.boxGeo,
       this.sphereGeo,
+      this.dotGeo,
+      this.dashGeo,
       this.ringGeo,
       this.torusGeo,
-      this.coneGeo,
+      this.arrowGeo,
     ]);
     const disposedMats = new Set<THREE.Material>();
 
@@ -580,7 +549,7 @@ export class EffectsManager {
         }
       }
     }
-    this.blueprintBeads.length = 0;
+    this.blueprintMarkers.length = 0;
     this.blueprintPulses.length = 0;
   }
 
@@ -588,7 +557,6 @@ export class EffectsManager {
     const step = Math.min(dt, 0.1);
     this.elapsed += step;
 
-    // Update particles
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
       p.age += step;
@@ -614,10 +582,10 @@ export class EffectsManager {
         p.vel.z *= 0.65;
       }
 
+      const prevT = Math.max(0, t - step / p.maxAge);
       const scaleFactor = THREE.MathUtils.lerp(p.startScale, p.endScale, t);
-      p.mesh.scale.multiplyScalar(
-        scaleFactor / Math.max(0.001, THREE.MathUtils.lerp(p.startScale, p.endScale, Math.max(0, t - step / p.maxAge)))
-      );
+      const prevScale = Math.max(0.001, THREE.MathUtils.lerp(p.startScale, p.endScale, prevT));
+      p.mesh.scale.multiplyScalar(scaleFactor / prevScale);
 
       const mat = p.mesh.material;
       if (mat instanceof THREE.MeshBasicMaterial || mat instanceof THREE.MeshStandardMaterial) {
@@ -625,7 +593,6 @@ export class EffectsManager {
       }
     }
 
-    // Update expanding rings
     for (let i = this.rings.length - 1; i >= 0; i--) {
       const r = this.rings[i];
       r.age += step;
@@ -643,7 +610,6 @@ export class EffectsManager {
       r.mat.opacity = r.baseOpacity * (1 - t);
     }
 
-    // Update temporary point lights
     for (let i = this.lights.length - 1; i >= 0; i--) {
       const item = this.lights[i];
       item.age += step;
@@ -657,7 +623,6 @@ export class EffectsManager {
       item.light.intensity = item.peakIntensity * Math.pow(1 - t, 2);
     }
 
-    // Update muzzle tracers
     for (let i = this.tracers.length - 1; i >= 0; i--) {
       const tr = this.tracers[i];
       tr.age += step;
@@ -672,21 +637,22 @@ export class EffectsManager {
       tr.mat.opacity = (1 - t) * 0.9;
     }
 
-    // Animate Blueprint arrows flowing smoothly toward targets
     const tmpPos = new THREE.Vector3();
     const tmpTan = new THREE.Vector3();
-    for (let i = 0; i < this.blueprintBeads.length; i++) {
-      const b = this.blueprintBeads[i];
-      const u = (b.offset + this.elapsed * b.speed) % 1;
-      b.curve.getPoint(u, tmpPos);
-      b.curve.getTangent(u, tmpTan);
-      b.mesh.position.copy(tmpPos);
-      b.mesh.lookAt(tmpPos.x + tmpTan.x, tmpPos.y + tmpTan.y, tmpPos.z + tmpTan.z);
+    for (let i = 0; i < this.blueprintMarkers.length; i++) {
+      const m = this.blueprintMarkers[i];
+      const u = (m.offset + this.elapsed * m.speed) % 0.94;
+      m.curve.getPoint(u, tmpPos);
+      m.mesh.position.copy(tmpPos);
+      if (m.alignTangent) {
+        m.curve.getTangent(u, tmpTan);
+        m.mesh.lookAt(tmpPos.x + tmpTan.x, tmpPos.y + tmpTan.y, tmpPos.z + tmpTan.z);
+      }
     }
 
     for (let i = 0; i < this.blueprintPulses.length; i++) {
       const p = this.blueprintPulses[i];
-      const pulse = 1 + Math.sin(this.elapsed * 3.4 + p.phase) * 0.08;
+      const pulse = 1 + Math.sin(this.elapsed * 3.4 + p.phase) * 0.09;
       p.mesh.scale.setScalar(p.baseScale * pulse);
     }
   }
@@ -721,9 +687,11 @@ export class EffectsManager {
 
     this.boxGeo.dispose();
     this.sphereGeo.dispose();
+    this.dotGeo.dispose();
+    this.dashGeo.dispose();
     this.ringGeo.dispose();
     this.torusGeo.dispose();
-    this.coneGeo.dispose();
+    this.arrowGeo.dispose();
 
     this.scene.remove(this.fxGroup);
     this.scene.remove(this.blueprintGroup);
@@ -777,17 +745,15 @@ const FOG_FRAGMENT_SHADER = /* glsl */ `
     vec2 uv = (vWorldXZ + uMapSize * 0.5) / uMapSize;
     float rawMask = texture2D(uFogTex, clamp(uv, 0.0, 1.0)).r;
 
-    // Organic drifting dark charcoal-indigo cloud texture
-    float n1 = fbm(vWorldXZ * 0.11 + vec2(uTime * 0.14, uTime * 0.07));
-    float n2 = fbm(vWorldXZ * 0.22 - vec2(uTime * 0.09, -uTime * 0.12));
+    float n1 = fbm(vWorldXZ * 0.095 + vec2(uTime * 0.14, uTime * 0.06));
+    float n2 = fbm(vWorldXZ * 0.19 - vec2(uTime * 0.08, -uTime * 0.11));
     float cloud = mix(n1, n2, 0.5);
 
-    // Soft organic feathered reveal border
-    float fogDensity = smoothstep(0.08, 0.85, rawMask + (cloud - 0.45) * 0.34);
+    float fogDensity = smoothstep(0.08, 0.86, rawMask + (cloud - 0.45) * 0.34);
 
-    vec3 deepSlate = vec3(0.055, 0.086, 0.165);   // #0F172A
-    vec3 mistIndigo = vec3(0.145, 0.205, 0.325);  // subtle moonlit cloud highlights
-    vec3 col = mix(deepSlate, mistIndigo, cloud * 0.72);
+    vec3 deepTwilight = vec3(0.085, 0.125, 0.215);  // moody twilight charcoal-indigo
+    vec3 mistHighlight = vec3(0.195, 0.265, 0.395); // soft moonlit cloud rim
+    vec3 col = mix(deepTwilight, mistHighlight, cloud * 0.74);
 
     float alpha = fogDensity * uOpacity;
     if (alpha < 0.01) discard;
@@ -796,8 +762,8 @@ const FOG_FRAGMENT_SHADER = /* glsl */ `
 `;
 
 /**
- * Rolling dark charcoal-indigo Fog-of-War grid over unscouted compound zones
- * (matches 02_heist_blueprint_view.jpg). Smoothly fades cells open as Alpha Z scouts.
+ * Rolling charcoal-indigo Fog-of-War mist over unscouted wings in Blueprint view
+ * (matches 02_heist_blueprint_view.jpg).
  */
 export class FogOfWarGrid {
   private readonly scene: THREE.Scene;
@@ -806,9 +772,7 @@ export class FogOfWarGrid {
   private readonly cols: number;
   private readonly rows: number;
 
-  /** Target fog value per cell: 1 = unscouted fog, 0 = scouted/clear */
   private readonly targetGrid: Float32Array;
-  /** Current smoothly interpolated fog value per cell */
   private readonly currentGrid: Float32Array;
   private readonly texData: Uint8Array<ArrayBuffer>;
   private readonly dataTex: THREE.DataTexture;
@@ -819,7 +783,7 @@ export class FogOfWarGrid {
   private dirty = true;
   private elapsed = 0;
 
-  constructor(scene: THREE.Scene, mapWidth: number, mapDepth: number, cellSize = 1.5) {
+  constructor(scene: THREE.Scene, mapWidth: number, mapDepth: number, cellSize = 1.6) {
     this.scene = scene;
     this.mapWidth = Math.max(4, mapWidth);
     this.mapDepth = Math.max(4, mapDepth);
@@ -852,17 +816,17 @@ export class FogOfWarGrid {
         uFogTex: { value: this.dataTex },
         uMapSize: { value: new THREE.Vector2(this.mapWidth, this.mapDepth) },
         uTime: { value: 0 },
-        uOpacity: { value: 0.92 },
+        uOpacity: { value: 0.90 },
       },
       transparent: true,
       depthWrite: false,
     });
 
-    const geo = new THREE.PlaneGeometry(this.mapWidth + 6, this.mapDepth + 6);
+    const geo = new THREE.PlaneGeometry(this.mapWidth + 8, this.mapDepth + 8);
     geo.rotateX(-Math.PI / 2);
 
     this.plane = new THREE.Mesh(geo, this.material);
-    this.plane.position.y = 4.6;
+    this.plane.position.y = 5.6;
     this.plane.renderOrder = 8;
     this.plane.visible = false;
     this.scene.add(this.plane);
@@ -886,7 +850,6 @@ export class FogOfWarGrid {
         const dSq = dx * dx + dz * dz;
         if (dSq <= rSq) {
           const idx = r * this.cols + c;
-          // Soft feathered edge near perimeter of vision radius
           const norm = Math.sqrt(dSq) / Math.max(0.01, radius);
           const targetVal = norm < 0.72 ? 0 : (norm - 0.72) / 0.28;
           if (targetVal < this.targetGrid[idx]) {

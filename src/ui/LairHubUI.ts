@@ -8,56 +8,22 @@ import type {
   ZombieClass,
   ZombieClassSpec,
 } from '../types';
+import { CLASS_COLOR, CLASS_NAME, CLASS_TAG, classIcon, iconSvg } from './icons';
 
 export interface LairHubCallbacks {
   onBackToMenu: () => void;
   onTabChange?: (tab: LairTab) => void;
   onLaunchMission: (levelId: string, squad: HordeCounts) => void;
-  onEvolveZombie: (targetClass: Exclude<ZombieClass, 'shambler'>) => void;
+  onEvolveZombie: (targetClass: 'crawler' | 'brute') => void;
   onBuyUpgrade: (upgradeId: string) => void;
   onEquipWeapon: (weaponId: WeaponId) => void;
   onDismissZombie: (zombieClass: ZombieClass) => void;
 }
 
-const ALL_CLASSES: ZombieClass[] = ['shambler', 'runner', 'brute', 'crawler', 'screamer'];
-const EVOLVABLE_CLASSES: Array<Exclude<ZombieClass, 'shambler'>> = [
-  'runner',
-  'brute',
-  'crawler',
-  'screamer',
-];
+const ALL_CLASSES: ZombieClass[] = ['normie', 'crawler', 'brute'];
+const EVOLVABLE_CLASSES: Array<'crawler' | 'brute'> = ['crawler', 'brute'];
 
-const FALLBACK_COLORS: Record<ZombieClass, string> = {
-  shambler: '#22c55e',
-  runner: '#facc15',
-  brute: '#f97316',
-  crawler: '#38bdf8',
-  screamer: '#c084fc',
-};
-
-const FALLBACK_NAMES: Record<ZombieClass, string> = {
-  shambler: 'Shambler',
-  runner: 'Runner',
-  brute: 'Brute',
-  crawler: 'Crawler (Legless)',
-  screamer: 'Screamer',
-};
-
-const CLASS_GLYPHS: Record<ZombieClass, string> = {
-  shambler: '🧟',
-  runner: '⚡',
-  brute: '🧱',
-  crawler: '🕳',
-  screamer: '🔊',
-};
-
-const WEAPON_LABELS: Record<WeaponId, { name: string; note: string }> = {
-  none: { name: 'UNARMED', note: 'Silent Bite Only' },
-  pistol: { name: 'SUPPRESSED PISTOL', note: 'Quiet Precision' },
-  shotgun: { name: 'TRENCH SHOTGUN', note: 'Loud Close Blast' },
-};
-
-function escapeHtml(text: string): string {
+function esc(text: string): string {
   return text
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -77,13 +43,7 @@ export class LairHubUI {
 
   private activeTab: LairTab = 'war_table';
   private selectedLevelId: string | null = null;
-  private selectedSquad: HordeCounts = {
-    shambler: 0,
-    runner: 0,
-    brute: 0,
-    crawler: 0,
-    screamer: 0,
-  };
+  private selectedSquad: HordeCounts = { normie: 0, crawler: 0, brute: 0 };
   private squadInitialized = false;
   private visible = false;
 
@@ -168,86 +128,88 @@ export class LairHubUI {
     }
   }
 
-  private getTotalHorde(counts: HordeCounts): number {
-    return (
-      counts.shambler + counts.runner + counts.brute + counts.crawler + counts.screamer
-    );
+  private totalOf(counts: HordeCounts): number {
+    return counts.normie + counts.crawler + counts.brute;
   }
 
-  private getUpkeepFor(counts: HordeCounts): number {
-    let total = 0;
+  private upkeepOf(counts: HordeCounts): number {
+    let sum = 0;
     for (const cls of ALL_CLASSES) {
-      const unitUpkeep = this.specMap.get(cls)?.upkeep ?? 1;
-      total += counts[cls] * unitUpkeep;
+      sum += counts[cls] * (this.specMap.get(cls)?.upkeep ?? 1);
     }
-    return total;
+    return sum;
   }
 
-  private getClassColor(cls: ZombieClass): string {
-    return this.specMap.get(cls)?.color ?? FALLBACK_COLORS[cls];
+  private colorOf(cls: ZombieClass): string {
+    return this.specMap.get(cls)?.color ?? CLASS_COLOR[cls];
   }
 
-  private getClassName(cls: ZombieClass): string {
-    return this.specMap.get(cls)?.name ?? FALLBACK_NAMES[cls];
+  private nameOf(cls: ZombieClass): string {
+    return this.specMap.get(cls)?.name ?? CLASS_NAME[cls];
+  }
+
+  private tagOf(cls: ZombieClass): string {
+    return this.specMap.get(cls)?.shortTag ?? CLASS_TAG[cls];
   }
 
   private render(): void {
     if (!this.save) return;
 
-    const totalHorde = this.getTotalHorde(this.save.roster);
-    const totalUpkeep = this.getUpkeepFor(this.save.roster);
-    const upkeepDanger = totalUpkeep > this.save.supplies;
+    const totalHorde = this.totalOf(this.save.roster);
+    const totalUpkeep = this.upkeepOf(this.save.roster);
+    const overCap = totalUpkeep > this.save.supplies;
 
     this.root.innerHTML = `
-      <div class="az-panel az-lair-topbar">
-        <div style="display:flex;align-items:center;gap:8px;min-width:0;">
-          <button type="button" class="az-btn az-btn-sm az-btn-ghost" data-action="back-menu">← MENU</button>
-          <div class="az-lair-resources">
-            <div class="az-res-chip" title="Supplies">
-              <span style="color:var(--az-amber);">▣</span>
-              <span class="az-mono">${this.save.supplies}</span>
-              <span style="font-size:10px;color:var(--az-text-muted);">SUP</span>
-            </div>
-            <div class="az-res-chip" title="Mutagen">
-              <span style="color:var(--az-emerald-bright);">⚗</span>
-              <span class="az-mono">${this.save.mutagen}</span>
-              <span style="font-size:10px;color:var(--az-text-muted);">MUT</span>
-            </div>
-            <div class="az-res-chip" title="Total Horde Roster">
-              <span style="color:var(--az-cyan);">☠</span>
-              <span class="az-mono">${totalHorde}</span>
-              <span style="font-size:10px;color:var(--az-text-muted);">HORDE</span>
-            </div>
-            <div class="az-res-chip ${upkeepDanger ? 'az-warn' : ''}" title="Supplies consumed per raid">
-              <span>🍖</span>
-              <span class="az-mono">${totalUpkeep}/RAID</span>
-            </div>
+      <header class="az-plate az-lair-topbar">
+        <div class="az-res-strip">
+          <button type="button" class="az-btn az-btn-sm az-btn-ghost" data-action="back-menu" aria-label="Menu" style="padding:0;width:36px;">
+            ${iconSvg('menu', 17)}
+          </button>
+          <div class="az-res-pill" title="Supplies">
+            <span style="color:var(--az-brass);display:flex;">${iconSvg('crate', 15)}</span>
+            <span class="az-mono">${this.save.supplies}</span>
+          </div>
+          <div class="az-res-pill" title="Mutagen">
+            <span style="color:var(--az-emerald);display:flex;">${iconSvg('flask', 15)}</span>
+            <span class="az-mono">${this.save.mutagen}</span>
+          </div>
+          <div class="az-res-pill ${overCap ? 'az-warn' : ''}" title="Horde &amp; Upkeep">
+            <span style="color:var(--az-ink-dim);display:flex;">${iconSvg('horde', 15)}</span>
+            <span class="az-mono">${totalHorde}</span>
+            <span class="az-mono" style="font-size:10px;opacity:0.78;">-${totalUpkeep}/raid</span>
           </div>
         </div>
 
-        <div class="az-lair-tabs">
+        <nav class="az-lair-tabs">
           <button type="button" class="az-tab-btn ${this.activeTab === 'war_table' ? 'az-active' : ''}" data-tab="war_table">
-            WAR TABLE
+            ${iconSvg('map', 15)}
+            <span>MAP</span>
           </button>
           <button type="button" class="az-tab-btn ${this.activeTab === 'mutagen_bench' ? 'az-active' : ''}" data-tab="mutagen_bench">
-            MUTAGEN BENCH
+            ${iconSvg('bench', 15)}
+            <span>BENCH</span>
           </button>
           <button type="button" class="az-tab-btn ${this.activeTab === 'roster' ? 'az-active' : ''}" data-tab="roster">
-            ROSTER &amp; UPKEEP
+            ${iconSvg('horde', 15)}
+            <span>HORDE</span>
           </button>
-        </div>
-      </div>
+        </nav>
+      </header>
 
-      <div class="az-lair-content">
+      <main class="az-lair-main">
         ${this.activeTab === 'war_table' ? this.renderWarTable() : ''}
         ${this.activeTab === 'mutagen_bench' ? this.renderMutagenBench() : ''}
-        ${this.activeTab === 'roster' ? this.renderRosterTab() : ''}
-      </div>
+        ${this.activeTab === 'roster' ? this.renderHordeTab() : ''}
+      </main>
 
-      <div class="az-radio-ticker">
-        <span class="az-radio-tag">📻 VALLEY RADIO</span>
-        <span class="az-radio-msg">${escapeHtml(this.save.lastRadioTicker || 'Static on the emergency frequency. The suburbs are quiet... for now.')}</span>
-      </div>
+      ${
+        this.save.lastRadioTicker
+          ? `<footer class="az-radio-bar">
+              <span style="color:var(--az-brass);display:flex;">${iconSvg('radio', 14)}</span>
+              <span class="az-radio-text">${esc(this.save.lastRadioTicker)}</span>
+            </footer>`
+          : ''
+      }
     `;
 
     this.bindHandlers();
@@ -255,32 +217,36 @@ export class LairHubUI {
 
   private renderWarTable(): string {
     if (!this.save) return '';
-    const selectedLevel =
+    const selected =
       this.levels.find((l) => l.id === this.selectedLevelId) ?? this.levels[0] ?? null;
 
-    const strongholds = this.levels.filter((l) => !l.isStragglerHunt).sort((a, b) => a.order - b.order);
-    const roadPoints = strongholds.map((l) => `${l.mapPin.x},${l.mapPin.y}`).join(' ');
+    const strongholds = this.levels
+      .filter((l) => !l.isStragglerHunt)
+      .sort((a, b) => a.order - b.order);
+    const yarnPoints = strongholds.map((l) => `${l.mapPin.x},${l.mapPin.y}`).join(' ');
 
     const pinsHtml = this.levels
       .map((lvl) => {
         const rec = this.save?.records[lvl.id];
         const cleared = Boolean(rec?.cleared);
-        const isSelected = selectedLevel?.id === lvl.id;
+        const isSel = selected?.id === lvl.id;
         const isHunt = Boolean(lvl.isStragglerHunt);
-        const label = isHunt ? 'HUNT' : rec?.bestGrade ? rec.bestGrade : `${lvl.order}`;
+        const nodeText = isHunt ? '+' : rec?.bestGrade ? rec.bestGrade : `${lvl.order}`;
+        const label = lvl.shortName || lvl.name;
+
         return `
           <button
             type="button"
-            class="az-map-pin ${isHunt ? 'az-hunt' : ''} ${cleared ? 'az-cleared' : ''} ${isSelected ? 'az-selected' : ''}"
+            class="az-map-pin ${isHunt ? 'az-hunt' : ''} ${cleared ? 'az-cleared' : ''} ${isSel ? 'az-selected' : ''}"
             style="left:${lvl.mapPin.x}%;top:${lvl.mapPin.y}%;"
-            data-pin-id="${escapeHtml(lvl.id)}"
-            title="${escapeHtml(lvl.name)}"
+            data-pin-id="${esc(lvl.id)}"
+            title="${esc(lvl.name)}"
           >
-            <div class="az-pin-node">
-              <span>${escapeHtml(label)}</span>
-              ${lvl.nemesisId ? `<span class="az-pin-nemesis" title="Nemesis Commander">!</span>` : ''}
+            <div class="az-pin-head">
+              <span>${esc(nodeText)}</span>
+              ${lvl.nemesisId ? `<span class="az-pin-skull">${iconSvg('skull', 10)}</span>` : ''}
             </div>
-            <span class="az-pin-label">${escapeHtml(lvl.name)}</span>
+            <span class="az-pin-name">${esc(label)}</span>
           </button>
         `;
       })
@@ -289,153 +255,125 @@ export class LairHubUI {
     return `
       <div class="az-wartable-map">
         <svg class="az-wartable-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-          <path d="M 0 64 Q 28 54 52 50 T 100 32" fill="none" stroke="rgba(56,189,248,0.22)" stroke-width="2.4" />
-          <line x1="50" y1="0" x2="50" y2="100" stroke="rgba(148,163,184,0.18)" stroke-width="0.4" stroke-dasharray="2 2" />
+          <path d="M 0 68 Q 30 56 54 50 T 100 30" fill="none" stroke="rgba(148,163,184,0.14)" stroke-width="2.2" />
+          <line x1="50" y1="0" x2="50" y2="100" stroke="rgba(226,232,240,0.08)" stroke-width="0.4" stroke-dasharray="2 2" />
           ${
-            roadPoints
-              ? `<polyline points="${roadPoints}" fill="none" stroke="rgba(245,158,11,0.38)" stroke-width="0.7" stroke-dasharray="1.8 1.4" />`
+            yarnPoints
+              ? `<polyline points="${yarnPoints}" fill="none" stroke="rgba(239,68,68,0.48)" stroke-width="0.7" stroke-dasharray="1.6 1.2" />`
               : ''
           }
         </svg>
-        <div class="az-region-label" style="left:12px;top:10px;">REGION 1 // SUBURBAN FRINGE</div>
-        <div class="az-region-label" style="right:12px;top:10px;color:rgba(249,115,22,0.72);">REGION 2 // FORTIFIED VALLEY</div>
+        <div class="az-region-stamp" style="left:12px;top:9px;">R1 // FRINGE</div>
+        <div class="az-region-stamp" style="right:12px;top:9px;color:rgba(249,115,22,0.52);">R2 // VALLEY</div>
         ${pinsHtml}
       </div>
 
-      ${selectedLevel ? this.renderBriefingDrawer(selectedLevel) : ''}
+      ${selected ? this.renderTargetCard(selected) : ''}
     `;
   }
 
-  private renderBriefingDrawer(level: LevelDef): string {
+  private renderTargetCard(level: LevelDef): string {
     if (!this.save) return '';
-
     const rec = this.save.records[level.id];
+    const deployTotal = this.totalOf(this.selectedSquad);
+    const isSolo = deployTotal === 0;
     const counters = this.save.adaptation.activeCounters;
-    const deployTotal = this.getTotalHorde(this.selectedSquad);
-    const isSoloSelected = deployTotal === 0;
+    const nemesisName =
+      level.nemesisId === 'dale' ? 'DALE' : level.nemesisId === 'mara' ? 'MARA' : null;
 
-    let nemesisHtml = '';
-    if (level.nemesisId === 'dale') {
-      const status = this.save.adaptation.daleStatus;
-      nemesisHtml = `
-        <div class="az-nemesis-box">
-          ⚠ NEMESIS: DALE VANCE (NEIGHBORHOOD WATCH CAPTAIN) —
-          ${status === 'bitten' ? 'INFECTED' : status === 'escaped' ? 'ESCAPED & FORTIFIED' : 'ON PATROL'}
-        </div>
-      `;
-    } else if (level.nemesisId === 'mara') {
-      const status = this.save.adaptation.maraStatus;
-      nemesisHtml = `
-        <div class="az-nemesis-box">
-          ⚠ NEMESIS: LT. MARA KESS (VALLEY TACTICAL COMMAND) —
-          ${status === 'bitten' ? 'INFECTED' : 'HIGH ALERT'}
-        </div>
-      `;
-    }
-
-    const recommendedHtml = level.recommendedClasses
-      .map((cls) => {
-        const color = this.getClassColor(cls);
-        return `<span class="az-pill" style="border-color:${color};color:${color};font-size:10px;">${CLASS_GLYPHS[cls]} ${escapeHtml(this.getClassName(cls))}</span>`;
-      })
-      .join('');
-
-    const countersHtml =
-      counters.length > 0
-        ? `
-          <div>
-            <div class="az-bp-section-title" style="color:var(--az-amber);">HUMANS LEARNED // ACTIVE COUNTERS</div>
-            <div style="display:flex;flex-wrap:wrap;gap:4px;">
-              ${counters.map((c) => `<span class="az-counter-pill">${escapeHtml(c)}</span>`).join('')}
-            </div>
-          </div>
-        `
-        : '';
-
-    const squadRowsHtml = ALL_CLASSES.map((cls) => {
+    const deployCells = ALL_CLASSES.map((cls) => {
       const owned = this.save?.roster[cls] ?? 0;
       const chosen = this.selectedSquad[cls];
-      const color = this.getClassColor(cls);
+      const color = this.colorOf(cls);
       return `
-        <div class="az-squad-row">
-          <div style="display:flex;align-items:center;gap:6px;min-width:0;">
-            <span class="az-dot" style="background:${color};"></span>
-            <span style="font-size:12px;font-weight:700;color:${owned > 0 ? 'var(--az-text)' : 'var(--az-text-muted)'};">
-              ${escapeHtml(this.getClassName(cls))}
-            </span>
-          </div>
-          <div class="az-stepper">
-            <button type="button" class="az-stepper-btn" data-sq-dec="${cls}" ${chosen <= 0 ? 'disabled' : ''}>−</button>
-            <span class="az-mono" style="min-width:40px;text-align:center;font-size:12px;font-weight:800;">${chosen}/${owned}</span>
-            <button type="button" class="az-stepper-btn" data-sq-inc="${cls}" ${chosen >= owned ? 'disabled' : ''}>+</button>
+        <div class="az-deploy-cell" style="border-top:2px solid ${color};">
+          <span style="color:${color};display:flex;">${classIcon(cls, 20)}</span>
+          <span class="az-mono" style="font-size:11px;font-weight:800;">${chosen}/${owned}</span>
+          <div class="az-mini-step">
+            <button type="button" data-sq-dec="${cls}" ${chosen <= 0 ? 'disabled' : ''}>−</button>
+            <button type="button" data-sq-inc="${cls}" ${chosen >= owned ? 'disabled' : ''}>+</button>
           </div>
         </div>
       `;
     }).join('');
 
     return `
-      <aside class="az-panel az-briefing-drawer">
-        <div class="az-briefing-body az-scroll">
-          <div>
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
-              <span style="font-size:10px;font-weight:800;letter-spacing:0.1em;color:${
-                level.isStragglerHunt ? 'var(--az-yellow)' : 'var(--az-moonlight)'
-              };">
-                ${level.isStragglerHunt ? 'STRAGGLER AMBUSH HUNT' : `REGION ${level.region} • ${escapeHtml(level.regionName)}`}
-              </span>
-              <div style="display:flex;gap:4px;">
-                ${level.soloFriendly ? `<span class="az-pill" style="border-color:var(--az-cyan);color:var(--az-cyan);font-size:9px;">SOLO-FRIENDLY</span>` : ''}
-                ${rec?.bestGrade ? `<span class="az-pill" style="border-color:var(--az-emerald);color:var(--az-emerald-bright);font-size:9px;">BEST ${rec.bestGrade}</span>` : ''}
+      <aside class="az-plate az-target-card">
+        <div class="az-target-body az-scroll">
+          <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:6px;">
+            <div>
+              <h2 style="margin:0;font-size:16px;font-weight:900;letter-spacing:0.05em;">${esc(level.shortName || level.name)}</h2>
+              <div style="display:flex;align-items:center;gap:6px;margin-top:4px;flex-wrap:wrap;">
+                <span class="az-tag" style="color:var(--az-brass);border-color:rgba(245,158,11,0.35);">
+                  ${iconSvg('crate', 11)} +${level.rewardSupplies}
+                </span>
+                <span class="az-tag" style="color:var(--az-emerald);border-color:rgba(74,222,128,0.35);">
+                  ${iconSvg('flask', 11)} +${level.rewardMutagen}
+                </span>
+                ${
+                  level.soloFriendly
+                    ? `<span class="az-tag" style="color:var(--az-cyan);border-color:rgba(56,189,248,0.35);" title="Solo-Friendly">${iconSvg('solo', 11)}</span>`
+                    : ''
+                }
+                ${
+                  nemesisName
+                    ? `<span class="az-tag" style="color:#fecaca;border-color:rgba(239,68,68,0.55);background:rgba(127,29,29,0.45);">${iconSvg('skull', 11)} ${nemesisName}</span>`
+                    : ''
+                }
+                ${
+                  rec?.bestGrade
+                    ? `<span class="az-tag" style="color:var(--az-emerald);border-color:rgba(74,222,128,0.5);">${rec.bestGrade}</span>`
+                    : ''
+                }
               </div>
             </div>
-            <h2 style="margin:4px 0 2px;font-size:16px;font-weight:900;">${escapeHtml(level.name)}</h2>
-            <div style="font-size:12px;color:var(--az-text-muted);">${escapeHtml(level.subtitle)}</div>
           </div>
 
-          <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            <span class="az-pill" style="color:var(--az-amber);border-color:rgba(249,115,22,0.45);">+${level.rewardSupplies} SUPPLIES</span>
-            <span class="az-pill" style="color:var(--az-emerald-bright);border-color:rgba(34,197,94,0.45);">+${level.rewardMutagen} MUTAGEN</span>
-            ${
-              level.unlocksWeaponNote
-                ? `<span class="az-pill" style="color:var(--az-yellow);border-color:rgba(250,204,21,0.45);">🔫 ${escapeHtml(level.unlocksWeaponNote)}</span>`
-                : ''
-            }
+          ${
+            counters.length > 0
+              ? `<div style="display:flex;flex-wrap:wrap;gap:4px;">
+                  ${counters
+                    .map(
+                      (c) =>
+                        `<span class="az-tag" style="color:#fed7aa;border-color:rgba(249,115,22,0.4);background:rgba(124,45,18,0.36);">${iconSvg('alert', 10)} ${esc(c)}</span>`
+                    )
+                    .join('')}
+                </div>`
+              : ''
+          }
+
+          <div style="font-size:11px;color:var(--az-ink-dim);line-height:1.35;">
+            ${esc(level.briefingLine)}
           </div>
 
-          ${nemesisHtml}
-          ${countersHtml}
-
-          <div style="font-size:12px;color:var(--az-text-dim);">${escapeHtml(level.briefingLine)}</div>
-
-          <div class="az-alpha-quote">
-            <strong style="color:var(--az-emerald-bright);font-style:normal;">ALPHA Z:</strong>
-            “${escapeHtml(level.alphaComment)}”
-          </div>
-
-          <div>
-            <div class="az-bp-section-title">RECOMMENDED SPECIALISTS</div>
-            <div style="display:flex;flex-wrap:wrap;gap:5px;">${recommendedHtml}</div>
-          </div>
-
-          <div class="az-squad-picker">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
-              <span class="az-bp-section-title" style="margin:0;">DEPLOY SQUAD (${deployTotal})</span>
-              <div style="display:flex;gap:5px;">
-                <button type="button" class="az-btn az-btn-sm az-btn-ghost" data-action="squad-all" style="min-height:30px;padding:0 8px;font-size:10px;">
-                  MAX
-                </button>
-                <button type="button" class="az-btn az-btn-sm ${isSoloSelected ? 'az-btn-cyan' : 'az-btn-ghost'}" data-action="squad-solo" style="min-height:30px;padding:0 8px;font-size:10px;">
-                  DEPLOY SOLO (0 ZOMBIES)
-                </button>
-              </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:2px;">
+            <div style="display:flex;align-items:center;gap:4px;">
+              ${level.recommendedClasses
+                .map(
+                  (cls) =>
+                    `<span style="color:${this.colorOf(cls)};display:flex;" title="${esc(this.nameOf(cls))}">${classIcon(cls, 15)}</span>`
+                )
+                .join('')}
             </div>
-            ${squadRowsHtml}
+            <div style="display:flex;gap:4px;">
+              <button type="button" class="az-btn az-btn-sm ${isSolo ? 'az-btn-brass' : 'az-btn-ghost'}" data-action="squad-solo" style="min-height:28px;padding:0 8px;font-size:10px;">
+                ${iconSvg('solo', 12)} SOLO
+              </button>
+              <button type="button" class="az-btn az-btn-sm az-btn-ghost" data-action="squad-all" style="min-height:28px;padding:0 8px;font-size:10px;">
+                ALL
+              </button>
+            </div>
+          </div>
+
+          <div class="az-deploy-grid">
+            ${deployCells}
           </div>
         </div>
 
-        <div class="az-briefing-footer">
-          <button type="button" class="az-btn az-btn-primary" data-action="launch-mission" style="width:100%;">
-            ${isSoloSelected ? 'APPROACH BASE SOLO ▶' : `APPROACH BASE (${deployTotal} HORDE) ▶`}
+        <div class="az-target-footer">
+          <button type="button" class="az-btn az-btn-go" data-action="launch-mission" style="width:100%;">
+            ${iconSvg('play', 15)}
+            <span>${isSolo ? 'GO SOLO' : `GO (${deployTotal})`}</span>
           </button>
         </div>
       </aside>
@@ -444,67 +382,61 @@ export class LairHubUI {
 
   private renderMutagenBench(): string {
     if (!this.save) return '';
+    const normies = this.save.roster.normie;
 
-    const shamblers = this.save.roster.shambler;
-
-    const evoCards = EVOLVABLE_CLASSES.map((cls) => {
+    const evoTiles = EVOLVABLE_CLASSES.map((cls) => {
       const spec = this.specMap.get(cls);
-      const color = this.getClassColor(cls);
-      const name = this.getClassName(cls);
-      const cost = spec?.evolveMutagenCost ?? 2;
-      const upkeep = spec?.upkeep ?? 1;
-      const role = spec?.role ?? '';
-      const quirk = spec?.quirk ?? '';
+      const color = this.colorOf(cls);
+      const cost = spec?.evolveMutagenCost ?? (cls === 'crawler' ? 20 : 30);
       const owned = this.save?.roster[cls] ?? 0;
-      const canEvolve = shamblers >= 1 && (this.save?.mutagen ?? 0) >= cost;
+      const canEvolve = normies >= 1 && (this.save?.mutagen ?? 0) >= cost;
 
       return `
-        <div class="az-evo-card" style="border-left-color:${color};">
-          <div style="min-width:0;flex:1;">
-            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-              <span style="font-size:14px;">${CLASS_GLYPHS[cls]}</span>
-              <span style="font-weight:900;font-size:13px;color:${color};">${escapeHtml(name)}</span>
-              <span class="az-pill" style="font-size:10px;">OWNED: ${owned}</span>
-              <span class="az-pill" style="font-size:10px;color:var(--az-amber);">🍖 ${upkeep}/RAID</span>
-            </div>
-            <div style="font-size:11px;color:var(--az-text);margin-top:3px;font-weight:600;">${escapeHtml(role)}</div>
-            ${quirk ? `<div style="font-size:11px;color:var(--az-text-muted);margin-top:2px;">${escapeHtml(quirk)}</div>` : ''}
+        <div class="az-evo-tile" style="border-top-color:${color};">
+          <div style="display:flex;align-items:center;justify-content:space-between;width:100%;">
+            <span class="az-tag" style="color:${color};border-color:${color};">${esc(this.tagOf(cls))}</span>
+            <span class="az-mono" style="font-size:11px;font-weight:800;color:var(--az-ink-dim);">×${owned}</span>
           </div>
+          <div style="color:${color};padding:4px 0;">${classIcon(cls, 42)}</div>
+          <div style="font-size:13px;font-weight:900;letter-spacing:0.08em;text-transform:uppercase;">${esc(this.nameOf(cls))}</div>
           <button
             type="button"
-            class="az-btn az-btn-sm ${canEvolve ? 'az-btn-primary' : ''}"
+            class="az-btn az-btn-sm ${canEvolve ? 'az-btn-go' : ''}"
             data-evolve="${cls}"
             ${canEvolve ? '' : 'disabled'}
-            style="flex-shrink:0;"
+            style="width:100%;"
           >
-            EVOLVE (${cost} ⚗)
+            ${iconSvg('flask', 13)} ${cost}
           </button>
         </div>
       `;
     }).join('');
 
-    const weapons: WeaponId[] = ['none', 'pistol', 'shotgun'];
-    const firearmStrip = weapons
-      .map((wid) => {
-        const unlocked = wid === 'none' || Boolean(this.save?.unlockedWeapons.includes(wid));
-        const equipped = this.save?.equippedWeapon === wid;
-        const info = WEAPON_LABELS[wid];
+    const weapons: Array<{ id: WeaponId; label: string; icon: 'bite' | 'pistol' | 'shotgun' }> = [
+      { id: 'none', label: 'BITE', icon: 'bite' },
+      { id: 'pistol', label: 'PISTOL', icon: 'pistol' },
+      { id: 'shotgun', label: 'SHOTGUN', icon: 'shotgun' },
+    ];
+
+    const weaponBtns = weapons
+      .map((w) => {
+        const unlocked = w.id === 'none' || Boolean(this.save?.unlockedWeapons.includes(w.id));
+        const equipped = this.save?.equippedWeapon === w.id;
         return `
           <button
             type="button"
-            class="az-btn az-btn-sm ${equipped ? 'az-btn-primary' : unlocked ? 'az-btn-cyan' : 'az-btn-ghost'}"
-            data-equip-weapon="${wid}"
+            class="az-btn az-btn-sm ${equipped ? 'az-btn-brass' : 'az-btn-ghost'}"
+            data-equip-weapon="${w.id}"
             ${unlocked ? '' : 'disabled'}
-            style="flex:1;min-width:120px;flex-direction:column;gap:1px;padding:4px 8px;"
           >
-            <span>${equipped ? '✓ ' : ''}${info.name}</span>
-            <span style="font-size:9px;opacity:0.8;">${unlocked ? info.note : 'LOCKED'}</span>
+            ${iconSvg(w.icon, 15)}
+            <span>${w.label}</span>
           </button>
         `;
       })
       .join('');
 
-    const upgradeCards = this.upgrades
+    const upgTiles = this.upgrades
       .map((upg) => {
         const owned = Boolean(this.save?.upgrades.includes(upg.id));
         const reqMet =
@@ -514,35 +446,22 @@ export class LairHubUI {
           (this.save?.mutagen ?? 0) >= upg.mutagenCost;
         const canBuy = !owned && reqMet && canAfford;
 
-        const catColor =
-          upg.category === 'firearm'
-            ? 'var(--az-amber)'
-            : upg.category === 'optics'
-              ? 'var(--az-cyan)'
-              : upg.category === 'stealth'
-                ? 'var(--az-violet)'
-                : 'var(--az-emerald)';
-
-        const costParts: string[] = [];
-        if (upg.supplyCost > 0) costParts.push(`${upg.supplyCost} SUP`);
-        if (upg.mutagenCost > 0) costParts.push(`${upg.mutagenCost} MUT`);
-
         return `
-          <div class="az-upg-card" style="border-left-color:${catColor};">
-            <div style="min-width:0;flex:1;">
-              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                <span style="font-weight:800;font-size:13px;">${escapeHtml(upg.name)}</span>
-                <span class="az-pill" style="font-size:9px;color:${catColor};border-color:${catColor};">${escapeHtml(upg.category)}</span>
+          <div class="az-upg-tile ${owned ? 'az-owned' : ''}">
+            <div>
+              <div style="font-size:12px;font-weight:900;letter-spacing:0.04em;">${esc(upg.name)}</div>
+              <div style="font-size:10px;font-weight:800;color:var(--az-emerald);letter-spacing:0.06em;margin-top:2px;">
+                ${esc(upg.statTag)}
               </div>
-              <div style="font-size:11px;color:var(--az-text-muted);margin-top:3px;">${escapeHtml(upg.description)}</div>
             </div>
             ${
               owned
-                ? `<span class="az-pill" style="border-color:var(--az-emerald);color:var(--az-emerald-bright);">OWNED ✓</span>`
+                ? `<span class="az-tag" style="color:var(--az-emerald);border-color:rgba(74,222,128,0.45);justify-content:center;">OWNED</span>`
                 : !reqMet
-                  ? `<span class="az-pill" style="color:var(--az-text-muted);">LOCKED</span>`
-                  : `<button type="button" class="az-btn az-btn-sm ${canBuy ? 'az-btn-cyan' : ''}" data-buy-upgrade="${escapeHtml(upg.id)}" ${canBuy ? '' : 'disabled'}>
-                      ${costParts.join(' + ') || 'FREE'}
+                  ? `<span class="az-tag" style="color:var(--az-ink-muted);justify-content:center;">LOCKED</span>`
+                  : `<button type="button" class="az-btn az-btn-sm ${canBuy ? 'az-btn-brass' : ''}" data-buy-upgrade="${esc(upg.id)}" ${canBuy ? '' : 'disabled'} style="width:100%;">
+                      ${upg.supplyCost > 0 ? `<span style="display:inline-flex;align-items:center;gap:3px;">${iconSvg('crate', 12)}${upg.supplyCost}</span>` : ''}
+                      ${upg.mutagenCost > 0 ? `<span style="display:inline-flex;align-items:center;gap:3px;">${iconSvg('flask', 12)}${upg.mutagenCost}</span>` : ''}
                     </button>`
             }
           </div>
@@ -551,92 +470,94 @@ export class LairHubUI {
       .join('');
 
     return `
-      <div class="az-bench-grid">
-        <section class="az-panel az-bench-col">
-          <div class="az-section-hdr">
-            <span>EVOLVE SHAMBLERS</span>
-            <span class="az-mono" style="color:var(--az-emerald-bright);">BASE SHAMBLERS: ${shamblers}</span>
+      <div class="az-bench-layout">
+        <section class="az-plate az-bench-pane">
+          <div class="az-pane-hdr">
+            <span>EVOLVE</span>
+            <span class="az-mono" style="display:inline-flex;align-items:center;gap:5px;color:var(--az-emerald);">
+              ${classIcon('normie', 14)} ${normies}
+            </span>
           </div>
-          <div class="az-card-list az-scroll">
-            ${evoCards}
+          <div class="az-evo-grid az-scroll">
+            ${evoTiles}
           </div>
         </section>
 
-        <section class="az-panel az-bench-col">
-          <div class="az-section-hdr">
-            <span>ALPHA Z UPGRADES &amp; SALVAGED FIREARMS</span>
+        <section class="az-plate az-bench-pane">
+          <div class="az-pane-hdr">
+            <span>ALPHA Z</span>
           </div>
-          <div class="az-firearm-strip">
-            ${firearmStrip}
+          <div class="az-weapon-row">
+            ${weaponBtns}
           </div>
-          <div class="az-card-list az-scroll">
-            ${upgradeCards || '<div style="color:var(--az-text-muted);font-size:12px;">No upgrades configured.</div>'}
+          <div class="az-upg-grid az-scroll">
+            ${upgTiles}
           </div>
         </section>
       </div>
     `;
   }
 
-  private renderRosterTab(): string {
+  private renderHordeTab(): string {
     if (!this.save) return '';
-
-    const totalUpkeep = this.getUpkeepFor(this.save.roster);
+    const upkeep = this.upkeepOf(this.save.roster);
     const supplies = this.save.supplies;
-    const ratio = supplies <= 0 ? (totalUpkeep > 0 ? 100 : 0) : Math.min(100, Math.round((totalUpkeep / supplies) * 100));
-    const overCap = totalUpkeep > supplies;
+    const overCap = upkeep > supplies;
+    const pct =
+      supplies <= 0 ? (upkeep > 0 ? 100 : 0) : Math.min(100, Math.round((upkeep / supplies) * 100));
 
-    const rows = ALL_CLASSES.map((cls) => {
+    const cards = ALL_CLASSES.map((cls) => {
       const count = this.save?.roster[cls] ?? 0;
       const spec = this.specMap.get(cls);
-      const upkeep = spec?.upkeep ?? 1;
-      const color = this.getClassColor(cls);
-      const name = this.getClassName(cls);
+      const unitUpkeep = spec?.upkeep ?? 1;
+      const subUpkeep = count * unitUpkeep;
+      const color = this.colorOf(cls);
+      const pipCount = Math.min(12, subUpkeep);
+      const pips = Array.from({ length: pipCount }, () => '<span class="az-pip"></span>').join('');
 
       return `
-        <div class="az-roster-row" style="border-left-color:${color};">
-          <div style="min-width:0;flex:1;">
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-              <span style="font-size:15px;">${CLASS_GLYPHS[cls]}</span>
-              <span style="font-weight:900;font-size:14px;color:${color};">${escapeHtml(name)}</span>
-              <span class="az-pill az-mono" style="font-size:12px;">×${count}</span>
-              <span style="font-size:11px;color:var(--az-text-muted);">
-                ${upkeep} SUP/unit &bull; Subtotal: <strong style="color:var(--az-amber);">${count * upkeep} SUP/raid</strong>
-              </span>
-            </div>
-            ${spec?.role ? `<div style="font-size:11px;color:var(--az-text-muted);margin-top:2px;">${escapeHtml(spec.role)}</div>` : ''}
+        <div class="az-horde-card" style="border-top-color:${color};">
+          <span class="az-tag" style="color:${color};border-color:${color};">${esc(this.tagOf(cls))}</span>
+          <div style="color:${color};">${classIcon(cls, 44)}</div>
+          <div>
+            <div style="font-size:13px;font-weight:900;letter-spacing:0.08em;text-transform:uppercase;">${esc(this.nameOf(cls))}</div>
+            <div class="az-mono" style="font-size:22px;font-weight:900;margin-top:2px;">×${count}</div>
           </div>
-          <button
-            type="button"
-            class="az-btn az-btn-sm az-btn-danger"
-            data-dismiss="${cls}"
-            ${count <= 0 ? 'disabled' : ''}
-          >
-            DISMISS (-1)
+          <div style="width:100%;">
+            <div class="az-pip-row" title="Upkeep ${subUpkeep}/raid">
+              ${pips || '<span style="font-size:10px;color:var(--az-ink-muted);">0</span>'}
+            </div>
+            <div class="az-mono" style="font-size:10px;color:var(--az-brass);margin-top:4px;">-${subUpkeep} / RAID</div>
+          </div>
+          <button type="button" class="az-btn az-btn-sm az-btn-danger" data-dismiss="${cls}" ${count <= 0 ? 'disabled' : ''} style="width:100%;">
+            −1
           </button>
         </div>
       `;
     }).join('');
 
     return `
-      <section class="az-panel az-roster-wrap">
-        <div class="az-upkeep-banner">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-            <span style="font-size:12px;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;">
-              HORDE UPKEEP PER RAID: <span class="az-mono" style="color:${overCap ? 'var(--az-red)' : 'var(--az-emerald-bright)'};">${totalUpkeep}</span> / ${supplies} SUPPLIES ON HAND
-            </span>
-            <span class="az-pill" style="border-color:${overCap ? 'var(--az-red)' : 'var(--az-emerald)'};color:${overCap ? '#fca5a5' : 'var(--az-emerald-bright)'};">
-              ${overCap ? '⚠ OVER-CAP: UNFED ZOMBIES MAY WANDER OFF' : '✓ SUSTAINABLE HORDE'}
-            </span>
-          </div>
-          <div class="az-progress-track">
-            <div class="az-progress-fill" style="width:${ratio}%;background:${
-              overCap ? 'var(--az-red)' : ratio > 75 ? 'var(--az-amber)' : 'var(--az-emerald)'
+      <section class="az-plate az-horde-pane">
+        <div class="az-upkeep-strip">
+          <span class="az-mono" style="display:inline-flex;align-items:center;gap:5px;font-weight:800;color:${
+            overCap ? 'var(--az-crimson)' : 'var(--az-lamp)'
+          };">
+            ${iconSvg('crate', 15)} ${upkeep} / ${supplies}
+          </span>
+          <div class="az-bar-track">
+            <div class="az-bar-fill" style="width:${pct}%;background:${
+              overCap ? 'var(--az-crimson)' : pct > 75 ? 'var(--az-brass)' : 'var(--az-emerald)'
             };"></div>
           </div>
+          ${
+            overCap
+              ? `<span class="az-tag" style="color:#fecaca;border-color:var(--az-crimson);">${iconSvg('alert', 11)} OVER</span>`
+              : `<span class="az-tag" style="color:var(--az-emerald);border-color:rgba(74,222,128,0.45);">OK</span>`
+          }
         </div>
 
-        <div class="az-card-list az-scroll">
-          ${rows}
+        <div class="az-horde-cards az-scroll">
+          ${cards}
         </div>
       </section>
     `;
@@ -650,9 +571,7 @@ export class LairHubUI {
     this.root.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const tab = btn.dataset.tab as LairTab | undefined;
-        if (tab) {
-          this.setTab(tab);
-        }
+        if (tab) this.setTab(tab);
       });
     });
 
@@ -684,7 +603,7 @@ export class LairHubUI {
     });
 
     this.root.querySelector('[data-action="squad-solo"]')?.addEventListener('click', () => {
-      this.selectedSquad = { shambler: 0, runner: 0, brute: 0, crawler: 0, screamer: 0 };
+      this.selectedSquad = { normie: 0, crawler: 0, brute: 0 };
       this.render();
     });
 
@@ -703,7 +622,7 @@ export class LairHubUI {
 
     this.root.querySelectorAll<HTMLButtonElement>('[data-evolve]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const cls = btn.dataset.evolve as Exclude<ZombieClass, 'shambler'>;
+        const cls = btn.dataset.evolve as 'crawler' | 'brute';
         this.callbacks.onEvolveZombie(cls);
       });
     });
