@@ -249,7 +249,7 @@ export class LairHubUI {
             benchUnlocked
               ? `<button type="button" class="az-tab-btn ${this.activeTab === 'mutagen_bench' ? 'az-active' : ''}" data-tab="mutagen_bench">
                   ${iconSvg('bench', 15)}
-                  <span>BENCH</span>
+                  <span>MARKET</span>
                 </button>`
               : ''
           }
@@ -468,6 +468,15 @@ export class LairHubUI {
 
   private renderMutagenBench(): string {
     if (!this.save) return '';
+    const magsBanner = `
+      <div class="az-mags-strip">
+        <img src="./art/portrait_shopkeeper.jpg" alt="Mags" class="az-mags-avatar" />
+        <div>
+          <div class="az-mags-title">HAVEN CREEK • MAGS' WORKSHOP</div>
+          <div class="az-mags-sub">Neutral ground. Personal upgrades, C4 &amp; firearms.</div>
+        </div>
+      </div>
+    `;
     const normies = this.save.roster.normie;
     const showFirearms =
       this.save.unlockedFeatures.firearms ||

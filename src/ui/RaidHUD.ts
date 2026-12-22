@@ -465,7 +465,7 @@ export class RaidHUD {
 
     // Sprint toggle pad
     this.jumpBtn.classList.toggle('az-pad-cyan', Boolean(state.isJumping));
-    this.mapBtn.classList.toggle('az-hidden', !state.worldMapAvailable);
+    this.mapBtn.classList.toggle('az-hidden', !state.outpostCaptured);
     const aiming = Boolean(state.isAiming) && state.equippedWeapon !== 'none';
     this.shootBtn.classList.toggle('az-pad-crimson', aiming);
     this.scopeOverlay.classList.toggle('az-hidden', !aiming);
@@ -486,6 +486,7 @@ export class RaidHUD {
     const combatBite = state.canBite && !state.biteIsStealth;
     this.biteBtn.classList.toggle('az-pad-bite-stealth', stealthBite);
     this.biteBtn.classList.toggle('az-pad-bite-combat', combatBite);
+    this.biteBtn.classList.toggle('az-pad-dim', !state.canBite);
     this.biteLbl.textContent = stealthBite ? 'STEALTH' : 'BITE';
   }
 
@@ -569,8 +570,8 @@ export class RaidHUD {
               </span>
               <span class="az-kbd">TAB</span>
             </button>
-            <button type="button" class="az-btn az-btn-sm az-btn-ghost az-hidden" data-btn="world-map" aria-label="Valley Map" style="padding:0 8px;">
-              ${iconSvg('map', 15)}<span>VALLEY</span>
+            <button type="button" class="az-btn az-btn-sm az-btn-go az-hidden" data-btn="world-map" aria-label="Extract to Lair" style="padding:0 12px;">
+              <span>EXTRACT</span>${iconSvg('play', 13)}
             </button>
             <button type="button" class="az-btn az-btn-sm az-btn-ghost" data-btn="hud-menu" aria-label="Menu" style="padding:0;width:36px;">
               ${iconSvg('menu', 17)}

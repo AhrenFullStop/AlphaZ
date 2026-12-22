@@ -2494,3 +2494,127 @@ body {
 .az-modal-body {
   overflow-y: hidden !important;
 }
+
+/* ============================================================================
+   Production-Grade AAA Tactical Stealth Polish (PSX / MGSV / TLOU Feel)
+   ============================================================================ */
+#ui-layer::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background: radial-gradient(
+    ellipse at center,
+    transparent 58%,
+    rgba(4, 7, 13, 0.42) 100%
+  );
+}
+
+.az-plate,
+.az-lair-topbar,
+.az-war-panel,
+.az-bp-dock,
+.az-story-box {
+  background: rgba(8, 12, 20, 0.82) !important;
+  backdrop-filter: blur(14px) saturate(1.15);
+  -webkit-backdrop-filter: blur(14px) saturate(1.15);
+  border: 1px solid rgba(255, 255, 255, 0.1) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 10px 28px rgba(0, 0, 0, 0.48) !important;
+}
+
+.az-upg-card {
+  padding: 7px 9px !important;
+  gap: 5px !important;
+}
+
+.az-upg-card .az-btn {
+  min-height: 28px !important;
+  padding: 4px 8px !important;
+}
+
+.az-pad {
+  background: rgba(10, 15, 25, 0.78) !important;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1.5px solid rgba(255, 255, 255, 0.16) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 6px 18px rgba(0, 0, 0, 0.5) !important;
+  transition: transform 0.08s ease, opacity 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.az-pad:active {
+  transform: scale(0.92);
+}
+
+.az-pad.az-pad-dim {
+  opacity: 0.42;
+  border-color: rgba(255, 255, 255, 0.08) !important;
+}
+
+.az-pad.az-pad-bite-stealth {
+  opacity: 1 !important;
+  border-color: #34d399 !important;
+  background: rgba(16, 185, 129, 0.28) !important;
+  box-shadow: 0 0 22px rgba(52, 211, 153, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.22) !important;
+}
+
+.az-pad.az-pad-bite-combat {
+  opacity: 1 !important;
+  border-color: #f59e0b !important;
+  background: rgba(245, 158, 11, 0.28) !important;
+  box-shadow: 0 0 20px rgba(245, 158, 11, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.22) !important;
+}
+
+/* Auto-hide desktop keyboard keycaps on phones / tablets */
+@media (pointer: coarse) {
+  .az-kbd,
+  .az-pad-kbd,
+  .az-pad-key {
+    display: none !important;
+  }
+}
+
+/* Haven Creek Market Mags Banner */
+.az-mags-strip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  margin-bottom: 8px;
+  border-radius: 10px;
+  background: rgba(245, 158, 11, 0.09);
+  border: 1px solid rgba(245, 158, 11, 0.28);
+}
+
+.az-mags-avatar {
+  width: 38px;
+  height: 38px;
+  border-radius: 8px;
+  object-fit: cover;
+  border: 1.5px solid #f59e0b;
+  flex-shrink: 0;
+}
+
+.az-mags-title {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #fde68a;
+}
+
+.az-mags-sub {
+  font-size: 10px;
+  color: #94a3b8;
+}
+
+/* Zero scrollbars across mobile landscape panels */
+.az-lair-main,
+.az-war-panel,
+.az-bench-grid,
+.az-horde-grid {
+  overflow: hidden !important;
+}

@@ -909,6 +909,13 @@ export class LevelSession {
     this.biteReticle = createBiteReticle();
     this.entityGroup.add(this.biteReticle.group);
 
+    const camColliders: THREE.Object3D[] = [];
+    for (const obs of this.obstacles) {
+      if (obs.def.kind === 'wall_concrete' || obs.def.kind === 'wall_wood_weak' || obs.def.kind === 'watchtower') {
+        camColliders.push(obs.handle.group);
+      }
+    }
+    this.cameraRig.setCollisionObjects(camColliders);
     this.cameraRig.snapToPlayer(this.alphaPos, 0, true);
 
     // 4. Build Human Defenders & Campfire Civilians (+ Layer-2 injections)
@@ -2718,6 +2725,7 @@ export class LevelSession {
     let moveZ = rightZ * input.moveX + fwdZ * input.moveY;
     const mag = Math.hypot(moveX, moveZ);
     this.lastMoveMag = mag;
+    this.cameraRig.applyAutoFollow(dt, input.moveX, input.moveY, mag > 0.15);
 
     this.isSprinting =
       !this.isCrouching &&

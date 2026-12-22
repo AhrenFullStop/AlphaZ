@@ -4,9 +4,7 @@ import './ui/styles.css';
 import { ALPHA_UPGRADES, ZOMBIE_CLASSES, ZOMBIE_CLASS_ORDER } from './data/classes';
 import { ALL_LEVELS, getLevelById } from './data/levels';
 import { LevelSession, type MissionResultPayload } from './engine/LevelSession';
-import { OpenWorldSession } from './engine/OpenWorldSession';
 import { preloadCharacterModels } from './render/gltfRig';
-import { OpenWorldUI, WORLD_LANDMARKS } from './ui/OpenWorldUI';
 import { sound } from './render/audio';
 import { LairDioramaScene } from './render/lairScene';
 import { saveStore } from './state/saveStore';
@@ -74,8 +72,6 @@ lairScene.syncRoster(initialSave.roster, initialSave.unlockedWeapons);
 let currentScreen: AppScreen = 'main_menu';
 let currentLairTab: LairTab = 'war_table';
 let activeSession: LevelSession | null = null;
-let activeOpenWorld: OpenWorldSession | null = null;
-let lastOpenWorldPos: { x: number; z: number } = { x: -58, z: 62 };
 let activeLevel: LevelDef | null = null;
 let lastDeployedSquad: HordeCounts = { normie: 0, crawler: 0, brute: 0 };
 let lastPhase: MissionPhase | null = null;
@@ -186,64 +182,6 @@ const blueprintHUD = new BlueprintHUD(uiLayer, {
 
 const storyUI = new StoryUI(uiLayer);
 
-const openWorldUI = new OpenWorldUI(uiLayer, {
-  onFastTravel: (lm) => {
-    sound.playScan();
-    if (activeSession) {
-      enterOpenWorld(lm.pos, lm.name);
-    } else if (activeOpenWorld) {
-      activeOpenWorld.teleportTo(lm.pos, lm.name);
-      inputController.setActive(true);
-    } else {
-      enterOpenWorld(lm.pos, lm.name);
-    }
-  },
-  onEnterOutpost: (levelId) => {
-    const level = getLevelById(levelId);
-    if (!level) return;
-    const roster = saveStore.getState().roster;
-    const squad: HordeCounts = level.forceSoloStart
-      ? { normie: 0, crawler: 0, brute: 0 }
-      : { ...roster };
-    startMission(level, squad);
-  },
-  onEvolveZombie: (targetClass) => {
-    if (saveStore.evolveNormie(targetClass)) {
-      sound.playScan();
-    } else {
-      sound.playClick();
-    }
-    openWorldUI.showZombiePen(targetClass, saveStore.getState());
-  },
-  onBuyUpgrade: (upgradeId) => {
-    if (saveStore.buyUpgrade(upgradeId)) {
-      sound.playVictory();
-    } else {
-      sound.playClick();
-    }
-    openWorldUI.showTownShop(saveStore.getState());
-  },
-  onBuyC4: () => {
-    const st = saveStore.getState();
-    if (st.supplies >= 15) {
-      saveStore.addSupplies(-15);
-      saveStore.addC4(1);
-      sound.playVictory();
-    } else {
-      sound.playClick();
-    }
-    openWorldUI.showTownShop(saveStore.getState());
-  },
-  onShowDialogue: (beats) => {
-    storyUI.show(beats);
-  },
-  onClose: () => {
-    if (activeOpenWorld || activeSession) {
-      inputController.setActive(true);
-    }
-  },
-});
-
 const raidHUD = new RaidHUD(uiLayer, {
   onOpenBlueprint: () => {
     sound.playClick();
@@ -265,8 +203,7 @@ const raidHUD = new RaidHUD(uiLayer, {
     activeSession?.actionLure();
   },
   onInteract: () => {
-    if (activeOpenWorld) activeOpenWorld.actionInteract();
-    else activeSession?.actionInteract();
+    activeSession?.actionInteract();
   },
   onDetonateC4: () => {
     activeSession?.detonateC4();
@@ -275,21 +212,17 @@ const raidHUD = new RaidHUD(uiLayer, {
     activeSession?.toggleSprint();
   },
   onJump: () => {
-    if (activeOpenWorld) activeOpenWorld.actionJump();
-    else activeSession?.actionJump();
+    activeSession?.actionJump();
   },
   onToggleAim: () => {
     activeSession?.toggleAim();
   },
   onOpenWorldMap: () => {
     sound.playClick();
-    inputController.setActive(false);
-    const pos = activeOpenWorld ? activeOpenWorld.getPlayerPos() : lastOpenWorldPos;
-    openWorldUI.showValleyMap(saveStore.getState(), pos, activeLevel?.id);
+    activeSession?.finishCapturedOutpost();
   },
   onBite: () => {
-    if (activeOpenWorld) activeOpenWorld.actionBite();
-    else activeSession?.actionBite();
+    activeSession?.actionBite();
   },
   onShoot: () => {
     activeSession?.actionShoot();
@@ -306,8 +239,7 @@ const raidHUD = new RaidHUD(uiLayer, {
   },
   onToggleCrouch: () => {
     sound.playClick();
-    if (activeOpenWorld) activeOpenWorld.toggleCrouch();
-    else activeSession?.toggleCrouch();
+    activeSession?.toggleCrouch();
   },
   onSkipCinematic: () => {
     activeSession?.skipCinematic();
@@ -322,11 +254,7 @@ const raidHUD = new RaidHUD(uiLayer, {
   },
   onRetreatToLair: () => {
     sound.playClick();
-    if (activeOpenWorld) {
-      enterMainMenu();
-    } else if (activeSession) {
-      enterOpenWorld(WORLD_LANDMARKS[0].pos, 'LAIR BASE');
-    }
+    activeSession?.retreatToLair();
   },
 });
 
@@ -379,24 +307,7 @@ inputController.setBlueprintCallbacks({
 
 // Wire desktop keyboard action shortcuts
 inputController.onKeyAction((action) => {
-  if (action === 'map' && (activeOpenWorld || activeSession)) {
-    if (openWorldUI.isVisible()) {
-      openWorldUI.hide();
-      inputController.setActive(true);
-    } else {
-      inputController.setActive(false);
-      const pos = activeOpenWorld ? activeOpenWorld.getPlayerPos() : lastOpenWorldPos;
-      openWorldUI.showValleyMap(saveStore.getState(), pos, activeLevel?.id);
-    }
-    return;
-  }
-  if (activeOpenWorld && !openWorldUI.isVisible()) {
-    if (action === 'jump') activeOpenWorld.actionJump();
-    else if (action === 'crouch_toggle') activeOpenWorld.toggleCrouch();
-    else if (action === 'interact') activeOpenWorld.actionInteract();
-    else if (action === 'bite') activeOpenWorld.actionBite();
-    return;
-  }
+
   if (currentScreen !== 'mission' || !activeSession) return;
   const hud = activeSession.getHUDState();
 
@@ -460,9 +371,6 @@ saveStore.subscribe((save) => {
   if (currentScreen === 'lair_hub') {
     lairHubUI.refresh(save);
   }
-  if (activeOpenWorld) {
-    activeOpenWorld.syncSave(save);
-  }
 });
 
 function disposeActiveSession(): void {
@@ -470,17 +378,11 @@ function disposeActiveSession(): void {
     activeSession.dispose();
     activeSession = null;
   }
-  if (activeOpenWorld) {
-    lastOpenWorldPos = activeOpenWorld.getPlayerPos();
-    activeOpenWorld.dispose();
-    activeOpenWorld = null;
-  }
   lastPhase = null;
 }
 
 function hideAllUI(): void {
   storyUI.hide();
-  openWorldUI.hide();
   mainMenuUI.hide();
   lairHubUI.hide();
   raidHUD.hide();
@@ -534,7 +436,7 @@ function continueCampaign(): void {
     launchFirstMission();
     return;
   }
-  enterOpenWorld(WORLD_LANDMARKS[0].pos, 'LAIR BASE');
+  enterLairHub('war_table');
 }
 
 function launchFirstMission(): void {
@@ -557,65 +459,6 @@ function playStoryThen(beats: LevelDef['introBeats'], onDone: () => void): void 
     storyUI.hide();
     onDone();
   });
-}
-
-function enterOpenWorld(spawnPos?: { x: number; z: number }, toastLabel?: string): void {
-  disposeActiveSession();
-  hideAllUI();
-  activeLevel = null;
-  currentScreen = 'mission';
-  sound.setRainAmbience(false);
-
-  const save = saveStore.getState();
-  activeOpenWorld = new OpenWorldSession(
-    save,
-    {
-      onHUDUpdate: (hud) => {
-        raidHUD.show();
-        raidHUD.update(hud);
-      },
-      onOpenValleyMap: (pos) => {
-        inputController.setActive(false);
-        openWorldUI.showValleyMap(saveStore.getState(), pos);
-      },
-      onOpenPen: (zClass) => {
-        inputController.setActive(false);
-        openWorldUI.showZombiePen(zClass, saveStore.getState());
-      },
-      onOpenShop: () => {
-        inputController.setActive(false);
-        openWorldUI.showTownShop(saveStore.getState());
-      },
-      onEnterOutpost: (levelId) => {
-        const level = getLevelById(levelId);
-        if (!level) return;
-        const roster = saveStore.getState().roster;
-        const squad: HordeCounts = level.forceSoloStart
-          ? { normie: 0, crawler: 0, brute: 0 }
-          : { ...roster };
-        startMission(level, squad);
-      },
-      onTalkNpc: (beats) => {
-        inputController.setActive(false);
-        storyUI.show(beats, () => {
-          storyUI.hide();
-          inputController.setActive(true);
-        });
-      },
-      onLootDiscovery: (supplies, c4) => {
-        if (supplies > 0) saveStore.addSupplies(supplies);
-        if (c4 > 0) saveStore.addC4(c4);
-        sound.playVictory();
-      },
-    },
-    spawnPos ?? lastOpenWorldPos
-  );
-  activeOpenWorld.resize(window.innerWidth, window.innerHeight);
-  if (toastLabel) {
-    activeOpenWorld.teleportTo(spawnPos ?? lastOpenWorldPos, toastLabel);
-  }
-  inputController.setActive(true);
-  inputController.setBlueprintMode(false);
 }
 
 function handleMissionHUDUpdate(hud: MissionHUDState): void {
@@ -700,7 +543,6 @@ function startMission(level: LevelDef, squad: HordeCounts): void {
       saveStore.unlockWeapon(weapon);
     },
   });
-  activeSession.setWorldMapAvailable(save.unlockedFeatures.lairHub, level.name);
   activeSession.resize(window.innerWidth, window.innerHeight);
 
   inputController.setActive(true);
@@ -717,7 +559,6 @@ function handleResize(): void {
   renderer.setSize(w, h, false);
   lairScene.resize(w, h);
   activeSession?.resize(w, h);
-  activeOpenWorld?.resize(w, h);
 }
 window.addEventListener('resize', handleResize);
 handleResize();
@@ -732,11 +573,7 @@ function tick(now: number): void {
   const dt = Math.min((now - lastTime) / 1000, 0.05);
   lastTime = now;
 
-  if (currentScreen === 'mission' && activeOpenWorld) {
-    const input = inputController.getInputState();
-    activeOpenWorld.update(dt, input);
-    activeOpenWorld.render(renderer);
-  } else if (currentScreen === 'mission' && activeSession) {
+  if (currentScreen === 'mission' && activeSession) {
     const input = inputController.getInputState();
     activeSession.update(dt, input);
     activeSession.render(renderer);
