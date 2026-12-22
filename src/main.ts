@@ -148,6 +148,16 @@ const lairHubUI = new LairHubUI(uiLayer, {
     sound.playClick();
     saveStore.dismissZombie(zClass);
   },
+  onBuyC4: () => {
+    const st = saveStore.getState();
+    if (st.supplies >= 15 && st.c4Stock < 9) {
+      saveStore.addSupplies(-15);
+      saveStore.addC4(1);
+      sound.playVictory();
+    } else {
+      sound.playClick();
+    }
+  },
 });
 
 const blueprintHUD = new BlueprintHUD(uiLayer, {
@@ -313,8 +323,12 @@ inputController.onKeyAction((action) => {
 
   switch (action) {
     case 'blueprint':
-      if (hud.phase === 'scout') activeSession.openBlueprint();
+      if (hud.phase === 'captured') activeSession.finishCapturedOutpost();
+      else if (hud.phase === 'scout') activeSession.openBlueprint();
       else if (hud.phase === 'blueprint') activeSession.returnToScout();
+      break;
+    case 'map':
+      if (hud.phase === 'captured') activeSession.finishCapturedOutpost();
       break;
     case 'pause':
       if (hud.phase === 'raid' || hud.phase === 'tactical_pause') {
@@ -536,8 +550,9 @@ function startMission(level: LevelDef, squad: HordeCounts): void {
   activeSession = new LevelSession(level, squad, save, {
     onHUDUpdate: handleMissionHUDUpdate,
     onMissionComplete: handleMissionComplete,
-    onOutpostCaptured: (result) => {
-      saveStore.applyRaidResult(result);
+    onOutpostCaptured: () => {
+      // Bank raid result once inside finishCapturedOutpost() -> handleMissionComplete()
+      // so post-capture looting is included and upkeep is never double-charged.
     },
     onWeaponStolen: (weapon) => {
       saveStore.unlockWeapon(weapon);
@@ -562,6 +577,15 @@ function handleResize(): void {
 }
 window.addEventListener('resize', handleResize);
 handleResize();
+
+// QA-only inspection hook (strictly inactive unless URL contains ?qa=1)
+if (typeof window !== 'undefined' && window.location.search.includes('qa=1')) {
+  (window as unknown as Record<string, unknown>).__az = {
+    getSession: () => activeSession,
+    getScreen: () => currentScreen,
+    getSave: () => saveStore.getState(),
+  };
+}
 
 // Kick off on Live 3D Lair Main Menu
 enterMainMenu();

@@ -21,6 +21,7 @@ export type MissionPhase =
   | 'raid'
   | 'tactical_pause'
   | 'go_cinematic'
+  | 'captured'
   | 'victory'
   | 'defeat';
 
@@ -360,9 +361,12 @@ export interface MissionHUDState {
   blueprintUnlocked: boolean;
   isAiming?: boolean;
   aimLocked?: boolean;
+  aimLockProgress?: number;
   isJumping?: boolean;
   infectedDownedCount?: number;
   outpostCaptured?: boolean;
+  lootRemaining?: number;
+  risenRecruitsCount?: number;
   zoneName?: string;
   worldMapAvailable?: boolean;
 }

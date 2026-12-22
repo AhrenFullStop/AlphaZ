@@ -2065,7 +2065,11 @@ export function createObstacleMesh(def: ObstacleDef): ObstacleMeshHandle {
         metalness: 0.65,
       });
       const postMat = makeToonMat(0x6c8096);
-      const barbMat = makeToonMat(0xc4d6eb);
+      const barbMat = new THREE.MeshStandardMaterial({
+        color: 0x4b5563,
+        roughness: 0.45,
+        metalness: 0.72,
+      });
 
       const isAlongX = w >= d;
       const panelGeo = isAlongX ? new THREE.PlaneGeometry(w, h) : new THREE.PlaneGeometry(d, h);
@@ -2100,7 +2104,7 @@ export function createObstacleMesh(def: ObstacleDef): ObstacleMeshHandle {
       group.add(topRail);
 
       const coilCount = Math.max(4, Math.floor(span * 1.6));
-      const coilGeo = new THREE.TorusGeometry(0.16, 0.015, 5, 10);
+      const coilGeo = new THREE.TorusGeometry(0.13, 0.009, 4, 8);
       for (let i = 0; i < coilCount; i++) {
         const t = (i + 0.5) / coilCount - 0.5;
         const coil = new THREE.Mesh(coilGeo, barbMat);
@@ -2167,19 +2171,31 @@ export function createObstacleMesh(def: ObstacleDef): ObstacleMeshHandle {
       boothBody.position.y = boothH * 0.5;
       const boothRoof = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.16, 1.32), frameMat);
       boothRoof.position.y = boothH + 0.08;
+      const boothGlassMat = new THREE.MeshStandardMaterial({
+        color: 0x1a2838,
+        emissive: 0xd97706,
+        emissiveIntensity: 0.24,
+        roughness: 0.22,
+        metalness: 0.65,
+      });
       const boothWindow = new THREE.Mesh(
-        new THREE.BoxGeometry(0.86, 0.68, 1.09),
-        new THREE.MeshBasicMaterial({ color: 0x7dd3fc })
+        new THREE.BoxGeometry(0.86, 0.64, 1.09),
+        boothGlassMat
       );
       boothWindow.position.y = boothH * 0.68;
       const boothWindowSide = new THREE.Mesh(
-        new THREE.BoxGeometry(1.09, 0.68, 0.86),
-        boothWindow.material
+        new THREE.BoxGeometry(1.09, 0.64, 0.86),
+        boothGlassMat
       );
       boothWindowSide.position.y = boothH * 0.68;
+      const boothSill = new THREE.Mesh(
+        new THREE.BoxGeometry(1.16, 0.08, 1.16),
+        frameMat
+      );
+      boothSill.position.y = boothH * 0.68 - 0.34;
       const beacon = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 0.18, 8), beaconMat);
       beacon.position.y = boothH + 0.25;
-      booth.add(boothBody, boothRoof, boothWindow, boothWindowSide, beacon);
+      booth.add(boothBody, boothRoof, boothWindow, boothWindowSide, boothSill, beacon);
       group.add(booth);
 
       let slideRaf = 0;
@@ -2514,8 +2530,8 @@ export function createObstacleMesh(def: ObstacleDef): ObstacleMeshHandle {
     }
 
     case 'propane': {
-      const redMat = makeToonMat(0xef2b4e);
-      const stripeMat = makeToonMat(0xfacc15);
+      const redMat = makeToonMat(0x9b2c2c);
+      const stripeMat = makeToonMat(0xc99a2e);
       const brassMat = makeToonMat(0xd47e24);
 
       const intact = new THREE.Group();
@@ -2557,11 +2573,22 @@ export function createObstacleMesh(def: ObstacleDef): ObstacleMeshHandle {
     }
 
     case 'vehicle': {
-      const bodyMat = makeToonMat(0x526d8a);
-      const cabinGlass = makeToonMat(0x1f3047);
-      const tireMat = makeToonMat(0x1c212b);
-      const bumperMat = makeToonMat(0x647991);
-      const headLightMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+      const vehPalette = [0x3d4d42, 0x394b5e, 0x633b33, 0x2f3540];
+      const vehColor = vehPalette[Math.abs(Math.round(def.x * 7 + def.z * 13)) % vehPalette.length];
+      const bodyMat = new THREE.MeshStandardMaterial({
+        color: vehColor,
+        roughness: 0.78,
+        metalness: 0.25,
+      });
+      const cabinGlass = new THREE.MeshStandardMaterial({
+        color: 0x111a26,
+        roughness: 0.2,
+        metalness: 0.65,
+      });
+      const tireMat = makeToonMat(0x161a22);
+      const bumperMat = makeToonMat(0x3a4350);
+      const headLightMat = new THREE.MeshBasicMaterial({ color: 0xfde68a });
+      const tailLightMat = new THREE.MeshBasicMaterial({ color: 0xdc2626 });
 
       const isAlongZ = d >= w;
       const len = Math.max(w, d);
@@ -2589,7 +2616,12 @@ export function createObstacleMesh(def: ObstacleDef): ObstacleMeshHandle {
       const hlR = hlL.clone();
       hlR.position.x = -wid * 0.32;
 
-      rig.add(chassis, cabin, windshield, frontBumper, rearBumper, hlL, hlR);
+      const tlL = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.12, 0.06), tailLightMat);
+      tlL.position.set(wid * 0.32, h * 0.42, -len * 0.49);
+      const tlR = tlL.clone();
+      tlR.position.x = -wid * 0.32;
+
+      rig.add(chassis, cabin, windshield, frontBumper, rearBumper, hlL, hlR, tlL, tlR);
 
       const wheelGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.24, 12);
       for (const sx of [-1, 1]) {

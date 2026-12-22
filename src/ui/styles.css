@@ -800,7 +800,13 @@ body {
 .az-map-pin.az-selected .az-pin-head {
   transform: scale(1.18);
   border-color: #ffffff;
-  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.4), 0 4px 14px rgba(0, 0, 0, 0.7);
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.45), 0 4px 14px rgba(0, 0, 0, 0.7);
+  animation: az-pin-pulse 1.8s ease-in-out infinite;
+}
+
+@keyframes az-pin-pulse {
+  0%, 100% { box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.4), 0 4px 14px rgba(0, 0, 0, 0.7); }
+  50% { box-shadow: 0 0 0 6px rgba(245, 158, 11, 0.14), 0 4px 14px rgba(0, 0, 0, 0.7); }
 }
 
 .az-map-pin.az-hunt.az-selected .az-pin-head {
@@ -848,14 +854,15 @@ body {
 .az-target-body {
   flex: 1;
   min-height: 0;
-  padding: 10px 12px;
+  padding: 8px 10px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
+  overflow: hidden;
 }
 
 .az-target-footer {
-  padding: 8px 12px;
+  padding: 6px 10px;
   border-top: 1px solid var(--az-line);
   background: rgba(7, 11, 18, 0.76);
   display: flex;
@@ -865,15 +872,15 @@ body {
 .az-deploy-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
+  gap: 5px;
 }
 
 .az-deploy-cell {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
-  padding: 6px 4px;
+  gap: 3px;
+  padding: 5px 4px;
   border-radius: var(--az-r-sm);
   background: rgba(7, 11, 18, 0.6);
   border: 1px solid var(--az-line);
@@ -886,13 +893,13 @@ body {
 }
 
 .az-mini-step button {
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   border-radius: 4px;
   border: 1px solid var(--az-line-strong);
   background: rgba(255, 255, 255, 0.06);
   color: var(--az-ink);
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 800;
   cursor: pointer;
   display: flex;
@@ -910,9 +917,10 @@ body {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 0.92fr 1.18fr;
-  gap: 10px;
+  grid-template-columns: 0.88fr 1.24fr;
+  gap: 8px;
   pointer-events: auto;
+  overflow: hidden;
 }
 
 .az-bench-pane {
@@ -926,11 +934,12 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 8px 12px;
+  gap: 6px;
+  padding: 6px 10px;
   border-bottom: 1px solid var(--az-line);
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 800;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--az-lamp);
 }
@@ -938,8 +947,9 @@ body {
 .az-evo-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  padding: 10px;
+  gap: 6px;
+  padding: 8px;
+  overflow: hidden;
 }
 
 .az-evo-tile {
@@ -947,8 +957,8 @@ body {
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 12px 10px;
+  gap: 5px;
+  padding: 8px;
   border-radius: var(--az-r-sm);
   background: rgba(7, 11, 18, 0.56);
   border: 1px solid var(--az-line);
@@ -959,27 +969,34 @@ body {
 .az-weapon-row {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
-  padding: 8px 10px;
+  gap: 5px;
+  padding: 6px 9px;
   border-bottom: 1px solid var(--az-line);
 }
 
 .az-upg-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
-  gap: 7px;
-  padding: 10px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  padding: 7px 9px;
+  overflow: hidden;
 }
 
 .az-upg-tile {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 7px;
-  padding: 9px 10px;
+  gap: 4px;
+  padding: 6px 8px;
   border-radius: var(--az-r-sm);
   background: rgba(7, 11, 18, 0.56);
   border: 1px solid var(--az-line);
+}
+
+.az-upg-tile .az-btn {
+  min-height: 26px;
+  font-size: 10px;
+  padding: 3px 6px;
 }
 
 .az-upg-tile.az-owned {
@@ -997,11 +1014,11 @@ body {
 }
 
 .az-upkeep-strip {
-  padding: 9px 14px;
+  padding: 7px 12px;
   border-bottom: 1px solid var(--az-line);
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   background: rgba(7, 11, 18, 0.52);
 }
 
@@ -1024,8 +1041,9 @@ body {
   min-height: 0;
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
-  padding: 12px;
+  gap: 8px;
+  padding: 8px 10px;
+  overflow: hidden;
 }
 
 .az-horde-card {
@@ -1033,8 +1051,8 @@ body {
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 14px 12px;
+  gap: 5px;
+  padding: 8px 10px;
   border-radius: var(--az-r);
   background: rgba(7, 11, 18, 0.62);
   border: 1px solid var(--az-line);
@@ -1664,18 +1682,18 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 16px;
+  padding: 9px 14px;
   border-bottom: 1px solid var(--az-line);
 }
 
 .az-grade-stamp {
-  width: 56px;
-  height: 56px;
+  width: 48px;
+  height: 48px;
   border-radius: 10px;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 32px;
+  font-size: 26px;
   font-weight: 900;
   border: 3px solid var(--az-emerald);
   color: var(--az-emerald);
@@ -1711,31 +1729,32 @@ body {
 .az-debrief-body {
   flex: 1;
   min-height: 0;
-  padding: 12px 16px;
+  padding: 9px 14px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 7px;
+  overflow: hidden;
 }
 
 .az-stat-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: 7px;
+  gap: 6px;
 }
 
 .az-stat-tile {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 3px;
-  padding: 8px 6px;
+  gap: 2px;
+  padding: 6px 5px;
   border-radius: var(--az-r-sm);
   background: rgba(255, 255, 255, 0.03);
   border: 1px solid var(--az-line);
 }
 
 .az-stat-val {
-  font-size: 18px;
+  font-size: 16px;
   font-weight: 900;
 }
 
@@ -1751,8 +1770,8 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 9px 12px;
+  gap: 8px;
+  padding: 7px 10px;
   border-radius: var(--az-r-sm);
   background: rgba(7, 11, 18, 0.65);
   border: 1px solid var(--az-line);
@@ -1760,7 +1779,7 @@ body {
 }
 
 .az-alpha-line {
-  padding: 7px 10px;
+  padding: 6px 10px;
   border-left: 3px solid var(--az-emerald);
   background: rgba(74, 222, 128, 0.06);
   font-size: 12px;
@@ -1773,7 +1792,7 @@ body {
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  padding: 10px 16px;
+  padding: 8px 14px;
   border-top: 1px solid var(--az-line);
   background: rgba(7, 11, 18, 0.72);
 }
@@ -1802,6 +1821,57 @@ body {
 
   .az-target-card {
     width: min(270px, 44vw);
+  }
+
+  .az-target-body {
+    padding: 6px 9px;
+    gap: 4px;
+  }
+
+  .az-deploy-cell {
+    padding: 3px 3px;
+    gap: 2px;
+  }
+
+  .az-mini-step button {
+    width: 22px;
+    height: 22px;
+    font-size: 12px;
+  }
+
+  .az-target-footer {
+    padding: 5px 9px;
+  }
+
+  .az-target-footer .az-btn {
+    min-height: 34px;
+  }
+
+  .az-weapon-row {
+    padding: 4px 8px;
+    gap: 4px;
+  }
+
+  .az-weapon-row .az-btn {
+    min-height: 28px;
+    padding: 0 6px;
+    font-size: 10px;
+  }
+
+  .az-upg-grid {
+    padding: 5px 7px;
+    gap: 4px;
+  }
+
+  .az-upg-tile {
+    padding: 4px 6px;
+    gap: 2px;
+  }
+
+  .az-upg-tile .az-btn {
+    min-height: 22px;
+    font-size: 9px;
+    padding: 2px 4px;
   }
 
   .az-pad {
@@ -2023,17 +2093,27 @@ body {
 }
 
 .az-tutorial-pill {
-  padding: 5px 12px;
+  padding: 4px 10px;
+  max-width: 340px;
+  overflow: hidden;
+  text-overflow: ellipsis;
   border-radius: 999px;
   background: rgba(12, 19, 30, 0.9);
   border: 1px solid rgba(245, 158, 11, 0.55);
   color: var(--az-lamp);
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 800;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
   white-space: nowrap;
+}
+
+.az-tutorial-pill.az-captured {
+  border-color: rgba(74, 222, 128, 0.72);
+  background: rgba(10, 38, 24, 0.92);
+  color: #bbf7d0;
+  box-shadow: 0 0 18px rgba(74, 222, 128, 0.28), 0 6px 20px rgba(0, 0, 0, 0.5);
 }
 
 .az-stance-badge {
@@ -2299,7 +2379,8 @@ body {
   border: 2px solid rgba(226, 232, 240, 0.72);
   border-radius: 50%;
   position: relative;
-  transition: transform 0.1s ease, border-color 0.1s ease, box-shadow 0.1s ease;
+  transform: scale(calc(1 - var(--az-lock, 0) * 0.16));
+  transition: transform 0.08s ease, border-color 0.1s ease, box-shadow 0.1s ease;
 }
 
 .az-scope-reticle::before,
@@ -2347,147 +2428,38 @@ body {
   background: #ef4444;
 }
 
-/* ============================================================================
-   Open-World Valley Map, Fast Travel, Pen & Town Shop Overlays (ZERO scrollbars)
-   ============================================================================ */
-.az-world-modal-backdrop {
+/* Tactile Damage / Heal Screen Vignette Flash */
+.az-screen-flash {
   position: fixed;
   inset: 0;
-  z-index: 38;
-  background: rgba(6, 11, 20, 0.78);
-  backdrop-filter: blur(6px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 12px;
-  pointer-events: auto;
-}
-
-.az-world-card {
-  width: min(760px, 96vw);
-  max-height: 92vh;
-  background: rgba(12, 20, 34, 0.96);
-  border: 1px solid rgba(148, 163, 184, 0.25);
-  border-radius: 14px;
-  padding: 12px 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  overflow: hidden;
-  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.72);
-}
-
-.az-world-hdr {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.az-world-title {
-  margin: 0;
-  font-size: 16px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: #f8fafc;
-}
-
-.az-world-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-  overflow: hidden;
-}
-
-.az-world-item {
-  background: rgba(24, 36, 56, 0.85);
-  border: 1px solid rgba(148, 163, 184, 0.2);
-  border-radius: 10px;
-  padding: 9px 10px;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 6px;
-}
-
-.az-world-item-title {
-  font-size: 12px;
-  font-weight: 700;
-  color: #f8fafc;
-  letter-spacing: 0.04em;
-}
-
-.az-world-item-sub {
-  font-size: 10px;
-  color: #94a3b8;
-  line-height: 1.3;
-}
-
-.az-map-canvas {
-  position: relative;
-  width: 100%;
-  height: min(240px, 54vh);
-  border-radius: 10px;
-  background:
-    radial-gradient(circle at 20% 80%, rgba(34, 197, 94, 0.14), transparent 38%),
-    radial-gradient(circle at 48% 55%, rgba(245, 158, 11, 0.14), transparent 32%),
-    linear-gradient(135deg, #0d1929 0%, #16263b 100%);
-  border: 1px solid rgba(148, 163, 184, 0.22);
-  overflow: hidden;
-}
-
-.az-map-pin {
-  position: absolute;
-  transform: translate(-50%, -50%);
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 5px 9px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  border: 1.5px solid rgba(255, 255, 255, 0.35);
-  background: rgba(12, 20, 34, 0.9);
-  color: #f8fafc;
-  cursor: pointer;
-  white-space: nowrap;
-  touch-action: none;
-}
-
-.az-map-pin.az-pin-base { border-color: #34d399; color: #a7f3d0; }
-.az-map-pin.az-pin-town { border-color: #f59e0b; color: #fde68a; }
-.az-map-pin.az-pin-hostile { border-color: #ef4444; color: #fecaca; }
-.az-map-pin.az-pin-captured { border-color: #22c55e; color: #bbf7d0; }
-
-.az-map-player-dot {
-  position: absolute;
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  background: #38bdf8;
-  border: 2px solid #ffffff;
-  transform: translate(-50%, -50%);
-  box-shadow: 0 0 10px #38bdf8;
+  z-index: 19;
   pointer-events: none;
+  opacity: 0;
 }
 
-.az-banner-toast {
-  position: fixed;
-  top: 54px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 30;
-  background: rgba(12, 20, 34, 0.92);
-  border: 1px solid rgba(52, 211, 153, 0.55);
-  color: #ecfdf5;
-  padding: 7px 14px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  pointer-events: none;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+.az-screen-flash.az-dmg-flash {
+  background: radial-gradient(circle at center, transparent 42%, rgba(220, 38, 38, 0.58) 100%);
+  animation: az-flash-fade 0.26s ease-out forwards;
+}
+
+.az-screen-flash.az-heal-flash {
+  background: radial-gradient(circle at center, transparent 48%, rgba(52, 211, 153, 0.42) 100%);
+  animation: az-flash-fade 0.26s ease-out forwards;
+}
+
+@keyframes az-flash-fade {
+  0% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+.az-extract-pulse {
+  box-shadow: 0 0 0 2px rgba(74, 222, 128, 0.55), 0 0 18px rgba(74, 222, 128, 0.45) !important;
+  animation: az-extract-glow 1.5s ease-in-out infinite;
+}
+
+@keyframes az-extract-glow {
+  0%, 100% { box-shadow: 0 0 0 2px rgba(74, 222, 128, 0.45), 0 0 14px rgba(74, 222, 128, 0.35); }
+  50% { box-shadow: 0 0 0 5px rgba(74, 222, 128, 0.18), 0 0 26px rgba(74, 222, 128, 0.65); }
 }
 
 /* Eliminate ugly scrollbars inside compact mobile panels */
@@ -2525,16 +2497,6 @@ body {
     0 10px 28px rgba(0, 0, 0, 0.48) !important;
 }
 
-.az-upg-card {
-  padding: 7px 9px !important;
-  gap: 5px !important;
-}
-
-.az-upg-card .az-btn {
-  min-height: 28px !important;
-  padding: 4px 8px !important;
-}
-
 .az-pad {
   background: rgba(10, 15, 25, 0.78) !important;
   backdrop-filter: blur(10px);
@@ -2569,6 +2531,18 @@ body {
   box-shadow: 0 0 20px rgba(245, 158, 11, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.22) !important;
 }
 
+.az-pad.az-pad-shoot {
+  border-color: rgba(245, 158, 11, 0.62) !important;
+  color: var(--az-lamp);
+}
+
+.az-pad.az-pad-shoot.az-pad-crimson {
+  border-color: #ef4444 !important;
+  background: rgba(220, 38, 38, 0.34) !important;
+  color: #fecaca !important;
+  box-shadow: 0 0 20px rgba(239, 68, 68, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.22) !important;
+}
+
 /* Auto-hide desktop keyboard keycaps on phones / tablets */
 @media (pointer: coarse) {
   .az-kbd,
@@ -2576,39 +2550,6 @@ body {
   .az-pad-key {
     display: none !important;
   }
-}
-
-/* Haven Creek Market Mags Banner */
-.az-mags-strip {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 7px 10px;
-  margin-bottom: 8px;
-  border-radius: 10px;
-  background: rgba(245, 158, 11, 0.09);
-  border: 1px solid rgba(245, 158, 11, 0.28);
-}
-
-.az-mags-avatar {
-  width: 38px;
-  height: 38px;
-  border-radius: 8px;
-  object-fit: cover;
-  border: 1.5px solid #f59e0b;
-  flex-shrink: 0;
-}
-
-.az-mags-title {
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  color: #fde68a;
-}
-
-.az-mags-sub {
-  font-size: 10px;
-  color: #94a3b8;
 }
 
 /* Zero scrollbars across mobile landscape panels */

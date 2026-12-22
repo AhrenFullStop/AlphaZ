@@ -53,6 +53,7 @@ export interface RigVisualSpec {
   isLegless?: boolean;
   isZombie?: boolean;
   hunchRad?: number;
+  accessory?: 'rucksack' | 'pauldrons' | 'rifle' | 'shotgun' | 'none';
 }
 
 function pickSoldierClip(clips: THREE.AnimationClip[], state: RigAnimState, speed: number): THREE.AnimationClip | null {
@@ -176,6 +177,39 @@ export function wrapWithRiggedGLB(fallback: AnimatedRig, spec: RigVisualSpec): A
     wrapper = new THREE.Group();
     wrapper.add(clone);
     wrapper.add(weaponAttachment);
+
+    // Role silhouette accessories (attached in clean 1m wrapper space — zero Mixamo cm-scale issues!)
+    if (spec.accessory === 'rucksack') {
+      const packMat = new THREE.MeshStandardMaterial({ color: 0x3b4d36, roughness: 0.9, metalness: 0.05 });
+      const strapMat = new THREE.MeshStandardMaterial({ color: 0x222921, roughness: 0.85 });
+      const pack = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.42, 0.18), packMat);
+      pack.position.set(0, 1.24 * spec.scaleY, -0.22 * spec.scaleZ);
+      pack.castShadow = true;
+      const bedroll = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.34, 8), strapMat);
+      bedroll.rotation.z = Math.PI / 2;
+      bedroll.position.set(0, 1.48 * spec.scaleY, -0.21 * spec.scaleZ);
+      wrapper.add(pack, bedroll);
+    } else if (spec.accessory === 'pauldrons') {
+      const ironMat = new THREE.MeshStandardMaterial({ color: 0x232a32, roughness: 0.55, metalness: 0.65 });
+      const pGeo = new THREE.BoxGeometry(0.28, 0.24, 0.34);
+      const pL = new THREE.Mesh(pGeo, ironMat);
+      pL.position.set(-0.34 * spec.scaleX, 1.38 * spec.scaleY, 0.04 * spec.scaleZ);
+      pL.rotation.z = 0.25;
+      pL.castShadow = true;
+      const pR = pL.clone();
+      pR.position.x = 0.34 * spec.scaleX;
+      pR.rotation.z = -0.25;
+      wrapper.add(pL, pR);
+    } else if (spec.accessory === 'rifle' || spec.accessory === 'shotgun') {
+      const isRifle = spec.accessory === 'rifle';
+      const heldBarrel = new THREE.Mesh(
+        new THREE.BoxGeometry(0.05, 0.085, isRifle ? 0.72 : 0.62),
+        gunMat
+      );
+      heldBarrel.position.set(0.26 * spec.scaleX, 1.18 * spec.scaleY, 0.36 * spec.scaleZ);
+      heldBarrel.castShadow = true;
+      wrapper.add(heldBarrel);
+    }
 
     // Hide procedural fallback body meshes, keep floating health bars & flashlight origin
     for (const child of fallbackChildren) {
@@ -354,11 +388,12 @@ export function getAlphaZRigSpec(): RigVisualSpec {
     scaleX: 1.0,
     scaleY: 1.0,
     scaleZ: 1.0,
-    bodyTintHex: 0x4c6146,
-    bodyTintStrength: 0.68,
+    bodyTintHex: 0x5b7552,
+    bodyTintStrength: 0.72,
     visorHex: 0x34d399,
-    visorEmissiveIntensity: 1.35,
+    visorEmissiveIntensity: 1.6,
     isZombie: false,
+    accessory: 'rucksack',
   };
 }
 
@@ -368,12 +403,13 @@ export function getZombieRigSpec(zClass: ZombieClass): RigVisualSpec {
       scaleX: 1.38,
       scaleY: 1.24,
       scaleZ: 1.34,
-      bodyTintHex: 0x3a4a3c,
-      bodyTintStrength: 0.78,
+      bodyTintHex: 0x3f5442,
+      bodyTintStrength: 0.8,
       visorHex: 0xf59e0b,
-      visorEmissiveIntensity: 1.4,
+      visorEmissiveIntensity: 1.45,
       isZombie: true,
       hunchRad: 0.36,
+      accessory: 'pauldrons',
     };
   }
   if (zClass === 'crawler') {
@@ -381,10 +417,10 @@ export function getZombieRigSpec(zClass: ZombieClass): RigVisualSpec {
       scaleX: 0.96,
       scaleY: 0.96,
       scaleZ: 0.96,
-      bodyTintHex: 0x3b635e,
-      bodyTintStrength: 0.76,
+      bodyTintHex: 0x366963,
+      bodyTintStrength: 0.78,
       visorHex: 0x38bdf8,
-      visorEmissiveIntensity: 1.25,
+      visorEmissiveIntensity: 1.3,
       isLegless: true,
       isZombie: true,
     };
@@ -393,17 +429,17 @@ export function getZombieRigSpec(zClass: ZombieClass): RigVisualSpec {
     scaleX: 0.96,
     scaleY: 0.98,
     scaleZ: 0.96,
-    bodyTintHex: 0x526b54,
-    bodyTintStrength: 0.75,
+    bodyTintHex: 0x4b7050,
+    bodyTintStrength: 0.78,
     visorHex: 0x4ade80,
-    visorEmissiveIntensity: 1.1,
+    visorEmissiveIntensity: 1.2,
     isZombie: true,
     hunchRad: 0.32,
   };
 }
 
 let civColorIdx = 0;
-const CIV_TINTS = [0x82543e, 0x48626e, 0x7d6b47, 0x6b4752];
+const CIV_TINTS = [0xc96444, 0x2e8580, 0xc99438, 0x944862];
 
 export function getHumanRigSpec(archetype: HumanArchetype): RigVisualSpec {
   switch (archetype) {
@@ -414,9 +450,10 @@ export function getHumanRigSpec(archetype: HumanArchetype): RigVisualSpec {
         scaleY: 0.95,
         scaleZ: 0.94,
         bodyTintHex: tint,
-        bodyTintStrength: 0.72,
-        visorHex: 0x262626,
-        visorEmissiveIntensity: 0.05,
+        bodyTintStrength: 0.85,
+        visorHex: 0xd6a682,
+        visorEmissiveIntensity: 0.04,
+        accessory: 'none',
       };
     }
     case 'sniper':
@@ -425,9 +462,10 @@ export function getHumanRigSpec(archetype: HumanArchetype): RigVisualSpec {
         scaleY: 1.0,
         scaleZ: 0.98,
         bodyTintHex: 0x222933,
-        bodyTintStrength: 0.8,
+        bodyTintStrength: 0.82,
         visorHex: 0xef4444,
-        visorEmissiveIntensity: 1.1,
+        visorEmissiveIntensity: 1.25,
+        accessory: 'rifle',
       };
     case 'shotgunner':
     case 'pyro':
@@ -436,9 +474,10 @@ export function getHumanRigSpec(archetype: HumanArchetype): RigVisualSpec {
         scaleY: 1.04,
         scaleZ: 1.08,
         bodyTintHex: 0x6e3a2d,
-        bodyTintStrength: 0.72,
+        bodyTintStrength: 0.74,
         visorHex: 0xfb923c,
-        visorEmissiveIntensity: 1.0,
+        visorEmissiveIntensity: 1.1,
+        accessory: 'shotgun',
       };
     case 'nemesis_dale':
       return {
@@ -467,9 +506,10 @@ export function getHumanRigSpec(archetype: HumanArchetype): RigVisualSpec {
         scaleY: 1.0,
         scaleZ: 1.0,
         bodyTintHex: 0x38495e,
-        bodyTintStrength: 0.7,
+        bodyTintStrength: 0.74,
         visorHex: 0xf59e0b,
-        visorEmissiveIntensity: 0.9,
+        visorEmissiveIntensity: 1.05,
+        accessory: 'rifle',
       };
   }
 }

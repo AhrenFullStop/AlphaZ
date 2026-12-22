@@ -28,11 +28,11 @@ export class CameraRig {
 
   // Spherical orbit angles (orbitYaw = direction camera looks in XZ: fx=sin(yaw), fz=-cos(yaw))
   private orbitYaw = 0;
-  private orbitPitch = 0.34; // ~20 deg downward look angle (clean modern AAA 3rd-person)
+  private orbitPitch = 0.29; // ~16.5 deg downward look angle (clean modern AAA 3rd-person)
   private manualOrbitCooldown = 0;
 
-  private readonly baseFov = 55;
-  private currentFov = 55;
+  private readonly baseFov = 56;
+  private currentFov = 56;
 
   private crouchBlend = 0;
   private sprintBlend = 0;
@@ -109,19 +109,24 @@ export class CameraRig {
     this.collisionObjects = objects;
   }
 
-  /** Gently aligns camera behind travel heading when player steers laterally without dragging camera. */
-  public applyAutoFollow(dt: number, moveX: number, moveY: number, isMoving: boolean): void {
-    if (this.aiming || this.manualOrbitCooldown > 0 || !isMoving) return;
-    // Only gently swing when player steers left/right with the stick (moveX), never fight forward/back walking!
-    if (Math.abs(moveX) > 0.22 && moveY > -0.35) {
-      const followStrength = moveX * 1.35 * dt;
+  /** Gently aligns camera behind travel heading when jogging/sprinting forward (never fights stealth strafing). */
+  public applyAutoFollow(
+    dt: number,
+    moveX: number,
+    moveY: number,
+    isMoving: boolean,
+    isCrouching = false
+  ): void {
+    if (this.aiming || this.manualOrbitCooldown > 0 || !isMoving || isCrouching) return;
+    if (Math.abs(moveX) > 0.3 && moveY > 0.25) {
+      const followStrength = moveX * 0.48 * dt;
       this.orbitYaw = wrapAngle(this.orbitYaw + followStrength);
     }
   }
 
   public snapToPlayer(playerPos: THREE.Vector3, yaw = 0, isCrouching = true): void {
     this.orbitYaw = yaw;
-    this.orbitPitch = 0.34;
+    this.orbitPitch = 0.29;
     this.crouchBlend = isCrouching ? 1 : 0;
     this.sprintBlend = 0;
     this.diveBlend = 0;
@@ -129,14 +134,14 @@ export class CameraRig {
     this.aimBlend = 0;
     this.aiming = false;
     this.punchIntensity = 0;
-    this.currentArmDist = isCrouching ? 5.3 : 6.2;
+    this.currentArmDist = isCrouching ? 5.4 : 6.5;
 
     const fx = Math.sin(this.orbitYaw);
     const fz = -Math.cos(this.orbitYaw);
     const rx = Math.cos(this.orbitYaw);
     const rz = Math.sin(this.orbitYaw);
 
-    const pivotY = isCrouching ? 1.18 : 1.48;
+    const pivotY = isCrouching ? 1.22 : 1.58;
     const horizDist = this.currentArmDist * Math.cos(this.orbitPitch);
     const vertDist = this.currentArmDist * Math.sin(this.orbitPitch);
 
@@ -164,7 +169,7 @@ export class CameraRig {
     const minP = this.aiming ? -0.22 : 0.08;
     const maxP = this.aiming ? 0.36 : 0.68;
     this.orbitPitch = THREE.MathUtils.clamp(this.orbitPitch + deltaY * pitchSens, minP, maxP);
-    this.manualOrbitCooldown = 1.25;
+    this.manualOrbitCooldown = 1.85;
   }
 
   public setBlueprintCenter(x: number, z: number): void {
@@ -237,6 +242,14 @@ export class CameraRig {
 
   public isCaptureSweeping(): boolean {
     return this.captureSweepTimer > 0;
+  }
+
+  public getCaptureSweepElapsed(): number {
+    return Math.max(0, this.captureSweepDuration - this.captureSweepTimer);
+  }
+
+  public skipCaptureSweep(): void {
+    this.captureSweepTimer = 0;
   }
 
   public addPunch(amount = 0.75): void {
@@ -368,13 +381,13 @@ export class CameraRig {
       const rx = Math.cos(this.orbitYaw);
       const rz = Math.sin(this.orbitYaw);
 
-      let targetArm = 6.2;
-      let pivotY = 1.48;
+      let targetArm = 6.5;
+      let pivotY = 1.58;
       let shoulder = 0.56;
 
       // Crouch: tighter stealth shoulder
-      targetArm = THREE.MathUtils.lerp(targetArm, 5.2, this.crouchBlend);
-      pivotY = THREE.MathUtils.lerp(pivotY, 1.14, this.crouchBlend);
+      targetArm = THREE.MathUtils.lerp(targetArm, 5.4, this.crouchBlend);
+      pivotY = THREE.MathUtils.lerp(pivotY, 1.22, this.crouchBlend);
       shoulder = THREE.MathUtils.lerp(shoulder, 0.6, this.crouchBlend);
 
       // Sprint: dynamic wider chase
@@ -432,7 +445,7 @@ export class CameraRig {
       }
 
       const lookDist = THREE.MathUtils.lerp(8.5, 22.0, this.aimBlend);
-      const lookPitchDrop = Math.sin(this.orbitPitch) * lookDist * 0.28;
+      const lookPitchDrop = Math.sin(this.orbitPitch) * lookDist * 0.22;
       this.desiredLook.set(
         this.currentPivot.x + fx * lookDist,
         this.currentPivot.y - lookPitchDrop,

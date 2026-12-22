@@ -187,17 +187,57 @@ export class BlueprintHUD {
 
   private syncIntelPins(pins: ScannedIntelPin[]): void {
     const seen = new Set<string>();
+    const layout: Array<{ pin: ScannedIntelPin; x: number; y: number }> = [];
 
     for (const pin of pins) {
       seen.add(pin.id);
       this.pinData.set(pin.id, pin);
+      const offscreen =
+        pin.screenX < -0.05 || pin.screenX > 1.05 || pin.screenY < -0.05 || pin.screenY > 1.05;
+      if (!offscreen) {
+        layout.push({
+          pin,
+          x: Math.max(0.08, Math.min(0.92, pin.screenX)),
+          y: Math.max(0.13, Math.min(0.72, pin.screenY)),
+        });
+      }
+    }
 
+    // 3-pass 2D separation solver so overlapping Blueprint intel pins stay cleanly readable
+    for (let pass = 0; pass < 3; pass++) {
+      for (let i = 0; i < layout.length; i++) {
+        for (let j = i + 1; j < layout.length; j++) {
+          const a = layout[i];
+          const b = layout[j];
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const minX = 0.14;
+          const minY = 0.08;
+          if (Math.abs(dx) < minX && Math.abs(dy) < minY) {
+            const pushY = (minY - Math.abs(dy)) * 0.55;
+            const signY = dy >= 0 ? 1 : -1;
+            a.y = Math.max(0.13, Math.min(0.72, a.y - signY * pushY));
+            b.y = Math.max(0.13, Math.min(0.72, b.y + signY * pushY));
+            if (Math.abs(dx) < 0.06) {
+              const pushX = (0.06 - Math.abs(dx)) * 0.35;
+              const signX = dx >= 0 ? 1 : -1;
+              a.x = Math.max(0.08, Math.min(0.92, a.x - signX * pushX));
+              b.x = Math.max(0.08, Math.min(0.92, b.x + signX * pushX));
+            }
+          }
+        }
+      }
+    }
+
+    const posMap = new Map(layout.map((l) => [l.pin.id, l]));
+
+    for (const pin of pins) {
       let btn = this.pinNodes.get(pin.id);
       if (!btn) {
         btn = document.createElement('button');
         btn.type = 'button';
         btn.dataset.intelId = pin.id;
-        btn.innerHTML = `${iconSvg(pinIconFor(pin.kind), 13)}<span>${esc(pin.label)}</span>`;
+        btn.innerHTML = `${iconSvg(pinIconFor(pin.kind), 12)}<span>${esc(pin.label)}</span>`;
         btn.addEventListener('click', (e) => {
           e.stopPropagation();
           const currentPin = this.pinData.get(pin.id);
@@ -208,12 +248,11 @@ export class BlueprintHUD {
         this.intelLayer.appendChild(btn);
       }
 
-      const offscreen =
-        pin.screenX < -0.05 || pin.screenX > 1.05 || pin.screenY < -0.05 || pin.screenY > 1.05;
-      btn.style.display = offscreen ? 'none' : 'inline-flex';
-      if (!offscreen) {
-        btn.style.left = `${(pin.screenX * 100).toFixed(2)}%`;
-        btn.style.top = `${(pin.screenY * 100).toFixed(2)}%`;
+      const placed = posMap.get(pin.id);
+      btn.style.display = placed ? 'inline-flex' : 'none';
+      if (placed) {
+        btn.style.left = `${(placed.x * 100).toFixed(2)}%`;
+        btn.style.top = `${(placed.y * 100).toFixed(2)}%`;
       }
 
       const isTargeted = this.selection.targetObstacleId === pin.id;
@@ -316,7 +355,7 @@ export class BlueprintHUD {
             <span class="az-mono">×${order.count}</span>
             ${
               order.targetLabel
-                ? `<span style="color:var(--az-lamp);max-width:74px;overflow:hidden;text-overflow:ellipsis;">→${esc(order.targetLabel)}</span>`
+                ? `<span style="color:var(--az-lamp);max-width:68px;overflow:hidden;text-overflow:ellipsis;">→${esc(order.targetLabel.split(' ')[0].slice(0, 10))}</span>`
                 : ''
             }
             <span style="color:${codeColor};">${codeTag}</span>

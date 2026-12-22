@@ -18,6 +18,7 @@ export interface LairHubCallbacks {
   onBuyUpgrade: (upgradeId: string) => void;
   onEquipWeapon: (weaponId: WeaponId) => void;
   onDismissZombie: (zombieClass: ZombieClass) => void;
+  onBuyC4?: () => void;
 }
 
 const ALL_CLASSES: ZombieClass[] = ['normie', 'crawler', 'brute'];
@@ -375,7 +376,7 @@ export class LairHubUI {
 
     return `
       <aside class="az-plate az-target-card">
-        <div class="az-target-body az-scroll">
+        <div class="az-target-body">
           <div>
             <h2 style="margin:0;font-size:16px;font-weight:900;letter-spacing:0.05em;">${esc(level.shortName || level.name)}</h2>
             <div style="display:flex;align-items:center;gap:5px;margin-top:4px;flex-wrap:wrap;">
@@ -468,15 +469,7 @@ export class LairHubUI {
 
   private renderMutagenBench(): string {
     if (!this.save) return '';
-    const magsBanner = `
-      <div class="az-mags-strip">
-        <img src="./art/portrait_shopkeeper.jpg" alt="Mags" class="az-mags-avatar" />
-        <div>
-          <div class="az-mags-title">HAVEN CREEK • MAGS' WORKSHOP</div>
-          <div class="az-mags-sub">Neutral ground. Personal upgrades, C4 &amp; firearms.</div>
-        </div>
-      </div>
-    `;
+    const canBuyC4 = this.save.supplies >= 15 && this.save.c4Stock < 9;
     const normies = this.save.roster.normie;
     const showFirearms =
       this.save.unlockedFeatures.firearms ||
@@ -495,7 +488,7 @@ export class LairHubUI {
             <span class="az-tag" style="color:${color};border-color:${color};">${esc(this.tagOf(cls))}</span>
             <span class="az-mono" style="font-size:11px;font-weight:800;color:var(--az-ink-dim);">×${owned}</span>
           </div>
-          <div style="color:${color};padding:4px 0;">${classIcon(cls, 42)}</div>
+          <div style="color:${color};padding:4px 0;">${classIcon(cls, 32)}</div>
           <div style="font-size:13px;font-weight:900;letter-spacing:0.08em;text-transform:uppercase;">${esc(this.nameOf(cls))}</div>
           <button
             type="button"
@@ -578,17 +571,23 @@ export class LairHubUI {
               ${classIcon('normie', 14)} ${normies}
             </span>
           </div>
-          <div class="az-evo-grid az-scroll">
+          <div class="az-evo-grid">
             ${evoTiles}
           </div>
         </section>
 
         <section class="az-plate az-bench-pane">
-          <div class="az-pane-hdr">
-            <span>ALPHA Z</span>
+          <div class="az-pane-hdr" style="padding:5px 10px;">
+            <span style="display:inline-flex;align-items:center;gap:7px;">
+              <img src="./art/portrait_shopkeeper.jpg" alt="Mags" style="width:24px;height:24px;border-radius:6px;object-fit:cover;border:1.5px solid #f59e0b;" />
+              <span>HAVEN CREEK MARKET</span>
+            </span>
+            <button type="button" class="az-btn az-btn-sm ${canBuyC4 ? 'az-btn-brass' : 'az-btn-ghost'}" data-buy-c4 ${canBuyC4 ? '' : 'disabled'} style="min-height:24px;padding:0 8px;font-size:10px;">
+              +1 C4 &bull; 15
+            </button>
           </div>
           ${showFirearms ? `<div class="az-weapon-row">${weaponBtns}</div>` : ''}
-          <div class="az-upg-grid az-scroll">
+          <div class="az-upg-grid">
             ${upgTiles}
           </div>
         </section>
@@ -616,10 +615,10 @@ export class LairHubUI {
       return `
         <div class="az-horde-card" style="border-top-color:${color};">
           <span class="az-tag" style="color:${color};border-color:${color};">${esc(this.tagOf(cls))}</span>
-          <div style="color:${color};">${classIcon(cls, 44)}</div>
+          <div style="color:${color};">${classIcon(cls, 30)}</div>
           <div>
             <div style="font-size:13px;font-weight:900;letter-spacing:0.08em;text-transform:uppercase;">${esc(this.nameOf(cls))}</div>
-            <div class="az-mono" style="font-size:22px;font-weight:900;margin-top:2px;">×${count}</div>
+            <div class="az-mono" style="font-size:18px;font-weight:900;margin-top:1px;">×${count}</div>
           </div>
           <div style="width:100%;">
             <div class="az-pip-row" title="Upkeep ${subUpkeep}/raid">
@@ -654,7 +653,7 @@ export class LairHubUI {
           }
         </div>
 
-        <div class="az-horde-cards az-scroll">
+        <div class="az-horde-cards">
           ${cards}
         </div>
       </section>
@@ -740,6 +739,10 @@ export class LairHubUI {
         const wid = btn.dataset.equipWeapon as WeaponId;
         this.callbacks.onEquipWeapon(wid);
       });
+    });
+
+    this.root.querySelector('[data-buy-c4]')?.addEventListener('click', () => {
+      this.callbacks.onBuyC4?.();
     });
 
     this.root.querySelectorAll<HTMLButtonElement>('[data-dismiss]').forEach((btn) => {

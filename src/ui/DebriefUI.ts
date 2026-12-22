@@ -92,7 +92,7 @@ export class DebriefUI {
       );
     }
 
-    const totalTurned = summary.humansBitten + summary.civiliansTurned;
+    const totalTurned = summary.humansBitten;
 
     this.root.innerHTML = `
       <section class="az-debrief-card">
@@ -111,7 +111,7 @@ export class DebriefUI {
           </div>
         </header>
 
-        <div class="az-debrief-body az-scroll">
+        <div class="az-debrief-body">
           ${badgesHtml}
           ${featureUnlockHtml}
           ${weaponUnlockHtml}

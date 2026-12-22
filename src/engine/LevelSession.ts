@@ -447,7 +447,11 @@ export class LevelSession {
   private ladderAutoCooldown = 0;
   private isAiming = false;
   private aimLocked = false;
+  private aimLockTimer = 0;
   private outpostCaptured = false;
+  private risenRecruitsCount = 0;
+  private captureSaved = false;
+  private readonly sniperLasers = new Map<string, THREE.Line>();
   private worldMapAvailable = false;
   private zoneName = '';
   private alphaFacingYaw = Math.PI;
@@ -791,6 +795,20 @@ export class LevelSession {
     this.isCrouching = true;
     this.isSprinting = false;
     this.diveTimer = 0;
+    for (const line of this.sniperLasers.values()) {
+      this.entityGroup.remove(line);
+      line.geometry.dispose();
+      (line.material as THREE.Material).dispose();
+    }
+    this.sniperLasers.clear();
+    this.outpostCaptured = false;
+    this.isAiming = false;
+    this.aimLocked = false;
+    this.aimLockTimer = 0;
+    this.risenRecruitsCount = 0;
+    this.captureSaved = false;
+    this.ladderAutoCooldown = 0;
+    this.cameraRig.setAimMode(false);
     this.climbState = null;
     this.alphaVelY = 0;
     this.hasClimbedOnce = false;
@@ -1917,6 +1935,10 @@ export class LevelSession {
     if (this.climbState || this.diveTimer > 0) return;
 
     if (this.isSprinting && this.lastMoveMag > 0.25) {
+      this.isAiming = false;
+      this.aimLocked = false;
+      this.aimLockTimer = 0;
+      this.cameraRig.setAimMode(false);
       this.diveTimer = 0.44;
       this.diveDirX = Math.sin(this.alphaFacingYaw);
       this.diveDirZ = Math.cos(this.alphaFacingYaw);
@@ -1947,7 +1969,7 @@ export class LevelSession {
   }
 
   public actionJump(): void {
-    if (this.phase !== 'scout' && this.phase !== 'raid') return;
+    if (this.phase !== 'scout' && this.phase !== 'raid' && this.phase !== 'captured') return;
     if (this.climbState || this.diveTimer > 0) return;
     const surfaceY = this.getWalkableSurfaceY(this.alphaPos.x, this.alphaPos.z);
     if (this.alphaPos.y <= surfaceY + 0.14 && Math.abs(this.alphaVelY) < 0.2) {
@@ -1962,18 +1984,29 @@ export class LevelSession {
   }
 
   public toggleAim(): void {
-    if (this.phase !== 'scout' && this.phase !== 'raid') return;
+    if (this.phase !== 'scout' && this.phase !== 'raid' && this.phase !== 'captured') return;
     if (this.equippedWeapon === 'none') return;
+    if (!this.isAiming && this.ammoByWeapon[this.equippedWeapon] <= 0) {
+      sound.playClick();
+      return;
+    }
     this.isAiming = !this.isAiming;
-    if (!this.isAiming) this.aimLocked = false;
+    if (!this.isAiming) {
+      this.aimLocked = false;
+      this.aimLockTimer = 0;
+    }
     this.cameraRig.setAimMode(this.isAiming);
     sound.playClick();
     this.emitHUD();
   }
 
   public finishCapturedOutpost(): void {
-    if (this.completed) return;
+    if (this.completed || this.captureSaved) return;
     this.completed = true;
+    this.captureSaved = true;
+    this.isAiming = false;
+    this.aimLocked = false;
+    this.cameraRig.setAimMode(false);
     sound.setRainAmbience(false);
     this.callbacks.onMissionComplete(this.buildResultPayload(true, false));
   }
@@ -2016,7 +2049,7 @@ export class LevelSession {
    * - Front-on alerted armored guard/shotgunner/Nemesis: 48 dmg + floating HP bar + stagger!
    */
   public actionBite(): void {
-    if (this.phase !== 'scout' && this.phase !== 'raid') return;
+    if (this.phase !== 'scout' && this.phase !== 'raid' && this.phase !== 'captured') return;
     if (this.alphaAttackTimer > 0.05 || this.climbState) return;
 
     const lock = this.findBiteTarget();
@@ -2077,8 +2110,15 @@ export class LevelSession {
     this.emitHUD();
   }
 
-  public actionShoot(): void {
-    if (this.phase !== 'raid' && this.phase !== 'scout') return;
+  public actionShoot(
+    forcedTarget?: {
+      kind: 'propane' | 'human' | 'tower' | 'wood';
+      pos: THREE.Vector3;
+      human?: HumanEntity;
+      obstacle?: ObstacleRuntime;
+    } | null
+  ): void {
+    if (this.phase !== 'raid' && this.phase !== 'scout' && this.phase !== 'captured') return;
     if (this.equippedWeapon === 'none' || this.climbState) return;
     if (this.alphaShootCooldown > 0) return;
 
@@ -2100,7 +2140,7 @@ export class LevelSession {
       this.alphaPos.z + Math.cos(this.alphaFacingYaw) * 0.5
     );
 
-    const aimTarget = this.findShootAssistTarget(range);
+    const aimTarget = forcedTarget ?? this.findShootAssistTarget(range);
 
     let hitPoint: THREE.Vector3;
     if (aimTarget) {
@@ -2161,7 +2201,7 @@ export class LevelSession {
   }
 
   public actionLure(): void {
-    if (this.phase !== 'scout' && this.phase !== 'raid') return;
+    if (this.phase !== 'scout' && this.phase !== 'raid' && this.phase !== 'captured') return;
     if (this.alphaLureCooldown > 0 || this.climbState) return;
     this.alphaLureCooldown = 1.6;
 
@@ -2211,7 +2251,7 @@ export class LevelSession {
    * Alarm disable, Openable Gate, Generator power cut, Supply Cache loot, Plant C4, Propane kick.
    */
   public actionInteract(): void {
-    if (this.phase !== 'scout' && this.phase !== 'raid') return;
+    if (this.phase !== 'scout' && this.phase !== 'raid' && this.phase !== 'captured') return;
     if (this.climbState) return;
 
     const found = this.findInteractTarget();
@@ -2369,14 +2409,21 @@ export class LevelSession {
         }
       }
 
-      // Blast-injure humans within 5.5m (prime Legless Crawler conversion targets!)
+      // Blast-injure living humans within 5.6m, or kill downed infected recruits caught in blast!
       for (const h of this.humans) {
-        if (!h.alive) continue;
         const d = Math.hypot(h.pos.x - c4.pos.x, h.pos.z - c4.pos.z);
-        if (d <= 5.6) {
-          if (h.inWatchtowerId) this.dropHumanFromWatchtower(h);
-          this.injureHumanFromBlast(h);
+        if (d > 5.6) continue;
+        if (!h.alive) {
+          if (h.infectedDowned && h.hp > 0) {
+            h.hp = 0;
+            h.infectedDowned = false;
+            h.state = 'dead';
+            this.triggerBark('ALPHA Z', 'Blast killed a downed recruit!', 'alert', 2.8);
+          }
+          continue;
         }
+        if (h.inWatchtowerId) this.dropHumanFromWatchtower(h);
+        this.injureHumanFromBlast(h);
       }
 
       // Mild splash damage if Alpha Z stands too close
@@ -2414,6 +2461,10 @@ export class LevelSession {
   }
 
   public retreatToLair(): void {
+    if (this.outpostCaptured) {
+      this.finishCapturedOutpost();
+      return;
+    }
     if (this.completed) return;
     this.completed = true;
     sound.playDefeat();
@@ -2459,15 +2510,17 @@ export class LevelSession {
       this.victoryDelayTimer -= rawDt;
       if (this.victoryDelayTimer <= 0 && !this.outpostCaptured) {
         this.outpostCaptured = true;
+        this.phase = 'captured';
         this.isAiming = false;
         this.aimLocked = false;
+        this.aimLockTimer = 0;
         this.cameraRig.setAimMode(false);
         const cb = this.level.compoundBounds;
         const cx = (cb.minX + cb.maxX) * 0.5;
         const cz = (cb.minZ + cb.maxZ) * 0.5;
-        this.cameraRig.startCaptureSweep(cx, cz, 3.2);
+        this.cameraRig.startCaptureSweep(cx, cz, 2.6);
         sound.playVictory();
-        // Surviving infected humans rise and join your horde!
+        // Surviving infected downed humans rise and join your horde!
         let risenCount = 0;
         for (const h of this.humans) {
           if (h.infectedDowned && h.hp > 0) {
@@ -2479,16 +2532,31 @@ export class LevelSession {
             this.humansBitten += 1;
             if (h.def.archetype === 'civilian') this.civiliansTurned += 1;
             if (h.infectedIsCrawler) this.crawlersCreatedFromBlast += 1;
-            this.spawnZombieUnit(zClass, h.pos.clone(), 'start', null, null, true, false);
+            this.effects.spawnBiteBurst(h.pos, Boolean(h.infectedIsCrawler));
+            this.spawnZombieUnit(zClass, h.pos.clone(), 'start', null, null, true, true);
           }
         }
+        this.risenRecruitsCount = risenCount;
+        // Highlight remaining unlooted armories & supply caches in bright emerald
+        for (const obs of this.obstacles) {
+          if (!obs.destroyed && (obs.def.kind === 'armory' || obs.def.kind === 'supply_cache')) {
+            obs.handle.setHighlighted(0x4ade80);
+          }
+        }
+        // Hide any lingering sniper laser sights
+        for (const line of this.sniperLasers.values()) {
+          line.visible = false;
+        }
+        const lootLeft = this.countRemainingLoot();
         this.triggerBark(
           'ALPHA Z',
           risenCount > 0
-            ? `OUTPOST CAPTURED! ${risenCount} infected rose into your horde. Explore & loot, or open MAP to leave.`
-            : 'OUTPOST CAPTURED! Explore & loot the armory, or open MAP to leave.',
+            ? `Outpost captured! +${risenCount} joined the horde.`
+            : lootLeft > 0
+              ? 'Outpost captured! Grab any loot left.'
+              : 'Outpost captured! Area secure.',
           'alpha',
-          6.0
+          4.2
         );
         this.callbacks.onOutpostCaptured?.(this.buildResultPayload(true, false));
         this.emitHUD();
@@ -2502,13 +2570,28 @@ export class LevelSession {
       this.updatePreviewGhosts(rawDt);
     }
 
-    if (this.phase === 'scout' || this.phase === 'raid') {
-      if (Math.abs(input.cameraDeltaX) > 0.001 || Math.abs(input.cameraDeltaY) > 0.001) {
+    if (this.phase === 'scout' || this.phase === 'raid' || this.phase === 'captured') {
+      const hasCamDrag = Math.abs(input.cameraDeltaX) > 0.001 || Math.abs(input.cameraDeltaY) > 0.001;
+      const wantsMove = Math.hypot(input.moveX, input.moveY) > 0.25;
+      if (
+        this.phase === 'captured' &&
+        this.cameraRig.isCaptureSweeping() &&
+        this.cameraRig.getCaptureSweepElapsed() >= 0.65 &&
+        (hasCamDrag || wantsMove)
+      ) {
+        this.cameraRig.skipCaptureSweep();
+      }
+      if (hasCamDrag) {
         this.cameraRig.applyOrbitDelta(input.cameraDeltaX, input.cameraDeltaY);
       }
     }
 
-    if (this.phase === 'scout' || this.phase === 'raid' || this.phase === 'tactical_pause') {
+    if (
+      this.phase === 'scout' ||
+      this.phase === 'raid' ||
+      this.phase === 'tactical_pause' ||
+      this.phase === 'captured'
+    ) {
       this.updateAlphaZ(simDt, input);
     } else {
       const staticState: RigAnimState =
@@ -2525,7 +2608,12 @@ export class LevelSession {
       this.updateHumans(simDt);
     } else {
       for (const h of this.humans) {
-        h.rig.update(simDt, 0, h.alive ? (h.injured ? 'injured' : 'idle') : 'dead', this.animTime);
+        h.rig.update(
+          simDt,
+          0,
+          h.alive ? (h.injured ? 'injured' : 'idle') : h.infectedDowned ? 'infected' : 'dead',
+          this.animTime
+        );
       }
     }
 
@@ -2535,6 +2623,7 @@ export class LevelSession {
       this.phase === 'raid' ||
       this.phase === 'tactical_pause' ||
       this.phase === 'go_cinematic' ||
+      this.phase === 'captured' ||
       (this.phase === 'scout' && hasActiveZombies)
     ) {
       this.updateZombies(simDt);
@@ -2567,9 +2656,9 @@ export class LevelSession {
       if (remaining === 0 && this.humansTotal > 0) {
         this.phase = 'victory';
         if (this.blueprintGridMesh) this.blueprintGridMesh.visible = false;
-        this.victoryDelayTimer = 1.15;
+        this.victoryDelayTimer = 0.85;
         sound.playVictory();
-        this.triggerBark('ALPHA Z', 'Outpost cleared. Moving up the valley.', 'alpha', 3.5);
+        this.triggerBark('ALPHA Z', 'Outpost secured. Securing perimeter...', 'alpha', 2.4);
       }
     }
 
@@ -2685,6 +2774,7 @@ export class LevelSession {
       if (this.climbState.progress >= 1) {
         this.alphaPos.copy(this.climbState.endPos);
         this.alphaVelY = 0;
+        this.ladderAutoCooldown = 1.45;
         this.climbState = null;
       }
       return;
@@ -2725,7 +2815,7 @@ export class LevelSession {
     let moveZ = rightZ * input.moveX + fwdZ * input.moveY;
     const mag = Math.hypot(moveX, moveZ);
     this.lastMoveMag = mag;
-    this.cameraRig.applyAutoFollow(dt, input.moveX, input.moveY, mag > 0.15);
+    this.cameraRig.applyAutoFollow(dt, input.moveX, input.moveY, mag > 0.15, this.isCrouching);
 
     this.isSprinting =
       !this.isCrouching &&
@@ -2771,39 +2861,54 @@ export class LevelSession {
         const topX = obs.def.climbTopPos?.x ?? obs.def.x;
         const topZ = obs.def.climbTopPos?.z ?? obs.def.z;
         if (!elevated) {
-          const dBase = Math.hypot(obs.def.x - this.alphaPos.x, obs.def.z - this.alphaPos.z);
-          if (dBase < 1.25) {
+          const lx = obs.def.x - this.alphaPos.x;
+          const lz = obs.def.z - this.alphaPos.z;
+          const dBase = Math.hypot(lx, lz);
+          const dirDot = dBase > 0.01 ? (lx * moveX + lz * moveZ) / dBase : 1;
+          if (dBase < 1.15 && dirDot > 0.25) {
             this.climbState = {
               goingUp: true,
               progress: 0,
               duration: 0.72,
-              facingYaw: Math.atan2(obs.def.x - this.alphaPos.x, obs.def.z - this.alphaPos.z),
+              facingYaw: Math.atan2(lx, lz),
               startPos: this.alphaPos.clone(),
               endPos: new THREE.Vector3(topX, topY, topZ),
             };
+            this.isAiming = false;
+            this.aimLocked = false;
+            this.aimLockTimer = 0;
+            this.cameraRig.setAimMode(false);
             this.crouchToggle = false;
             this.isCrouching = false;
             this.isSprinting = false;
             this.hasClimbedOnce = true;
-            this.ladderAutoCooldown = 1.0;
+            this.ladderAutoCooldown = 1.45;
             sound.playClick();
             break;
           }
         } else {
           const dTop = Math.hypot(topX - this.alphaPos.x, topZ - this.alphaPos.z);
-          if (dTop < 1.2) {
+          const bx = obs.def.x - topX;
+          const bz = obs.def.z - topZ;
+          const bLen = Math.hypot(bx, bz);
+          const exitDot = bLen > 0.01 ? (bx * moveX + bz * moveZ) / bLen : 1;
+          if (dTop < 0.85 && exitDot > 0.35) {
             this.climbState = {
               goingUp: false,
               progress: 0,
               duration: 0.72,
-              facingYaw: Math.atan2(obs.def.x - topX, obs.def.z - topZ),
+              facingYaw: Math.atan2(bx, bz),
               startPos: this.alphaPos.clone(),
               endPos: new THREE.Vector3(obs.def.x, 0, obs.def.z),
             };
+            this.isAiming = false;
+            this.aimLocked = false;
+            this.aimLockTimer = 0;
+            this.cameraRig.setAimMode(false);
             this.crouchToggle = false;
             this.isCrouching = false;
             this.isSprinting = false;
-            this.ladderAutoCooldown = 1.0;
+            this.ladderAutoCooldown = 1.45;
             sound.playClick();
             break;
           }
@@ -2811,18 +2916,34 @@ export class LevelSession {
       }
     }
 
-    // FPS Scope Aiming: align facing with camera & auto-shoot when reticle locks onto a human!
+    // FPS Scope Aiming: lock onto target nearest screen center crosshair & auto-fire!
     if (this.isAiming && this.equippedWeapon !== 'none' && !this.climbState) {
-      const camYaw = this.cameraRig.getForwardYaw();
-      this.alphaFacingYaw = Math.atan2(Math.sin(camYaw), -Math.cos(camYaw));
-      const range = this.equippedWeapon === 'shotgun' ? 12.5 : 22.0;
-      const aimTarget = this.findShootAssistTarget(range);
-      this.aimLocked = Boolean(aimTarget && aimTarget.kind === 'human');
-      if (this.aimLocked && this.alphaShootCooldown <= 0 && this.ammoByWeapon[this.equippedWeapon] > 0) {
-        this.actionShoot();
+      if (this.ammoByWeapon[this.equippedWeapon] <= 0) {
+        this.isAiming = false;
+        this.aimLocked = false;
+        this.aimLockTimer = 0;
+        this.cameraRig.setAimMode(false);
+        this.emitHUD();
+      } else {
+        const camYaw = this.cameraRig.getForwardYaw();
+        this.alphaFacingYaw = Math.atan2(Math.sin(camYaw), -Math.cos(camYaw));
+        const range = this.equippedWeapon === 'shotgun' ? 13.0 : 24.0;
+        const scopeTarget = this.findScopeReticleTarget(range);
+        if (scopeTarget) {
+          this.aimLocked = true;
+          this.aimLockTimer += dt;
+          if (this.aimLockTimer >= 0.16 && this.alphaShootCooldown <= 0) {
+            this.actionShoot(scopeTarget);
+            this.aimLockTimer = 0.04;
+          }
+        } else {
+          this.aimLocked = false;
+          this.aimLockTimer = 0;
+        }
       }
     } else {
       this.aimLocked = false;
+      this.aimLockTimer = 0;
     }
 
     this.updateAlphaElevation(dt);
@@ -2830,18 +2951,24 @@ export class LevelSession {
     this.alphaRig.group.position.copy(this.alphaPos);
     this.alphaRig.group.rotation.y = this.alphaFacingYaw;
 
+    const surfaceYNow = this.getWalkableSurfaceY(this.alphaPos.x, this.alphaPos.z);
+    const isAirborne = this.alphaPos.y > surfaceYNow + 0.18;
     const animState: RigAnimState =
       this.alphaHp <= 0
         ? 'dead'
         : this.alphaAttackTimer > 0
           ? 'attack'
-          : this.isCrouching
-            ? 'crouch'
-            : this.isSprinting
-              ? 'sprint'
-              : speed > 0.2
-                ? 'move'
-                : 'idle';
+          : isAirborne
+            ? 'jump'
+            : this.isAiming
+              ? 'aim'
+              : this.isCrouching
+                ? 'crouch'
+                : this.isSprinting
+                  ? 'sprint'
+                  : speed > 0.2
+                    ? 'move'
+                    : 'idle';
     this.alphaRig.update(dt, speed, animState, this.animTime);
 
     // High-ground bonus: standing on a rooftop/watchtower auto-tags & reveals across 26m!
@@ -3175,8 +3302,16 @@ export class LevelSession {
 
     let injuredCount = 0;
     for (const h of this.humans) {
-      if (!h.alive) continue;
       const dist = Math.hypot(h.pos.x - origin.x, h.pos.z - origin.z);
+      if (!h.alive) {
+        if (h.infectedDowned && h.hp > 0 && dist <= 7.2) {
+          h.hp = 0;
+          h.infectedDowned = false;
+          h.state = 'dead';
+          this.triggerBark('ALPHA Z', 'Propane blast killed a downed recruit!', 'alert', 2.8);
+        }
+        continue;
+      }
       if (dist <= 7.2) {
         if (h.inWatchtowerId) {
           this.dropHumanFromWatchtower(h);
@@ -3331,6 +3466,7 @@ export class LevelSession {
 
     for (const h of this.humans) {
       if (!h.alive) {
+        this.hideSniperLaser(h.id);
         h.rig.update(dt, 0, h.infectedDowned ? 'infected' : 'dead', this.animTime);
         continue;
       }
@@ -3341,6 +3477,7 @@ export class LevelSession {
       h.pathTimer = Math.max(0, h.pathTimer - dt);
 
       if (h.injured) {
+        this.hideSniperLaser(h.id);
         if (h.injuredRing) {
           const p = 1 + Math.sin(this.animTime * 6.0) * 0.14;
           h.injuredRing.scale.setScalar(p);
@@ -3479,6 +3616,9 @@ export class LevelSession {
           }
         }
 
+        if (h.def.archetype === 'sniper') {
+          this.updateSniperLaser(h, tower.powered || alphaOnTower ? h.visionRange : 0);
+        }
         h.rig.update(dt, 0, h.attackAnimTimer > 0 ? 'attack' : 'idle', this.animTime);
         continue;
       }
@@ -3526,6 +3666,9 @@ export class LevelSession {
             h.facingYaw = angleLerp(h.facingYaw, Math.atan2(dx, dz), Math.min(1, dt * 8));
             moveSpeed = h.speed * 0.85;
           }
+        }
+        if (h.def.archetype === 'sniper') {
+          this.updateSniperLaser(h, h.visionRange);
         }
         h.rig.group.position.copy(h.pos);
         h.rig.group.rotation.y = h.facingYaw;
@@ -3699,6 +3842,9 @@ export class LevelSession {
         }
       }
 
+      if (h.def.archetype === 'sniper') {
+        this.updateSniperLaser(h, h.visionRange);
+      }
       h.rig.group.position.copy(h.pos);
       h.rig.group.rotation.y = h.facingYaw;
       const anim: RigAnimState =
@@ -3846,6 +3992,32 @@ export class LevelSession {
       sound.playPistol();
     }
 
+    // Check stray gunfire crossfire hitting downed infected recruits!
+    const segX = to.x - from.x;
+    const segZ = to.z - from.z;
+    const segLenSq = segX * segX + segZ * segZ;
+    if (segLenSq > 0.01) {
+      for (const h2 of this.humans) {
+        if (h2.alive || !h2.infectedDowned || h2.hp <= 0) continue;
+        const t = THREE.MathUtils.clamp(
+          ((h2.pos.x - from.x) * segX + (h2.pos.z - from.z) * segZ) / segLenSq,
+          0,
+          1
+        );
+        const cx = from.x + segX * t;
+        const cz = from.z + segZ * t;
+        if (Math.hypot(h2.pos.x - cx, h2.pos.z - cz) <= 1.05) {
+          h2.hp -= h.damage;
+          if (h2.hp <= 0) {
+            h2.hp = 0;
+            h2.infectedDowned = false;
+            h2.state = 'dead';
+            this.triggerBark('ALPHA Z', 'Crossfire killed a downed recruit!', 'alert', 2.8);
+          }
+        }
+      }
+    }
+
     if (target.kind === 'alpha') {
       this.damageAlphaZ(h.damage);
     } else if (target.zombie) {
@@ -3859,7 +4031,7 @@ export class LevelSession {
   }
 
   private damageAlphaZ(amount: number): void {
-    if (this.phase === 'defeat' || this.phase === 'victory') return;
+    if (this.phase === 'defeat' || this.phase === 'victory' || this.phase === 'captured') return;
     this.alphaHp = Math.max(0, this.alphaHp - amount);
     this.cameraRig.addShake(0.28);
 
@@ -3901,21 +4073,16 @@ export class LevelSession {
   private convertHumanByBite(h: HumanEntity, asLeglessCrawler: boolean): void {
     if (!h.alive) return;
     h.alive = false;
-    h.hp = 0;
-    h.state = 'dead';
+    h.infectedDowned = true;
+    h.infectedIsCrawler = asLeglessCrawler;
+    h.hp = 45;
+    h.state = 'infected';
     h.cone.setVisible(false);
+    this.hideSniperLaser(h.id);
     h.rig.setHealthBar?.(0, false);
-    h.rig.group.visible = false;
+    h.rig.group.visible = true;
     if (h.injuredRing) {
       h.injuredRing.visible = false;
-    }
-
-    this.humansBitten += 1;
-    if (h.def.archetype === 'civilian') {
-      this.civiliansTurned += 1;
-    }
-    if (asLeglessCrawler) {
-      this.crawlersCreatedFromBlast += 1;
     }
 
     if (h.def.archetype === 'nemesis_dale' || h.def.archetype === 'nemesis_mara') {
@@ -3924,32 +4091,24 @@ export class LevelSession {
 
     this.effects.spawnBiteBurst(h.pos, asLeglessCrawler);
 
-    // Spawn newly turned Crawler or Normie immediately to fight alongside Alpha Z!
-    const spawnedClass: ZombieClass = asLeglessCrawler ? 'crawler' : 'normie';
-    const nextTarget = this.findNearestLivingHuman(h.pos, true);
-    this.spawnZombieUnit(
-      spawnedClass,
-      h.pos.clone(),
-      'start',
-      nextTarget ? nextTarget.pos.clone() : null,
-      null,
-      true,
-      true
-    );
-
-    if (asLeglessCrawler) {
+    if (h.def.archetype === 'nemesis_dale') {
+      this.triggerBark('ALPHA Z', 'Form 12-B filed, Dale. Rise when the yard is ours.', 'alpha', 3.6);
+    } else if (h.def.archetype === 'nemesis_mara') {
+      this.triggerBark('ALPHA Z', 'Containment terminated, Major.', 'alpha', 3.6);
+    } else if (this.countInfectedDowned() === 1 && this.level.forceSoloStart) {
       this.triggerBark(
         'ALPHA Z',
-        'Blast took their legs—new Legless Crawler ready for vent duty.',
+        'Infected & downed! Clear the outpost so they rise into your horde.',
+        'alpha',
+        3.8
+      );
+    } else if (asLeglessCrawler) {
+      this.triggerBark(
+        'ALPHA Z',
+        'Blast victim infected — will rise as a Legless Crawler.',
         'alpha',
         3.2
       );
-    } else if (this.humansBitten === 1 && this.level.forceSoloStart) {
-      this.triggerBark('ALPHA Z', 'First volunteer turned. Use RALLY or CHARGE to direct them.', 'alpha', 3.4);
-    } else if (h.def.archetype === 'nemesis_dale') {
-      this.triggerBark('ALPHA Z', 'Form 12-B filed, Dale. Welcome to the squad.', 'alpha', 3.6);
-    } else if (h.def.archetype === 'nemesis_mara') {
-      this.triggerBark('ALPHA Z', 'Containment officially terminated, Major.', 'alpha', 3.6);
     }
   }
 
@@ -4650,6 +4809,124 @@ export class LevelSession {
     return best;
   }
 
+  private findScopeReticleTarget(
+    range: number
+  ): {
+    kind: 'propane' | 'human' | 'tower' | 'wood';
+    pos: THREE.Vector3;
+    human?: HumanEntity;
+    obstacle?: ObstacleRuntime;
+  } | null {
+    let bestScreenDist = 0.11;
+    let best: {
+      kind: 'propane' | 'human' | 'tower' | 'wood';
+      pos: THREE.Vector3;
+      human?: HumanEntity;
+      obstacle?: ObstacleRuntime;
+    } | null = null;
+    const probe = new THREE.Vector3();
+
+    for (const h of this.humans) {
+      if (!h.alive) continue;
+      const d = Math.hypot(h.pos.x - this.alphaPos.x, h.pos.z - this.alphaPos.z);
+      if (d > range || d < 0.25) continue;
+      const skipLos = Boolean(h.inWatchtowerId || h.rooftopBuildingId);
+      if (!skipLos && !this.hasClearLOS(this.alphaPos, h.pos, false)) continue;
+      probe.set(h.pos.x, h.pos.y + 1.15, h.pos.z);
+      const scr = this.cameraRig.worldToScreen(probe);
+      if (!scr.visible) continue;
+      const sd = Math.hypot(scr.x - 0.5, scr.y - 0.5);
+      if (sd <= bestScreenDist) {
+        bestScreenDist = sd;
+        best = { kind: 'human', pos: h.pos, human: h };
+      }
+    }
+
+    for (const obs of this.obstacles) {
+      if (obs.destroyed) continue;
+      if (obs.def.kind === 'propane') {
+        const d = Math.hypot(obs.def.x - this.alphaPos.x, obs.def.z - this.alphaPos.z);
+        if (d > range) continue;
+        probe.set(obs.def.x, 0.8, obs.def.z);
+        if (!this.hasClearLOS(this.alphaPos, probe, false)) continue;
+        const scr = this.cameraRig.worldToScreen(probe);
+        if (!scr.visible) continue;
+        const sd = Math.hypot(scr.x - 0.5, scr.y - 0.5);
+        if (sd <= bestScreenDist) {
+          bestScreenDist = sd;
+          best = { kind: 'propane', pos: probe.clone(), obstacle: obs };
+        }
+      } else if (obs.def.kind === 'watchtower' && obs.powered) {
+        const d = Math.hypot(obs.def.x - this.alphaPos.x, obs.def.z - this.alphaPos.z);
+        if (d > range) continue;
+        probe.set(obs.def.x, 4.2, obs.def.z);
+        const scr = this.cameraRig.worldToScreen(probe);
+        if (!scr.visible) continue;
+        const sd = Math.hypot(scr.x - 0.5, scr.y - 0.5);
+        if (sd <= bestScreenDist) {
+          bestScreenDist = sd;
+          best = { kind: 'tower', pos: probe.clone(), obstacle: obs };
+        }
+      }
+    }
+
+    return best;
+  }
+
+  private updateSniperLaser(h: HumanEntity, length: number): void {
+    if (length <= 0.1) {
+      this.hideSniperLaser(h.id);
+      return;
+    }
+    let line = this.sniperLasers.get(h.id);
+    if (!line) {
+      const geo = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(),
+        new THREE.Vector3(),
+      ]);
+      const mat = new THREE.LineBasicMaterial({
+        color: 0xef4444,
+        transparent: true,
+        opacity: 0.55,
+      });
+      line = new THREE.Line(geo, mat);
+      this.entityGroup.add(line);
+      this.sniperLasers.set(h.id, line);
+    }
+    line.visible = true;
+    const posAttr = line.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const sx = h.pos.x;
+    const sy = h.pos.y + 1.35;
+    const sz = h.pos.z;
+    const ex = sx + Math.sin(h.facingYaw) * length;
+    const ey = h.inWatchtowerId || h.rooftopBuildingId ? 1.0 : sy;
+    const ez = sz + Math.cos(h.facingYaw) * length;
+    posAttr.setXYZ(0, sx, sy, sz);
+    posAttr.setXYZ(1, ex, ey, ez);
+    posAttr.needsUpdate = true;
+  }
+
+  private hideSniperLaser(id: string): void {
+    const line = this.sniperLasers.get(id);
+    if (line) line.visible = false;
+  }
+
+  private countInfectedDowned(): number {
+    let n = 0;
+    for (const h of this.humans) {
+      if (!h.alive && h.infectedDowned && h.hp > 0) n++;
+    }
+    return n;
+  }
+
+  private countRemainingLoot(): number {
+    let n = 0;
+    for (const obs of this.obstacles) {
+      if (!obs.destroyed && (obs.def.kind === 'armory' || obs.def.kind === 'supply_cache')) n++;
+    }
+    return n;
+  }
+
   // =========================================================================
   // Preview Ghosts, Dynamic Spotlights, Campfires & Bark Helpers
   // =========================================================================
@@ -4795,20 +5072,26 @@ export class LevelSession {
     return n;
   }
 
-  private computeTutorialHint(alarmsRemaining: number, humansRemaining: number): string | null {
-    if (this.level.id !== 'r1_s1_oakridge') return null;
+  private computeTutorialHint(alarmsRemaining: number, _humansRemaining: number): string | null {
     if (this.phase === 'victory' || this.phase === 'defeat') return null;
+    if (this.phase === 'captured') {
+      const lootLeft = this.countRemainingLoot();
+      return lootLeft > 0
+        ? `CAPTURED • ${lootLeft} LOOT LEFT — OR TAP EXTRACT`
+        : 'OUTPOST CLEARED • TAP EXTRACT TO BANK LOOT';
+    }
+    if (this.level.id !== 'r1_s1_oakridge') return null;
 
-    if (this.humansBitten === 0) {
-      return 'Sneak toward a campfire civilian and tap BITE to turn your first zombie';
+    if (this.countInfectedDowned() + this.humansBitten === 0) {
+      return 'BITE A CAMPFIRE CIVILIAN';
     }
     if (alarmsRemaining > 0 && !this.alarmTriggered) {
-      return 'Cut the red ALARM POST so guards cannot call reinforcements';
+      return 'CUT THE RED ALARM POST';
     }
-    if (!this.hasClimbedOnce && !this.hasLootedArmoryOnce && humansRemaining > 2) {
-      return 'Climb a LADDER for rooftop high ground or raid the Watch House ARMORY for C4';
+    if (!this.hasLootedArmoryOnce) {
+      return 'RAID WATCH HOUSE ARMORY (PISTOL + C4)';
     }
-    return 'Clear remaining defenders — tap RALLY or CHARGE to direct your squad';
+    return 'CLEAR REMAINING DEFENDERS';
   }
 
   private computeSurvivingOriginalSquad(): HordeCounts {
@@ -4867,7 +5150,9 @@ export class LevelSession {
     const biteLock =
       this.phase === 'scout' || this.phase === 'raid' ? this.findBiteTarget() : null;
     const interactLock =
-      this.phase === 'scout' || this.phase === 'raid' ? this.findInteractTarget() : null;
+      this.phase === 'scout' || this.phase === 'raid' || this.phase === 'captured'
+        ? this.findInteractTarget()
+        : null;
 
     const ammo =
       this.equippedWeapon === 'none' ? 0 : this.ammoByWeapon[this.equippedWeapon];
@@ -4929,7 +5214,17 @@ export class LevelSession {
       slowMoActive: this.phase === 'tactical_pause',
       goCinematicLabel: this.goCinematicLabel,
       blueprintUnlocked:
-        this.save.unlockedFeatures.blueprintDrops || this.totalDeployedAtStart > 0,
+        (this.save.unlockedFeatures.blueprintDrops || this.totalDeployedAtStart > 0) &&
+        this.phase !== 'captured',
+      isAiming: this.isAiming,
+      aimLocked: this.aimLocked,
+      aimLockProgress: Math.min(1, this.aimLockTimer / 0.16),
+      isJumping:
+        this.alphaPos.y > this.getWalkableSurfaceY(this.alphaPos.x, this.alphaPos.z) + 0.16,
+      infectedDownedCount: this.countInfectedDowned(),
+      outpostCaptured: this.outpostCaptured,
+      lootRemaining: this.countRemainingLoot(),
+      risenRecruitsCount: this.risenRecruitsCount,
     };
   }
 
@@ -4965,6 +5260,7 @@ export class LevelSession {
     this.zombies = [];
     this.plantedC4 = [];
     this.ventFloodlights = [];
+    this.sniperLasers.clear();
     this.orders = [];
     this.scannedIds.clear();
   }

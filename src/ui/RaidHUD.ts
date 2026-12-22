@@ -64,7 +64,6 @@ export class RaidHUD {
   private readonly hpFill: HTMLDivElement;
   private readonly suspicionArc: SVGCircleElement;
   private readonly eyeGlyph: HTMLDivElement;
-  private readonly stanceBadge: HTMLDivElement;
   private readonly roofBadge: HTMLDivElement;
   private readonly alarmChip: HTMLDivElement;
   private readonly alertDot: HTMLDivElement;
@@ -74,6 +73,8 @@ export class RaidHUD {
   private readonly humansCount: HTMLSpanElement;
   private readonly civGroup: HTMLSpanElement;
   private readonly civCount: HTMLSpanElement;
+  private readonly infectedGroup: HTMLSpanElement;
+  private readonly infectedCount: HTMLSpanElement;
   private readonly hordeGroup: HTMLDivElement;
   private readonly tutorialPill: HTMLDivElement;
   private readonly barkLine: HTMLDivElement;
@@ -107,6 +108,7 @@ export class RaidHUD {
   private readonly mapBtn: HTMLButtonElement;
   private readonly scopeOverlay: HTMLDivElement;
   private readonly scopeReticle: HTMLDivElement;
+  private readonly screenFlash: HTMLDivElement;
 
   private readonly crouchBtn: HTMLButtonElement;
   private readonly crouchIcon: HTMLSpanElement;
@@ -124,9 +126,10 @@ export class RaidHUD {
   private visible = false;
   private menuOpen = false;
   private scanHolding = false;
+  private lastAlphaHp = -1;
+  private flashTimer: number | null = null;
 
   // Frame-diff keys for silky 60fps updates
-  private lastStanceKey = '';
   private lastAlarmKey = '';
   private lastHordeKey = '';
   private lastBarkKey = '';
@@ -150,7 +153,6 @@ export class RaidHUD {
     this.hpFill = this.q<HTMLDivElement>('[data-el="hp-fill"]');
     this.suspicionArc = this.q<SVGCircleElement>('[data-el="suspicion-arc"]');
     this.eyeGlyph = this.q<HTMLDivElement>('[data-el="eye-glyph"]');
-    this.stanceBadge = this.q<HTMLDivElement>('[data-el="stance-badge"]');
     this.roofBadge = this.q<HTMLDivElement>('[data-el="roof-badge"]');
     this.alarmChip = this.q<HTMLDivElement>('[data-el="alarm-chip"]');
     this.alertDot = this.q<HTMLDivElement>('[data-el="alert-dot"]');
@@ -160,6 +162,8 @@ export class RaidHUD {
     this.humansCount = this.q<HTMLSpanElement>('[data-el="humans-count"]');
     this.civGroup = this.q<HTMLSpanElement>('[data-el="civ-group"]');
     this.civCount = this.q<HTMLSpanElement>('[data-el="civ-count"]');
+    this.infectedGroup = this.q<HTMLSpanElement>('[data-el="infected-group"]');
+    this.infectedCount = this.q<HTMLSpanElement>('[data-el="infected-count"]');
     this.hordeGroup = this.q<HTMLDivElement>('[data-el="horde-group"]');
     this.tutorialPill = this.q<HTMLDivElement>('[data-el="tutorial-pill"]');
     this.barkLine = this.q<HTMLDivElement>('[data-el="bark-line"]');
@@ -193,6 +197,7 @@ export class RaidHUD {
     this.mapBtn = this.q<HTMLButtonElement>('[data-btn="world-map"]');
     this.scopeOverlay = this.q<HTMLDivElement>('[data-el="scope-overlay"]');
     this.scopeReticle = this.q<HTMLDivElement>('[data-el="scope-reticle"]');
+    this.screenFlash = this.q<HTMLDivElement>('[data-el="screen-flash"]');
 
     this.crouchBtn = this.q<HTMLButtonElement>('[data-btn="crouch"]');
     this.crouchIcon = this.q<HTMLSpanElement>('[data-el="crouch-icon"]');
@@ -216,6 +221,7 @@ export class RaidHUD {
   public show(): void {
     this.visible = true;
     this.menuOpen = false;
+    this.lastAlphaHp = -1;
     this.menuPop.classList.add('az-hidden');
     this.root.classList.remove('az-hidden');
   }
@@ -223,6 +229,12 @@ export class RaidHUD {
   public hide(): void {
     this.visible = false;
     this.menuOpen = false;
+    this.lastAlphaHp = -1;
+    if (this.flashTimer !== null) {
+      window.clearTimeout(this.flashTimer);
+      this.flashTimer = null;
+    }
+    this.screenFlash.classList.remove('az-dmg-flash', 'az-heal-flash');
     this.endScanIfActive();
     this.scopeOverlay.classList.add('az-hidden');
     this.root.classList.add('az-hidden');
@@ -236,10 +248,11 @@ export class RaidHUD {
     const isRaid = state.phase === 'raid';
     const isPause = state.phase === 'tactical_pause';
     const isCinematic = state.phase === 'go_cinematic';
+    const isCaptured = state.phase === 'captured';
     const isDefeat = state.phase === 'defeat';
 
     this.chrome.classList.toggle('az-hidden', isBlueprint || isCinematic || isDefeat);
-    this.thumbCluster.classList.toggle('az-hidden', !(isScout || isRaid));
+    this.thumbCluster.classList.toggle('az-hidden', !(isScout || isRaid || isCaptured));
     this.cinematicOverlay.classList.toggle('az-hidden', !isCinematic);
     this.pauseFrame.classList.toggle('az-hidden', !isPause);
     this.pausePill.classList.toggle('az-hidden', !isPause);
@@ -255,10 +268,19 @@ export class RaidHUD {
 
     if (isBlueprint || isDefeat) {
       this.endScanIfActive();
+      this.scopeOverlay.classList.add('az-hidden');
       return;
     }
 
-    // 1. Top-Left: Stealth Eye, HP, Stance, Roof Elevation, Alarm Status, Building Chip
+    // 0. Tactile Damage / Heal Screen Vignette Flash
+    if (this.lastAlphaHp >= 0 && state.alphaHp !== this.lastAlphaHp) {
+      const delta = state.alphaHp - this.lastAlphaHp;
+      if (delta < -1.5) this.triggerScreenFlash('az-dmg-flash');
+      else if (delta > 3) this.triggerScreenFlash('az-heal-flash');
+    }
+    this.lastAlphaHp = state.alphaHp;
+
+    // 1. Top-Left: Stealth Eye, HP, Roof Elevation, Alarm Status, Building Chip
     const susp = Math.max(0, Math.min(1, state.suspicion));
     this.suspicionArc.style.strokeDashoffset = `${(RING_CIRCUMFERENCE * (1 - susp)).toFixed(2)}`;
     const eyeColor =
@@ -280,36 +302,14 @@ export class RaidHUD {
     this.hpFill.style.background =
       hpPct <= 25 ? 'var(--az-crimson)' : hpPct <= 50 ? 'var(--az-brass)' : 'var(--az-emerald)';
 
-    const stanceKey = state.isDiving
-      ? 'dive'
-      : state.isSprinting
-        ? 'sprint'
-        : state.isCrouching
-          ? 'crouch'
-          : 'stand';
-    if (stanceKey !== this.lastStanceKey) {
-      this.lastStanceKey = stanceKey;
-      if (stanceKey === 'dive') {
-        this.stanceBadge.className = 'az-stance-badge az-dive';
-        this.stanceBadge.innerHTML = `${iconSvg('dive', 13)}<span>DIVE</span>`;
-      } else if (stanceKey === 'sprint') {
-        this.stanceBadge.className = 'az-stance-badge az-sprint';
-        this.stanceBadge.innerHTML = `${iconSvg('sprint', 13)}<span>SPRINT</span>`;
-      } else if (stanceKey === 'crouch') {
-        this.stanceBadge.className = 'az-stance-badge az-crouch';
-        this.stanceBadge.innerHTML = `${iconSvg('crouch', 13)}<span>CROUCH</span>`;
-      } else {
-        this.stanceBadge.className = 'az-stance-badge';
-        this.stanceBadge.innerHTML = iconSvg('stand', 13);
-      }
-    }
-
     this.roofBadge.classList.toggle('az-hidden', state.elevationY <= 1.0);
 
-    const alarmKey = `${state.alarmTriggered}:${state.alarmsRemaining}`;
+    const alarmKey = `${isCaptured}:${state.alarmTriggered}:${state.alarmsRemaining}`;
     if (alarmKey !== this.lastAlarmKey) {
       this.lastAlarmKey = alarmKey;
-      if (state.alarmTriggered) {
+      if (isCaptured) {
+        this.alarmChip.className = 'az-alarm-chip az-hidden';
+      } else if (state.alarmTriggered) {
         this.alarmChip.className = 'az-alarm-chip az-triggered';
         this.alarmChip.innerHTML = `${iconSvg('alarm', 12)}<span>ALARM</span>`;
       } else if (state.alarmsRemaining > 0) {
@@ -320,7 +320,7 @@ export class RaidHUD {
       }
     }
 
-    this.alertDot.classList.toggle('az-hidden', !state.baseAlerted || state.alarmTriggered);
+    this.alertDot.classList.toggle('az-hidden', isCaptured || !state.baseAlerted || state.alarmTriggered);
 
     if (state.insideBuildingLabel) {
       this.buildingLabel.textContent = state.insideBuildingLabel;
@@ -329,13 +329,21 @@ export class RaidHUD {
       this.buildingChip.classList.add('az-hidden');
     }
 
-    // 2. Top-Center: Humans + Civilians + Horde Dots + Tutorial Hint + Bark
+    // 2. Top-Center: Humans + Civilians + Infected + Horde Dots + Tutorial Hint + Bark
     this.humansCount.textContent = `${state.humansRemaining}/${state.humansTotal}`;
     if (state.civiliansRemaining > 0) {
       this.civCount.textContent = `${state.civiliansRemaining}`;
       this.civGroup.classList.remove('az-hidden');
     } else {
       this.civGroup.classList.add('az-hidden');
+    }
+
+    const infected = state.infectedDownedCount ?? 0;
+    if (infected > 0 && !isCaptured) {
+      this.infectedCount.textContent = `+${infected}`;
+      this.infectedGroup.classList.remove('az-hidden');
+    } else {
+      this.infectedGroup.classList.add('az-hidden');
     }
 
     const hordeKey = `${state.totalHordeAlive}:${state.hordeAlive.normie},${state.hordeAlive.crawler},${state.hordeAlive.brute}`;
@@ -352,6 +360,7 @@ export class RaidHUD {
       }
     }
 
+    this.tutorialPill.classList.toggle('az-captured', isCaptured);
     if (state.tutorialHint) {
       this.tutorialPill.textContent = state.tutorialHint;
       this.tutorialPill.classList.remove('az-hidden');
@@ -372,8 +381,8 @@ export class RaidHUD {
       this.barkLine.classList.add('az-hidden');
     }
 
-    // 3. Top-Right: Map (Scout when unlocked) or Pause/Play (Raid/Pause)
-    const showTopMode = isScout ? state.blueprintUnlocked : true;
+    // 3. Top-Right: Map (Scout when unlocked), Pause/Play (Raid/Pause), or Extract (Captured)
+    const showTopMode = isCaptured ? false : isScout ? state.blueprintUnlocked : true;
     this.topModeBtn.classList.toggle('az-hidden', !showTopMode);
     const modeKey = isScout
       ? `scout:${Math.round(state.scoutedPercent)}`
@@ -405,7 +414,7 @@ export class RaidHUD {
       this.detonateCount.textContent = state.c4PlantedCount > 1 ? `×${state.c4PlantedCount}` : '';
     }
 
-    // Contextual Interact chip (whenever in range of gate/alarm/ladder/c4/armory/power/loot)
+    // Contextual Interact chip (whenever in range of gate/alarm/c4/armory/power/loot)
     this.interactBtn.classList.toggle('az-hidden', !state.canInteract || state.interactKind === 'ladder');
     if (state.canInteract) {
       const iKey = `${state.interactKind}:${state.interactLabel}`;
@@ -460,15 +469,20 @@ export class RaidHUD {
       }
       this.shootBtn.classList.toggle('az-hidden', state.equippedWeapon === 'none');
       this.ammoPip.textContent = `${state.ammo}`;
-      this.shootBtn.disabled = state.ammo <= 0;
+      this.shootBtn.disabled = !state.isAiming && state.ammo <= 0;
     }
 
-    // Sprint toggle pad
+    // Jump & Extract buttons
     this.jumpBtn.classList.toggle('az-pad-cyan', Boolean(state.isJumping));
-    this.mapBtn.classList.toggle('az-hidden', !state.outpostCaptured);
+    const showExtract = isCaptured || state.outpostCaptured;
+    this.mapBtn.classList.toggle('az-hidden', !showExtract);
+    this.mapBtn.classList.toggle('az-extract-pulse', showExtract);
+
     const aiming = Boolean(state.isAiming) && state.equippedWeapon !== 'none';
     this.shootBtn.classList.toggle('az-pad-crimson', aiming);
     this.scopeOverlay.classList.toggle('az-hidden', !aiming);
+    const lockProg = Math.max(0, Math.min(1, state.aimLockProgress ?? 0));
+    this.scopeReticle.style.setProperty('--az-lock', lockProg.toFixed(3));
     this.scopeReticle.classList.toggle('az-locked', Boolean(state.aimLocked));
 
     // Crouch / MGSV Dive pad (morphs to DIVE while sprinting!)
@@ -481,18 +495,38 @@ export class RaidHUD {
       this.crouchLbl.textContent = crouchMode === 'dive' ? 'DIVE' : 'CROUCH';
     }
 
-    // Big Emerald [BITE] Button (pulses bright emerald w/ STEALTH ring, or warm orange combat!)
-    const stealthBite = state.canBite && state.biteIsStealth;
-    const combatBite = state.canBite && !state.biteIsStealth;
-    this.biteBtn.classList.toggle('az-pad-bite-stealth', stealthBite);
-    this.biteBtn.classList.toggle('az-pad-bite-combat', combatBite);
-    this.biteBtn.classList.toggle('az-pad-dim', !state.canBite);
-    this.biteLbl.textContent = stealthBite ? 'STEALTH' : 'BITE';
+    // Big Emerald [BITE] Button (hidden during post-capture free-roam)
+    this.biteBtn.classList.toggle('az-hidden', isCaptured);
+    if (!isCaptured) {
+      const stealthBite = state.canBite && state.biteIsStealth;
+      const combatBite = state.canBite && !state.biteIsStealth;
+      this.biteBtn.classList.toggle('az-pad-bite-stealth', stealthBite);
+      this.biteBtn.classList.toggle('az-pad-bite-combat', combatBite);
+      this.biteBtn.classList.toggle('az-pad-dim', !state.canBite);
+      this.biteLbl.textContent = stealthBite ? 'STEALTH' : 'BITE';
+    }
   }
 
   public dispose(): void {
+    if (this.flashTimer !== null) {
+      window.clearTimeout(this.flashTimer);
+      this.flashTimer = null;
+    }
     this.endScanIfActive();
     this.root.remove();
+  }
+
+  private triggerScreenFlash(cls: 'az-dmg-flash' | 'az-heal-flash'): void {
+    this.screenFlash.classList.remove('az-dmg-flash', 'az-heal-flash');
+    void this.screenFlash.offsetWidth;
+    this.screenFlash.classList.add(cls);
+    if (this.flashTimer !== null) {
+      window.clearTimeout(this.flashTimer);
+    }
+    this.flashTimer = window.setTimeout(() => {
+      this.screenFlash.classList.remove('az-dmg-flash', 'az-heal-flash');
+      this.flashTimer = null;
+    }, 260);
   }
 
   private endScanIfActive(): void {
@@ -511,9 +545,10 @@ export class RaidHUD {
 
   private buildMarkup(): string {
     return `
+      <div class="az-screen-flash" data-el="screen-flash"></div>
       <div data-el="chrome">
         <div class="az-hud-top">
-          <!-- TOP-LEFT: Stealth Eye + HP + Stance + Roof + Alarms + Interior -->
+          <!-- TOP-LEFT: Stealth Eye + HP + Roof + Alarms + Interior -->
           <div class="az-hud-tl">
             <div class="az-vital-pill">
               <div class="az-eye-meter">
@@ -528,7 +563,6 @@ export class RaidHUD {
                   <div class="az-hp-slim-fill" data-el="hp-fill" style="width:100%;"></div>
                 </div>
               </div>
-              <div class="az-stance-badge" data-el="stance-badge">${iconSvg('stand', 13)}</div>
             </div>
 
             <div class="az-tl-badges">
@@ -544,7 +578,7 @@ export class RaidHUD {
             </div>
           </div>
 
-          <!-- TOP-CENTER: Humans/Civilians/Horde Pill + Tutorial Hint + Bark -->
+          <!-- TOP-CENTER: Humans/Civilians/Infected/Horde Pill + Tutorial Hint + Bark -->
           <div class="az-hud-tc">
             <div class="az-count-pill">
               <span class="az-count-group az-mono" style="color:var(--az-lamp);">
@@ -554,6 +588,10 @@ export class RaidHUD {
               <span class="az-count-group az-mono az-hidden" data-el="civ-group" style="color:var(--az-emerald);">
                 ${iconSvg('civilian', 14)}
                 <span data-el="civ-count">0</span>
+              </span>
+              <span class="az-count-group az-mono az-hidden" data-el="infected-group" style="color:var(--az-cyan);" title="Infected">
+                ${iconSvg('bite', 13)}
+                <span data-el="infected-count">+0</span>
               </span>
               <span class="az-count-div"></span>
               <div class="az-count-group" data-el="horde-group" style="gap:8px;"></div>
@@ -633,7 +671,7 @@ export class RaidHUD {
             <button type="button" class="az-pad az-pad-sm" data-btn="swap-weapon" aria-label="Swap Weapon">
               ${iconSvg('pistol', 18)}
             </button>
-            <button type="button" class="az-pad" data-btn="shoot" aria-label="Shoot" style="border-color:rgba(245,158,11,0.62);color:var(--az-lamp);">
+            <button type="button" class="az-pad az-pad-shoot" data-btn="shoot" aria-label="Shoot">
               ${iconSvg('shoot', 21)}
               <span class="az-pad-pip" data-el="ammo-pip">6</span>
               <span class="az-kbd az-pad-kbd">V</span>

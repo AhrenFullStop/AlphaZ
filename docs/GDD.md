@@ -73,25 +73,24 @@ Between raids, you manage everything from three instant-tap tabs (no tedious wal
    - A physical regional road map pinned with polaroids, red string, and glowing markers.
    - **Strongholds:** Handcrafted human bases that unlock progressively as you conquer territories (each shows a dossier card: region flavor, scouted status, active human counter-tactics, and whether a Nemesis Commander is stationed there).
    - **Straggler Sightings (Optional Micro-Encounters):** Quick 60–90 second roadside/alleyway ambushes (lone scavengers, broken-down vans, lost patrols). Always available if your horde gets wiped and you need fresh bodies—or if you want low-risk supplies.
-2. **Mutagen Bench (Upgrades & Gear):**
-   - Spend scavenged **Supplies** and **Mutagen** to:
-     - **Evolve Zombies:** Specialize basic Shamblers into Runners, Brutes, Crawlers, or Screamers, and unlock class perks.
-     - **Upgrade Alpha Z:** Enhance partial-immunity traits (healing rate, stealth noise reduction, scan range) and—**starting mid-campaign—unlock & upgrade Salvaged Firearms** (e.g., suppressed pistol, scavenged shotgun).
-3. **Horde Roster & Upkeep Ledger:**
-   - Displays every zombie currently under your command and your **Upkeep Cost per Raid** (food/supplies required to keep a large horde fed and functional).
-   - Lets you **trim / dismiss excess Shamblers** if you want to run lean and hoard supplies for Alpha Z upgrades instead of maintaining an expensive army.
+2. **Haven Creek Market (`MARKET` — Upgrades, C4 & Gear):**
+   - Run by friendly shopkeeper **Mags** (with talking-head portrait), sharing the bench with **Evolve Zombies** (turn basic Normies into legless Crawlers or Brutes).
+   - Buy **`+1 C4`** charges (`15 Supplies`), enhance Alpha Z partial-immunity traits (Quiet Stride, Rapid Clotting, Tactical Optics), and equip/unlock **Salvaged Firearms** (Suppressed Pistol, Trench Shotgun).
+3. **Horde Roster & Upkeep Ledger (`HORDE`):**
+   - Displays every zombie currently under your command across the **3 focused classes (Normie, legless Crawler, Brute)** and your **Upkeep Cost per Raid** (food/supplies required to keep a large horde fed).
+   - Lets you **trim / dismiss excess units** if you want to run lean and hoard supplies for upgrades.
 
 #### Entering a Stronghold
-- Tap a Stronghold on the War Table → inspect the **Briefing Card** → choose your **Deployment Squad** (load specific zombies from your roster—or deliberately deploy **`SOLO (0 ZOMBIES)`** for a zero-upkeep stealth run) → tap **`APPROACH BASE`**.
+- Tap a Stronghold on the War Table → inspect the **Briefing Card** → choose your **Deployment Squad** (load specific zombies from your roster—or deliberately deploy **`SOLO (0 ZOMBIES)`** for a zero-upkeep stealth run) → tap **`GO`**.
 - Cuts cleanly to nightfall at the stronghold's **Perimeter Tree Line** behind Alpha Z in 3rd-person. Any zombies you brought crouch silently in the dark behind you, waiting for your Blueprint plan.
 
 ### 2.3 Raid Phase-by-Phase Breakdown
 
 #### Phase 1: 3rd-Person Stealth Scout *(Real-Time)*
-- **Perspective:** Tight 3rd-person over-the-shoulder camera behind Alpha Z.
+- **Perspective:** Tight AAA spring-arm 3rd-person follow camera behind Alpha Z's right shoulder (with smooth wall-collision pull-in, gentle auto-follow, crouch/sprint/dive framing, and vertical rooftop pull-back).
 - **Goal:** Physically circle and infiltrate the perimeter under cover of darkness before committing your horde (or while plotting a solo takedown).
 - **Diegetic Intel Tagging:** Anything Alpha Z observes directly (or holds **`[SCAN]`** on) gets sketched onto the Top-Down Blueprint:
-  - Guard patrol loops & weapon silhouettes (Flashlight Batons, Shotguns, Sniper Towers)
+  - Guard patrol loops & weapon silhouettes (Flashlight Batons, Shotguns, Sniper Towers with crimson laser sights)
   - Structural weakpoints (Cracked Wood Walls for Brutes, Gate Latches/Vents for Crawlers)
   - Power infrastructure (Floodlight Generators & Alarms Alpha Z can silently sabotage)
 - **Risk vs. Reward (Getting Caught Scouting):**
@@ -100,11 +99,11 @@ Between raids, you manage everything from three instant-tap tabs (no tedious wal
 - **Blind Gung-Ho Option:** Players can skip scouting entirely and open **Blueprint → Execute** immediately, attacking blind into fog-of-war.
 
 #### Phase 2: Top-Down Heist Blueprint *(Paused — Option B Core)*
-- **Perspective:** Smooth camera crane-up from Alpha Z's shoulder directly into an overhead nocturnal blueprint view.
+- **Perspective:** Smooth camera crane-up from Alpha Z's shoulder directly into an overhead nocturnal blueprint view with de-overlapped clickable intel pins.
 - **Fog of War:** Only areas Alpha Z physically observed in Phase 1 are illuminated and labeled; unscouted interiors remain dark sketched fog with question marks.
 - **Choreographing the Breach:**
-  1. **Select Entry Staging Zones:** Assign slices of your brought horde (Shamblers, Runners, Brutes, Crawlers, Screamers) to perimeter entry points.
-  2. **Trace Simple Breach Paths:** Drag finger from a staged squad onto a tagged target (e.g., *Brute → Cracked South Wall*, *Crawler → West Vent → Gate Lever*, *Screamer → East Alley*).
+  1. **360° Perimeter Drops:** Drop any zombie class (Normie, legless Crawler, Brute) from **any outer edge** around the compound.
+  2. **Target Scanned Intel Pins:** Tap a tagged pin (*Alarm, Gate, Weak Wall, Vent, Generator, Propane, Sniper, Armory*) to assign your selected squad to it.
   3. **Wire Go-Codes (`[GO-A]` & `[GO-B]`):** Tag each squad to trigger immediately on Raid Start, on **`[GO-A]`**, or on **`[GO-B]`**.
   4. **3-Second Ghost Preview (Optional):** Watch dotted ghosts trace your opening 3 seconds before committing.
 
@@ -113,20 +112,19 @@ Between raids, you manage everything from three instant-tap tabs (no tedious wal
 - **Dramatic Half-Crane Go-Code Trigger:**
   - Move freely as Alpha Z while tapping **`[GO-A]`** or **`[GO-B]`** at the exact dramatic moment.
   - **Camera Emphasis:** Triggering a Go-Code performs a snappy **1.2-second half-crane zoom-out toward the breach zone** (briefly slowing time around Alpha Z so you're never cheaply shot mid-cut), showing the Brute smash the wall or the Crawler pop the gate as your squad pours in, before smoothly zooming back onto Alpha Z's shoulder. *(Can be tapped to instant-skip for fast replays.)*
-  - Because zombies are hilariously dumb, plans *will* bend—a Runner gets spooked by a flare, a Brute smashes the wrong shed, or a hidden shotgunner steps out of unscouted fog.
 - **Mid-Raid Tactical Pause / Slow-Mo Re-Route:**
-  - Tap **`[PAUSE MAP]`** to freeze/slow time to **10%**, pull up the tactical overlay, and drag any surviving squad onto a new target or rally point before snapping back into 3rd-person.
-- **Direct Alpha Z Combat: Biting vs. Unlockable Firearms:**
-  - **Bite (Core from Mission 1):** Flank distracted humans and tap **`[BITE]`** for a snappy takedown that **heals Alpha Z** and **converts the human into a fresh Shambler on the spot**—snowballing your horde mid-raid (while adding to your post-raid roster & upkeep!).
-  - **Shooting Mechanics (Unlocked Mid-Campaign):** As Alpha Z's cognition and scavenged arsenal grow, you unlock **salvaged firearms** (starting with a **Suppressed Pistol** for shooting out floodlights, alarms, and isolated guards from range, and later heavier scavenged weapons). Shooting creates a sharp tactical tradeoff against biting: **guns give safe range and utility, but killed humans do NOT convert into zombies—and unsuppressed shots pull every guard on the map.**
-- **Win, Wipe & Recovery Conditions:**
-  - **Victory:** All human defenders are turned, eliminated, or routed (or the Stronghold Commander is bitten/forced to flee).
-  - **Horde Wiped (Persistent Consequence, Not Game Over):** It is completely possible to lose every single soldier during a botched raid. If Alpha Z escapes (or retreats to the perimeter), **you continue with 0 zombies**—you can either **attempt the stronghold solo** using stealth/bites/firearms, or return to the War Table and **hunt straggling survivors** in quick ambush encounters to rebuild a starter squad before attacking again.
+  - Tap **`[PAUSE]`** to freeze/slow time to **10%**, pull up the tactical overlay, and tap to re-route surviving squads before snapping back into 3rd-person.
+- **Direct Alpha Z Combat: Infect-on-Capture Biting vs. FPS Scope Firearms:**
+  - **Bite (Core from Mission 1):** Flank distracted humans and tap **`[BITE]`** for a snappy takedown that **heals Alpha Z** and **downs the human as visibly infected** (tracked in the HUD `+N` counter). Surviving infected humans **rise into your horde when the outpost is captured**—so crossfire bullets, propane tanks, and C4 blasts can kill downed recruits before capture!
+  - **FPS Scope Auto-Fire (Suppressed Pistol / Trench Shotgun):** Toggle **`[AIM]`** to zoom over-the-shoulder with a clean scope reticle that tracks lock-on progress (`--az-lock`) and **auto-fires when locked on target** (auto-exiting scope at 0 ammo). Shooting gives safe range and utility, but killed humans do NOT convert into zombies.
+- **Win, Post-Capture Free-Roam & Recovery Conditions:**
+  - **Capture & Free-Roam (`captured` phase):** When the last defender/civilian falls, alarms silence, a **zoomed-out crane sweep** showcases your surviving infected rising into the horde (skippable on drag/move), unlooted armories & supply caches highlight in emerald, and **you freely roam and loot the captured outpost** (including rooftops & interiors) until tapping **`EXTRACT ▶`** (or pressing `Tab`/`M`).
+  - **Horde Wiped (Persistent Consequence, Not Game Over):** It is completely possible to lose every single soldier during a botched raid. If Alpha Z escapes (or retreats to the perimeter), **you continue with 0 zombies**—attempt solo or **hunt straggling survivors** on the War Table to rebuild.
   - **Alpha Z Downed:** Instant choice to **Retry from Blueprint**, **Retry from Scout**, or **Regenerate at Lair** (keeping any surviving zombies and returning to the War Table).
 
 #### Phase 4: Collect, Upkeep & World Reaction
-- **Spoils vs. Upkeep:** Every human bitten joins your persistent Horde Roster; captured strongholds drop **Supplies & Mutagen**. Your total roster deducts its **Upkeep** from your Supplies—rewarding players who bring the *right* squad (or go solo) rather than blindly hoarding 40 Shamblers.
-- **Raid Rank & World Ticker:** Awarded a grade (`S` through `C`, plus bonus badges like **`SOLO GHOST`** or **`ZERO LOSSES`**), a dry debrief line from Alpha Z, and a regional radio broadcast hinting at how humans are adapting for the next stronghold.
+- **Spoils vs. Upkeep:** Saved **once** on `EXTRACT ▶`. Every surviving infected recruit joins your persistent Horde Roster; captured strongholds and looted caches drop **Supplies & Mutagen**. Your total roster deducts its **Upkeep** from your Supplies—rewarding lean, smart squads (or solo ghost runs).
+- **Raid Rank & World Ticker:** Awarded a grade (`S` through `C`, plus bonus badges like **`SOLO GHOST`** or **`LOOTED`**), a dry debrief line from Alpha Z, and a regional radio broadcast hinting at how humans are adapting for the next stronghold.
 
 ### 2.4 Mobile Landscape Control Scheme (Two-Thumb Ergonomics)
 Designed specifically so phones never feel cramped, with **zero 4-finger claw grips** required:
@@ -226,8 +224,10 @@ The tone stays dry, deadpan military dark comedy—minimal text, icon-first UI, 
 
 ## 6. Art Direction, Dynamic Lighting & Audio Design
 *(Full specs and color palette live in [`VISUAL_BIBLE.md`](./VISUAL_BIBLE.md) and `assets/concept/`.)*
-- **Built-In Dynamic 3D Lighting:** Cool indigo moonlight + soft shadows, rain-slick puddle roughness bounce, pooled real-time `SpotLight`s paired with volumetric cone meshes whose geometry *is* the stealth vision cone, glowing emerald/violet zombie cues, warm garage work-lamp hub, and dynamic muzzle-flash/explosion light pulses.
-- **Procedural Web Audio Soundscape:** Zero bulky MP3 downloads—real-time Web Audio API synthesis for rain ambience, footsteps, stealth suspicion pulse, radio Go-Code chirp, wood-wall shatter, legless Crawler scrape, Screamer harmonic wave, bite crunch, suppressed pistol *thwip*, and shotgun boom.
+- **Mature PSX Tactical Character Rigs:** Realistic-proportion rigged Mixamo `public/models/Soldier.glb` characters rendered with nearest-neighbor PSX texture grit, distinct silhouette accessories (Cole's olive rucksack, Brute iron pauldrons, guard rifles/shotguns), high-contrast warm civilian jackets vs. dark tactical defenders, and legless Crawlers (leg bones collapsed).
+- **Grounded Nighttime Environments & Lighting:** Weathered razor-wire fencing, warm-tinted guard booth glass, crimson/ochre propane hazards, grounded sedans/trucks with taillights, crimson sniper laser sights, cool indigo moonlight + soft shadows, pooled `SpotLight`s paired with volumetric stealth vision cones, and tactile damage/heal vignette flashes.
+- **Story Portraits & B-Roll:** Nanobanana-generated illustrated talking-head portraits (Cole, Elena, Vance, Kess, Mags) and Ken Burns B-roll story illustrations in `public/art/`.
+- **Procedural Web Audio Soundscape:** Zero bulky MP3 downloads—real-time Web Audio API synthesis for rain ambience, footsteps, stealth suspicion pulse, radio Go-Code chirp, wood-wall shatter, legless Crawler scrape, bite crunch, suppressed pistol *thwip*, and shotgun boom.
 
 ---
 
@@ -238,8 +238,8 @@ The tone stays dry, deadpan military dark comedy—minimal text, icon-first UI, 
 - **PWA & Distribution:** Static build deployed via **GitHub Actions → GitHub Pages** (`https://ahrenfullstop.github.io/AlphaZ/`) at **\$0/month**, installable via iOS/Android *Add to Home Screen* with landscape lock hint and local `localStorage` save persistence.
 - **Clean Modular Codebase:**
   - `src/types.ts` — Shared immutable interfaces for levels, units, save state, and HUD callbacks.
-  - `src/render/` — Stylized articulated 3D models (including legless Crawlers!), dynamic PBR lighting, wet asphalt/volumetric shaders, Lair diorama, and Web Audio synth.
-  - `src/data/` & `src/state/` — 6 handcrafted strongholds, 3 straggler hunts, dry dark-comedy dialogue, upgrades, and persistent upkeep/adaptation save store.
-  - `src/engine/` — Split-camera rig (3rd-person ↔ Top-Down Blueprint ↔ 1.2s Half-Crane Go-Code whip-pan), stealth vision/alert shuffle, Blueprint choreographer, 5-class horde AI, firearms, and 3-layer adaptive Human AI.
-  - `src/ui/` — Mobile-first two-thumb touch HUD, Lair Hub (War Table, Mutagen Bench, Roster/Upkeep Ledger), Main Menu, Blueprint Drawer, and Debrief screen.
+  - `src/render/` — PSX-styled `Soldier.glb` rigged loader (`gltfRig.ts`), grounded compound/prop models (`models.ts`), dynamic PBR lighting, wet asphalt/volumetric shaders, Lair diorama, and Web Audio synth.
+  - `src/data/` & `src/state/` — 6 handcrafted strongholds, 3 straggler hunts, dry dark-comedy dialogue, upgrades, and persistent upkeep/adaptation save store (`alpha_z_save_v3`).
+  - `src/engine/` — AAA spring-arm follow camera rig (3rd-person ↔ FPS Scope ↔ Top-Down Blueprint ↔ 1.2s Half-Crane Go-Code ↔ Capture Crane Sweep), stealth vision/alert shuffle, 360° Blueprint choreographer with A* pathfinding, 3-class horde AI, infect-on-capture + blast risk, firearms, and 3-layer adaptive Human AI.
+  - `src/ui/` — Mobile-first two-thumb multi-touch HUD (zero scrollbars on `844×390` & `667×375`), Lair Hub (`MAP`, Haven Creek `MARKET`, `HORDE`), Main Menu, Story B-roll UI, Blueprint HUD with 2D pin separation, and Debrief screen.
 
