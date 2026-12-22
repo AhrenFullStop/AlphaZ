@@ -1,0 +1,18 @@
+{
+  "name": "ALPHA Z",
+  "short_name": "ALPHA Z",
+  "description": "You are the zombie. Scout smart, choreograph multi-class horde breaches, and take over the valley.",
+  "start_url": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0b1224",
+  "theme_color": "#0b1224",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
