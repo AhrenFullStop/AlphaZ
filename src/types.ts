@@ -86,7 +86,9 @@ export type ObstacleKind =
   | 'campfire'
   | 'alarm_post'
   | 'armory'
-  | 'ladder';
+  | 'ladder'
+  | 'lamp_pole'
+  | 'barrier';
 
 export interface ObstacleDef {
   id: string;
@@ -369,6 +371,11 @@ export interface MissionHUDState {
   risenRecruitsCount?: number;
   zoneName?: string;
   worldMapAvailable?: boolean;
+  hitAngle?: number | null;
+  hitMarkerActive?: boolean;
+  isFirstPerson?: boolean;
+  pointerLocked?: boolean;
+  aimAssistActive?: boolean;
 }
 
 export interface InputState {
@@ -379,4 +386,7 @@ export interface InputState {
   scanHeld: boolean;
   cameraDeltaX: number;
   cameraDeltaY: number;
+  primaryHeld?: boolean;
+  adsHeld?: boolean;
+  touchMode?: boolean;
 }

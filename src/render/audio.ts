@@ -619,6 +619,26 @@ export class SoundEngine {
       });
     });
   }
+
+  /** Subtle rain-slick bootstep synchronized with FP head-bob trough */
+  public playFootstep(crouching = false): void {
+    const pitchScale = 0.9 + Math.random() * 0.22;
+    this.playNoise({
+      duration: crouching ? 0.055 : 0.072,
+      gain: crouching ? 0.05 : 0.11,
+      filterType: 'lowpass',
+      freqStart: (crouching ? 420 : 680) * pitchScale,
+      freqEnd: (crouching ? 160 : 210) * pitchScale,
+    });
+    this.playTone({
+      type: 'sine',
+      startFreq: (crouching ? 78 : 108) * pitchScale,
+      endFreq: 42,
+      duration: crouching ? 0.045 : 0.06,
+      gain: crouching ? 0.045 : 0.085,
+      attack: 0.004,
+    });
+  }
 }
 
 export const sound = new SoundEngine();

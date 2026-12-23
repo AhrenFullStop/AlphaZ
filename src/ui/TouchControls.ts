@@ -9,7 +9,9 @@ export interface BlueprintPointerCallbacks {
 
 const JOYSTICK_MAX_RADIUS = 58;
 const JOYSTICK_DEADZONE = 0.08;
-const JOYSTICK_SPRINT_THRESHOLD = 0.78;
+const JOYSTICK_SPRINT_MAG = 0.88;
+const JOYSTICK_SPRINT_FWD = 0.45;
+const JOYSTICK_SPRINT_HOLD_MS = 200;
 const TAP_DRIFT_PX = 10;
 
 /**
@@ -41,13 +43,14 @@ export function ensureOrientationBanner(root: HTMLElement = document.body): void
 }
 
 /**
- * Two-thumb mobile touch controller + full desktop keyboard/mouse parity.
- * Left thumb strictly controls analog movement (outer >0.85 rim while standing = sprint).
- * Crouch is controlled explicitly via the Crouch/Dive button or C key — never fought by the stick!
+ * Two-thumb mobile touch controller + full desktop FPS pointer-lock/drag parity.
+ * Left thumb strictly controls analog movement (sustained full-forward hold auto-uncrouches & sprints).
+ * Crouch is toggled via the Crouch/Dive button, C, or Left Ctrl.
  */
 export class InputController {
   private readonly container: HTMLElement;
   private readonly overlay: HTMLDivElement;
+  private readonly stickIdle: HTMLDivElement;
   private readonly joyBase: HTMLDivElement;
   private readonly joyKnob: HTMLDivElement;
   private readonly joyTag: HTMLDivElement;
@@ -55,6 +58,9 @@ export class InputController {
   private active = false;
   private blueprintMode = false;
   private invertCameraX = false;
+  private touchMode =
+    typeof window !== 'undefined' &&
+    Boolean(window.matchMedia?.('(pointer: coarse)')?.matches);
 
   // Touch tracking (normal mode)
   private joyTouchId: number | null = null;
@@ -62,6 +68,8 @@ export class InputController {
   private joyOriginY = 0;
   private joyMoveX = 0;
   private joyMoveY = 0;
+  private joyRawMag = 0;
+  private joySprintHoldStart: number | null = null;
   private joyStickSprint = false;
 
   private camTouchId: number | null = null;
@@ -77,7 +85,7 @@ export class InputController {
   private bpDragged = false;
   private bpPinchDist: number | null = null;
 
-  // Mouse tracking (desktop orbit + blueprint pan/tap)
+  // Mouse tracking (desktop pointer-lock + drag fallback + blueprint pan/tap)
   private mouseDown = false;
   private mouseStartX = 0;
   private mouseStartY = 0;
@@ -108,6 +116,11 @@ export class InputController {
     this.overlay = document.createElement('div');
     this.overlay.className = 'az-touch-overlay az-inactive';
 
+    this.stickIdle = document.createElement('div');
+    this.stickIdle.className = 'az-stick-idle';
+    this.stickIdle.innerHTML = `<div class="az-stick-idle-nub"></div><span class="az-stick-idle-lbl">MOVE</span>`;
+    this.overlay.appendChild(this.stickIdle);
+
     this.joyBase = document.createElement('div');
     this.joyBase.className = 'az-joystick-base';
 
@@ -123,6 +136,7 @@ export class InputController {
     this.overlay.appendChild(this.joyBase);
     this.container.appendChild(this.overlay);
 
+    this.refreshIdleRing();
     this.bindEvents();
   }
 
@@ -130,8 +144,10 @@ export class InputController {
     this.active = active;
     this.overlay.classList.toggle('az-inactive', !active);
     if (!active) {
+      this.exitPointerLock();
       this.resetPointersAndKeys();
     }
+    this.refreshIdleRing();
   }
 
   public setBlueprintMode(isBlueprint: boolean): void {
@@ -139,9 +155,34 @@ export class InputController {
       return;
     }
     this.blueprintMode = isBlueprint;
+    if (isBlueprint) {
+      this.exitPointerLock();
+    }
     this.resetTouches();
     this.mouseDown = false;
     this.mouseDragged = false;
+    this.refreshIdleRing();
+  }
+
+  public exitPointerLock(): void {
+    if (typeof document === 'undefined') return;
+    try {
+      if (document.pointerLockElement) {
+        document.exitPointerLock?.();
+      }
+    } catch {
+      // Ignore pointer lock exit errors in sandboxed/headless environments
+    }
+  }
+
+  public feedExternalLookDelta(dx: number, dy: number, isTouch = true): void {
+    if (!this.active || this.blueprintMode) return;
+    if (isTouch) {
+      this.touchMode = true;
+      this.refreshIdleRing();
+    }
+    this.cameraDeltaX += dx;
+    this.cameraDeltaY += dy;
   }
 
   public setBlueprintCallbacks(callbacks: BlueprintPointerCallbacks): void {
@@ -213,6 +254,25 @@ export class InputController {
     if (this.keysDown.has('ArrowRight') || this.keysDown.has('BracketRight')) keyCamX += keyRotSpeed;
 
     const useStick = this.joyTouchId !== null;
+    if (useStick && this.joyRawMag >= JOYSTICK_SPRINT_MAG && this.joyMoveY >= JOYSTICK_SPRINT_FWD) {
+      const now = performance.now();
+      if (this.joySprintHoldStart === null) {
+        this.joySprintHoldStart = now;
+      } else if (!this.joyStickSprint && now - this.joySprintHoldStart >= JOYSTICK_SPRINT_HOLD_MS) {
+        this.joyStickSprint = true;
+        if (this.crouchToggled) {
+          this.crouchToggled = false;
+        }
+        this.refreshStickVisual();
+      }
+    } else if (useStick) {
+      this.joySprintHoldStart = null;
+      if (this.joyStickSprint) {
+        this.joyStickSprint = false;
+        this.refreshStickVisual();
+      }
+    }
+
     const moveX = this.blueprintMode ? kbX : useStick ? this.joyMoveX : kbX;
     const moveY = this.blueprintMode ? kbY : useStick ? this.joyMoveY : kbY;
     const isMoving = Math.hypot(moveX, moveY) > 0.05;
@@ -243,10 +303,12 @@ export class InputController {
       scanHeld: this.scanKeyHeld || this.scanButtonHeld,
       cameraDeltaX: outCamX,
       cameraDeltaY: outCamY,
+      touchMode: this.touchMode,
     };
   }
 
   public dispose(): void {
+    this.exitPointerLock();
     this.overlay.removeEventListener('touchstart', this.handleTouchStart);
     this.overlay.removeEventListener('touchmove', this.handleTouchMove);
     this.overlay.removeEventListener('touchend', this.handleTouchEnd);
@@ -285,7 +347,13 @@ export class InputController {
     }
   }
 
+  private refreshIdleRing(): void {
+    const show = this.active && !this.blueprintMode && this.touchMode && this.joyTouchId === null;
+    this.stickIdle.classList.toggle('az-visible', show);
+  }
+
   private refreshStickVisual(): void {
+    this.refreshIdleRing();
     if (this.joyTouchId === null) return;
     const isSprinting = !this.crouchToggled && (this.joyStickSprint || this.sprintToggled);
     this.joyBase.classList.toggle('az-sneak', this.crouchToggled);
@@ -298,6 +366,8 @@ export class InputController {
     this.joyTouchId = null;
     this.joyMoveX = 0;
     this.joyMoveY = 0;
+    this.joyRawMag = 0;
+    this.joySprintHoldStart = null;
     this.joyStickSprint = false;
     this.camTouchId = null;
     this.bpTouchId = null;
@@ -306,6 +376,7 @@ export class InputController {
     this.joyBase.classList.remove('az-visible', 'az-jog', 'az-sneak', 'az-sprint');
     this.joyKnob.style.transform = 'translate3d(0, 0, 0)';
     this.joyTag.textContent = '';
+    this.refreshIdleRing();
   }
 
   private resetPointersAndKeys(): void {
@@ -330,6 +401,10 @@ export class InputController {
   private handleTouchStart = (e: TouchEvent): void => {
     if (!this.active) return;
     e.preventDefault();
+    if (!this.touchMode) {
+      this.touchMode = true;
+      this.refreshIdleRing();
+    }
 
     if (this.blueprintMode) {
       if (e.touches.length === 2) {
@@ -362,6 +437,7 @@ export class InputController {
         this.joyBase.style.left = `${this.joyOriginX}px`;
         this.joyBase.style.top = `${this.joyOriginY}px`;
         this.joyBase.classList.add('az-visible');
+        this.refreshIdleRing();
         this.updateJoystickFromPoint(t.clientX, t.clientY);
       } else if (t.clientX >= halfWidth && this.camTouchId === null) {
         this.camTouchId = t.identifier;
@@ -443,10 +519,13 @@ export class InputController {
         this.joyTouchId = null;
         this.joyMoveX = 0;
         this.joyMoveY = 0;
+        this.joyRawMag = 0;
+        this.joySprintHoldStart = null;
         this.joyStickSprint = false;
         this.joyBase.classList.remove('az-visible', 'az-jog', 'az-sneak', 'az-sprint');
         this.joyKnob.style.transform = 'translate3d(0, 0, 0)';
         this.joyTag.textContent = '';
+        this.refreshIdleRing();
       } else if (t.identifier === this.camTouchId) {
         this.camTouchId = null;
       }
@@ -465,9 +544,11 @@ export class InputController {
     this.joyKnob.style.transform = `translate3d(${knobX.toFixed(1)}px, ${knobY.toFixed(1)}px, 0)`;
 
     const normMag = clampedDist / JOYSTICK_MAX_RADIUS;
+    this.joyRawMag = normMag;
     if (normMag < JOYSTICK_DEADZONE) {
       this.joyMoveX = 0;
       this.joyMoveY = 0;
+      this.joySprintHoldStart = null;
       this.joyStickSprint = false;
       this.refreshStickVisual();
       return;
@@ -476,13 +557,53 @@ export class InputController {
     const scaled = (normMag - JOYSTICK_DEADZONE) / (1 - JOYSTICK_DEADZONE);
     this.joyMoveX = Math.cos(angle) * scaled;
     this.joyMoveY = -Math.sin(angle) * scaled;
-    this.joyStickSprint = !this.crouchToggled && normMag > JOYSTICK_SPRINT_THRESHOLD;
+    if (normMag >= JOYSTICK_SPRINT_MAG && this.joyMoveY >= JOYSTICK_SPRINT_FWD) {
+      const now = performance.now();
+      if (this.joySprintHoldStart === null) {
+        this.joySprintHoldStart = now;
+      } else if (!this.joyStickSprint && now - this.joySprintHoldStart >= JOYSTICK_SPRINT_HOLD_MS) {
+        this.joyStickSprint = true;
+        if (this.crouchToggled) {
+          this.crouchToggled = false;
+        }
+      }
+    } else {
+      this.joySprintHoldStart = null;
+      this.joyStickSprint = false;
+    }
     this.refreshStickVisual();
   }
 
   private handleMouseDown = (e: MouseEvent): void => {
     if (!this.active) return;
     if (e.button !== 0 && e.button !== 2) return;
+
+    if (!this.blueprintMode) {
+      if (e.button === 2) {
+        this.emitKeyAction('aim_toggle');
+        return;
+      }
+      if (document.pointerLockElement === this.overlay) {
+        this.emitKeyAction('primary_attack');
+        return;
+      }
+      this.mouseDown = true;
+      this.mouseStartX = e.clientX;
+      this.mouseStartY = e.clientY;
+      this.mouseLastX = e.clientX;
+      this.mouseLastY = e.clientY;
+      this.mouseDragged = false;
+      try {
+        const res = this.overlay.requestPointerLock?.() as unknown as Promise<void> | undefined;
+        if (res && typeof res.catch === 'function') {
+          res.catch(() => {});
+        }
+      } catch {
+        // Drag fallback stays active if pointer lock is denied/unsupported
+      }
+      return;
+    }
+
     this.mouseDown = true;
     this.mouseStartX = e.clientX;
     this.mouseStartY = e.clientY;
@@ -492,7 +613,15 @@ export class InputController {
   };
 
   private handleMouseMove = (e: MouseEvent): void => {
-    if (!this.active || !this.mouseDown) return;
+    if (!this.active) return;
+    if (!this.blueprintMode && document.pointerLockElement === this.overlay) {
+      const mx = Math.max(-120, Math.min(120, e.movementX || 0));
+      const my = Math.max(-120, Math.min(120, e.movementY || 0));
+      this.cameraDeltaX += mx;
+      this.cameraDeltaY += my;
+      return;
+    }
+    if (!this.mouseDown) return;
     const dx = e.clientX - this.mouseLastX;
     const dy = e.clientY - this.mouseLastY;
     this.mouseLastX = e.clientX;
@@ -515,10 +644,17 @@ export class InputController {
   private handleMouseUp = (e: MouseEvent): void => {
     if (!this.active || !this.mouseDown) return;
     const wasBlueprintTap = this.blueprintMode && !this.mouseDragged && e.button === 0;
+    const wasFpClick =
+      !this.blueprintMode &&
+      !this.mouseDragged &&
+      e.button === 0 &&
+      document.pointerLockElement !== this.overlay;
     this.mouseDown = false;
     this.mouseDragged = false;
     if (wasBlueprintTap) {
       this.emitBlueprintTap(e.clientX, e.clientY);
+    } else if (wasFpClick) {
+      this.emitKeyAction('primary_attack');
     }
   };
 
@@ -554,6 +690,7 @@ export class InputController {
 
     switch (code) {
       case 'KeyC':
+      case 'ControlLeft':
         // Let the engine decide crouch vs MGSV crouch-dive if sprinting;
         // toggle local crouch cleanly so crouch never gets stuck.
         this.crouchToggled = !this.crouchToggled;

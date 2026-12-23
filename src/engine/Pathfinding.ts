@@ -64,11 +64,16 @@ export class NavGrid {
       if (k === 'gate' && obs.isOpen) continue;
 
       // Slight padding so agents clear corners smoothly without snagging
-      const pad = k === 'wall_concrete' || k === 'wall_wood_weak' || k === 'fence_chainlink' || k === 'gate' ? 0.35 : 0.28;
-      const minX = obs.def.x - obs.def.w / 2 - pad;
-      const maxX = obs.def.x + obs.def.w / 2 + pad;
-      const minZ = obs.def.z - obs.def.d / 2 - pad;
-      const maxZ = obs.def.z + obs.def.d / 2 + pad;
+      const pad =
+        k === 'lamp_pole'
+          ? 0.15
+          : k === 'wall_concrete' || k === 'wall_wood_weak' || k === 'fence_chainlink' || k === 'gate'
+            ? 0.35
+            : 0.28;
+      const minX = obs.def.x - (k === 'lamp_pole' ? 0.35 : obs.def.w / 2) - pad;
+      const maxX = obs.def.x + (k === 'lamp_pole' ? 0.35 : obs.def.w / 2) + pad;
+      const minZ = obs.def.z - (k === 'lamp_pole' ? 0.35 : obs.def.d / 2) - pad;
+      const maxZ = obs.def.z + (k === 'lamp_pole' ? 0.35 : obs.def.d / 2) + pad;
 
       const c0 = Math.max(0, Math.floor((minX - this.originX) / CELL_SIZE));
       const c1 = Math.min(this.cols - 1, Math.floor((maxX - this.originX) / CELL_SIZE));

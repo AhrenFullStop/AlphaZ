@@ -23,6 +23,7 @@ export interface RaidHUDCallbacks {
   onRetryBlueprint: () => void;
   onRetryScout: () => void;
   onRetreatToLair: () => void;
+  onLookDelta?: (dx: number, dy: number) => void;
 }
 
 const THREE_CLASSES: ZombieClass[] = ['normie', 'crawler', 'brute'];
@@ -109,6 +110,13 @@ export class RaidHUD {
   private readonly scopeOverlay: HTMLDivElement;
   private readonly scopeReticle: HTMLDivElement;
   private readonly screenFlash: HTMLDivElement;
+  private readonly crouchVignette: HTMLDivElement;
+  private readonly fpCenterWrap: HTMLDivElement;
+  private readonly crosshairEl: HTMLDivElement;
+  private readonly hitmarkerEl: HTMLDivElement;
+  private readonly biteBracketsEl: HTMLDivElement;
+  private readonly dmgArcEl: HTMLDivElement;
+  private readonly centerPromptEl: HTMLDivElement;
 
   private readonly crouchBtn: HTMLButtonElement;
   private readonly crouchIcon: HTMLSpanElement;
@@ -135,6 +143,7 @@ export class RaidHUD {
   private lastBarkKey = '';
   private lastTopModeKey = '';
   private lastInteractKey = '';
+  private lastCenterPromptKey = '';
   private lastCrouchBtnKey = '';
   private lastGoAState: boolean | null = null;
   private lastGoBState: boolean | null = null;
@@ -198,6 +207,13 @@ export class RaidHUD {
     this.scopeOverlay = this.q<HTMLDivElement>('[data-el="scope-overlay"]');
     this.scopeReticle = this.q<HTMLDivElement>('[data-el="scope-reticle"]');
     this.screenFlash = this.q<HTMLDivElement>('[data-el="screen-flash"]');
+    this.crouchVignette = this.q<HTMLDivElement>('[data-el="crouch-vignette"]');
+    this.fpCenterWrap = this.q<HTMLDivElement>('[data-el="fp-center"]');
+    this.crosshairEl = this.q<HTMLDivElement>('[data-el="crosshair"]');
+    this.hitmarkerEl = this.q<HTMLDivElement>('[data-el="hitmarker"]');
+    this.biteBracketsEl = this.q<HTMLDivElement>('[data-el="bite-brackets"]');
+    this.dmgArcEl = this.q<HTMLDivElement>('[data-el="dmg-arc"]');
+    this.centerPromptEl = this.q<HTMLDivElement>('[data-el="center-prompt"]');
 
     this.crouchBtn = this.q<HTMLButtonElement>('[data-btn="crouch"]');
     this.crouchIcon = this.q<HTMLSpanElement>('[data-el="crouch-icon"]');
@@ -237,6 +253,10 @@ export class RaidHUD {
     this.screenFlash.classList.remove('az-dmg-flash', 'az-heal-flash');
     this.endScanIfActive();
     this.scopeOverlay.classList.add('az-hidden');
+    this.crouchVignette.classList.remove('az-active');
+    this.fpCenterWrap.classList.add('az-hidden');
+    this.centerPromptEl.classList.add('az-hidden');
+    this.lastCenterPromptKey = '';
     this.root.classList.add('az-hidden');
   }
 
@@ -485,6 +505,37 @@ export class RaidHUD {
     this.scopeReticle.style.setProperty('--az-lock', lockProg.toFixed(3));
     this.scopeReticle.classList.toggle('az-locked', Boolean(state.aimLocked));
 
+    // First-person diegetic HUD overlays (crosshair, hitmarker, bite cue, damage arc, crouch vignette)
+    const isFp = Boolean(state.isFirstPerson) && (isScout || isRaid || isCaptured);
+    this.crouchVignette.classList.toggle('az-active', isFp && state.isCrouching);
+    this.fpCenterWrap.classList.toggle('az-hidden', !isFp);
+    if (isFp) {
+      this.crosshairEl.classList.toggle('az-hidden', aiming);
+      this.crosshairEl.classList.toggle('az-ch-aim', Boolean(state.aimAssistActive));
+      this.hitmarkerEl.classList.toggle('az-active', Boolean(state.hitMarkerActive));
+      this.biteBracketsEl.classList.toggle('az-active', state.canBite && !isCaptured);
+      if (state.hitAngle != null) {
+        const deg = (state.hitAngle * 180) / Math.PI;
+        this.dmgArcEl.style.transform = `translate(-50%, -50%) rotate(${deg.toFixed(1)}deg)`;
+        this.dmgArcEl.classList.add('az-active');
+      } else {
+        this.dmgArcEl.classList.remove('az-active');
+      }
+    } else {
+      this.dmgArcEl.classList.remove('az-active');
+    }
+
+    const showCenterPrompt = isFp && state.canInteract && state.interactKind !== 'ladder';
+    this.centerPromptEl.classList.toggle('az-hidden', !showCenterPrompt);
+    if (showCenterPrompt) {
+      const pKey = `${state.interactKind}:${state.interactLabel}`;
+      if (pKey !== this.lastCenterPromptKey) {
+        this.lastCenterPromptKey = pKey;
+        const meta = interactMeta(state.interactKind, state.interactLabel);
+        this.centerPromptEl.innerHTML = `<span class="az-kbd">E</span><span>${meta.label}</span>`;
+      }
+    }
+
     // Crouch / MGSV Dive pad (morphs to DIVE while sprinting!)
     const crouchMode = state.isSprinting ? 'dive' : state.isCrouching ? 'crouch_on' : 'crouch_off';
     if (crouchMode !== this.lastCrouchBtnKey) {
@@ -546,6 +597,29 @@ export class RaidHUD {
   private buildMarkup(): string {
     return `
       <div class="az-screen-flash" data-el="screen-flash"></div>
+      <div class="az-crouch-vignette" data-el="crouch-vignette"></div>
+      <div class="az-fp-center az-hidden" data-el="fp-center" aria-hidden="true">
+        <div class="az-crosshair" data-el="crosshair">
+          <span class="az-ch-tick az-ch-t"></span>
+          <span class="az-ch-tick az-ch-r"></span>
+          <span class="az-ch-tick az-ch-b"></span>
+          <span class="az-ch-tick az-ch-l"></span>
+          <span class="az-ch-dot"></span>
+        </div>
+        <div class="az-hitmarker" data-el="hitmarker">
+          <span class="az-hm-t"></span>
+          <span class="az-hm-t"></span>
+          <span class="az-hm-t"></span>
+          <span class="az-hm-t"></span>
+        </div>
+        <div class="az-bite-brackets" data-el="bite-brackets"></div>
+        <div class="az-dmg-arc-wrap" data-el="dmg-arc">
+          <svg viewBox="0 0 180 180" width="180" height="180" aria-hidden="true">
+            <path d="M 52 24 A 76 76 0 0 1 128 24" fill="none" stroke="rgba(239,68,68,0.88)" stroke-width="6" stroke-linecap="round"></path>
+          </svg>
+        </div>
+      </div>
+      <div class="az-center-prompt az-hidden" data-el="center-prompt"></div>
       <div data-el="chrome">
         <div class="az-hud-top">
           <!-- TOP-LEFT: Stealth Eye + HP + Roof + Alarms + Interior -->
@@ -794,16 +868,53 @@ export class RaidHUD {
         fn();
       });
     };
+    const bindLookDragButton = (btn: HTMLButtonElement, fn: () => void) => {
+      let activeId: number | null = null;
+      let lastX = 0;
+      let lastY = 0;
+      btn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (btn.disabled) return;
+        activeId = e.pointerId;
+        lastX = e.clientX;
+        lastY = e.clientY;
+        try {
+          btn.setPointerCapture?.(e.pointerId);
+        } catch {
+          // Ignore capture errors in synthetic test events
+        }
+        fn();
+      });
+      btn.addEventListener('pointermove', (e) => {
+        if (activeId === null || e.pointerId !== activeId) return;
+        const dx = e.clientX - lastX;
+        const dy = e.clientY - lastY;
+        lastX = e.clientX;
+        lastY = e.clientY;
+        if (dx !== 0 || dy !== 0) {
+          this.callbacks.onLookDelta?.(dx, dy);
+        }
+      });
+      const endDrag = (e: PointerEvent) => {
+        if (e.pointerId === activeId) {
+          activeId = null;
+        }
+      };
+      btn.addEventListener('pointerup', endDrag);
+      btn.addEventListener('pointercancel', endDrag);
+    };
+
     bindMultiTouch(this.lureBtn, () => this.callbacks.onLure());
     bindMultiTouch(this.interactBtn, () => this.callbacks.onInteract());
     bindMultiTouch(this.detonateBtn, () => this.callbacks.onDetonateC4());
-    bindMultiTouch(this.biteBtn, () => this.callbacks.onBite());
+    bindLookDragButton(this.biteBtn, () => this.callbacks.onBite());
     bindMultiTouch(this.crouchBtn, () => this.callbacks.onToggleCrouch());
     bindMultiTouch(this.jumpBtn, () => this.callbacks.onJump());
     bindMultiTouch(this.goABtn, () => this.callbacks.onGoA());
     bindMultiTouch(this.goBBtn, () => this.callbacks.onGoB());
     bindMultiTouch(this.swapBtn, () => this.callbacks.onSwapWeapon());
-    bindMultiTouch(this.shootBtn, () => this.callbacks.onToggleAim());
+    bindLookDragButton(this.shootBtn, () => this.callbacks.onToggleAim());
     this.mapBtn.addEventListener('click', () => this.callbacks.onOpenWorldMap?.());
     this.cinematicOverlay.addEventListener('click', () => this.callbacks.onSkipCinematic());
 

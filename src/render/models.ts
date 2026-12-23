@@ -1770,6 +1770,19 @@ export function createBuildingInteriorMesh(def: BuildingInteriorDef): BuildingIn
     return mat;
   };
 
+  // Solid underside interior ceiling slab (prevents looking up into open sky in First-Person!)
+  const ceilingMat = registerRoofMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x3b4858,
+      roughness: 0.9,
+      metalness: 0.06,
+      side: THREE.DoubleSide,
+    })
+  );
+  const ceiling = new THREE.Mesh(new THREE.BoxGeometry(w - 0.08, 0.08, d - 0.08), ceilingMat);
+  ceiling.position.y = -0.04;
+  roofGroup.add(ceiling);
+
   const roofTex = createCorrugatedRoofTexture().clone();
   roofTex.repeat.set(Math.max(1, w / 2.6), Math.max(1, d / 2.6));
   roofTex.needsUpdate = true;
@@ -2102,6 +2115,15 @@ export function createObstacleMesh(def: ObstacleDef): ObstacleMeshHandle {
       );
       topRail.position.y = h;
       group.add(topRail);
+
+      // 3 taut barbed-wire strands along angled outriggers
+      const strandGeo = new THREE.BoxGeometry(isAlongX ? w : 0.014, 0.014, isAlongX ? 0.014 : d);
+      for (let k = 0; k < 3; k++) {
+        const sOff = (k + 1) * 0.085;
+        const strand = new THREE.Mesh(strandGeo, barbMat);
+        strand.position.set(isAlongX ? 0 : sOff, h + 0.14 + k * 0.09, isAlongX ? sOff : 0);
+        group.add(strand);
+      }
 
       const coilCount = Math.max(4, Math.floor(span * 1.6));
       const coilGeo = new THREE.TorusGeometry(0.13, 0.009, 4, 8);
@@ -2973,6 +2995,74 @@ export function createObstacleMesh(def: ObstacleDef): ObstacleMeshHandle {
       chevron.name = '__no_outline__';
       chevron.position.set(0, 0.48, 0.24);
       group.add(chevron);
+      break;
+    }
+
+    case 'lamp_pole': {
+      // Sodium streetlamp inspired by ethanplusai/zombies/src/level/props/lamp.js
+      const footMat = makeStdMat(0xd99b26, 0.72, 0.1);
+      const galvMat = makeStdMat(0x7c8a96, 0.44, 0.68);
+      const lensMat = new THREE.MeshBasicMaterial({ color: 0xffb347 });
+      const poleH = Math.max(5.8, h || 6.8);
+      const reach = 1.65;
+
+      const footing = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.31, 0.52, 10), footMat);
+      footing.position.y = 0.26;
+      const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.18, 0.08, 10), galvMat);
+      collar.position.y = 0.54;
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.11, poleH - 0.58, 10), galvMat);
+      shaft.position.y = 0.58 + (poleH - 0.58) * 0.5;
+      const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.048, reach, 7), galvMat);
+      arm.rotation.z = Math.PI * 0.5 - 0.12;
+      arm.position.set(reach * 0.48, poleH + 0.08, 0);
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.16, 0.32), galvMat);
+      head.position.set(reach, poleH + 0.12, 0);
+      const lens = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.04, 0.22), lensMat);
+      lens.name = '__no_outline__';
+      lens.position.set(reach, poleH + 0.02, 0);
+
+      // Soft warm sodium glow pool on the ground beneath the lantern
+      const poolGeo = new THREE.CircleGeometry(4.4, 24);
+      poolGeo.rotateX(-Math.PI * 0.5);
+      const poolMat = new THREE.MeshBasicMaterial({
+        color: 0xffa63d,
+        transparent: true,
+        opacity: 0.16,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      const pool = new THREE.Mesh(poolGeo, poolMat);
+      pool.name = '__no_outline__';
+      pool.position.set(reach * 0.92, 0.04, 0);
+
+      group.add(footing, collar, shaft, arm, head, lens, pool);
+      break;
+    }
+
+    case 'barrier': {
+      // Concrete highway Jersey barrier with yellow/black hazard reflective stripe
+      const concMat = new THREE.MeshStandardMaterial({
+        map: createConcreteTexture(),
+        color: 0x8b96a3,
+        roughness: 0.88,
+        metalness: 0.04,
+      });
+      const bh = Math.max(1.0, Math.min(1.22, h || 1.12));
+      const base = new THREE.Mesh(new THREE.BoxGeometry(w, bh * 0.36, d), concMat);
+      base.position.y = bh * 0.18;
+      const mid = new THREE.Mesh(new THREE.BoxGeometry(w * 0.99, bh * 0.64, d * 0.58), concMat);
+      mid.position.y = bh * 0.36 + bh * 0.32;
+
+      const stripeMat = new THREE.MeshStandardMaterial({
+        color: 0xe6b422,
+        emissive: 0x5c4206,
+        emissiveIntensity: 0.25,
+        roughness: 0.45,
+      });
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(w * 0.82, 0.12, d * 0.6 + 0.03), stripeMat);
+      stripe.position.y = bh * 0.78;
+
+      group.add(base, mid, stripe);
       break;
     }
   }

@@ -25,7 +25,7 @@ import { LairHubUI } from './ui/LairHubUI';
 import { MainMenuUI } from './ui/MainMenuUI';
 import { RaidHUD } from './ui/RaidHUD';
 import { InputController } from './ui/TouchControls';
-import { StoryUI } from './ui/StoryUI';
+import { StoryUI, preloadStoryArt } from './ui/StoryUI';
 
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 const uiLayer = document.getElementById('ui-layer') as HTMLElement;
@@ -49,6 +49,7 @@ function applyRendererQuality(quality: GraphicsQuality): void {
 }
 
 preloadCharacterModels();
+void preloadStoryArt();
 const initialSave = saveStore.getState();
 applyRendererQuality(initialSave.settings.quality);
 sound.setEnabled(initialSave.settings.soundEnabled);
@@ -75,6 +76,7 @@ let activeSession: LevelSession | null = null;
 let activeLevel: LevelDef | null = null;
 let lastDeployedSquad: HordeCounts = { normie: 0, crawler: 0, brute: 0 };
 let lastPhase: MissionPhase | null = null;
+let lastHudCrouch: boolean | null = null;
 
 // Input Controller (mounted first so HUD buttons always sit cleanly above the touch layer)
 const inputController = new InputController(uiLayer);
@@ -266,6 +268,9 @@ const raidHUD = new RaidHUD(uiLayer, {
     sound.playClick();
     activeSession?.retreatToLair();
   },
+  onLookDelta: (dx, dy) => {
+    inputController.feedExternalLookDelta(dx, dy);
+  },
 });
 
 const debriefUI = new DebriefUI(uiLayer, {
@@ -355,6 +360,9 @@ inputController.onKeyAction((action) => {
     case 'bite':
       activeSession.actionBite();
       break;
+    case 'primary_attack':
+      activeSession.actionPrimaryAttack();
+      break;
     case 'interact':
       activeSession.actionInteract();
       break;
@@ -393,6 +401,7 @@ function disposeActiveSession(): void {
     activeSession = null;
   }
   lastPhase = null;
+  lastHudCrouch = null;
 }
 
 function hideAllUI(): void {
@@ -477,7 +486,10 @@ function playStoryThen(beats: LevelDef['introBeats'], onDone: () => void): void 
 
 function handleMissionHUDUpdate(hud: MissionHUDState): void {
   if (currentScreen !== 'mission' || !activeLevel) return;
-  inputController.setCrouchToggle(hud.isCrouching);
+  if (hud.isCrouching !== lastHudCrouch) {
+    lastHudCrouch = hud.isCrouching;
+    inputController.setCrouchToggle(hud.isCrouching);
+  }
 
   if (hud.phase !== lastPhase) {
     lastPhase = hud.phase;

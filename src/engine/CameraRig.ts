@@ -5,6 +5,21 @@ export type CameraPosture = 'stand' | 'crouch' | 'sprint' | 'dive' | 'climb';
 
 const GROUND_PLANE = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 
+// View-feel constants inspired by ethanplusai/zombies/src/player/view.js
+const STEP_LEN = 1.9;
+const STEP_LEN_SPRINT = 2.3;
+const BOB_Y = 0.025;
+const BOB_X = 0.015;
+const BOB_ROLL = 0.0035;
+const DIP_K = 140;
+const DIP_DAMP = 2 * Math.sqrt(DIP_K) * 0.75; // ~17.7
+const DIP_MAX = 0.14;
+const RECOIL_KEEP = 0.25;
+const RECOIL_RECOVER = 9.0;
+const HIT_ROLL = 0.055;
+const HIT_PITCH = 0.028;
+const HIT_RECOVER = 6.5;
+
 function wrapAngle(a: number): number {
   let r = a;
   while (r > Math.PI) r -= Math.PI * 2;
@@ -13,12 +28,13 @@ function wrapAngle(a: number): number {
 }
 
 /**
- * AAA Third-Person Spring-Arm Follow Camera (The Last of Us / MGSV / RE4 feel):
- * - Spherical orbit (yaw + pitch) around a right-shoulder pivot so the player never blocks sightlines.
- * - Gentle auto-follow behind travel direction when moving without manual drag (zero camera fighting on mobile!).
- * - Spring-arm raycast wall collision so walls/buildings never clip between camera and Cole.
- * - Seamless blends for crouch, sprint, crouch-dive, rooftop high-ground, FPS Scope Aim,
- *   Top-Down Blueprint, Go-Code half-crane whip, and zoomed-out Capture Crane Sweep.
+ * First-Person Tactical Stealth Camera + Seamless Blueprint / Tactical Pause / Crane Modes.
+ * Convention:
+ * - orbitYaw = 0 looks toward -Z; +orbitYaw turns RIGHT toward +X (fx = sin(yaw), fz = -cos(yaw)).
+ * - fpPitch = + looks UP, - looks DOWN (clamped to [-1.25, +1.25] rad).
+ * - FP Euler ('YXZ'): rotation.set(pitch, -yaw, roll).
+ * - Non-FP modes (Blueprint overhead, Tactical Pause slow-mo, Go-Code half-crane, Capture Sweep)
+ *   smoothly blend using camera.lookAt and return right back to crisp First-Person eye view!
  */
 export class CameraRig {
   public readonly camera: THREE.PerspectiveCamera;
@@ -26,39 +42,55 @@ export class CameraRig {
   private mapWidth: number;
   private mapDepth: number;
 
-  // Spherical orbit angles (orbitYaw = direction camera looks in XZ: fx=sin(yaw), fz=-cos(yaw))
   private orbitYaw = 0;
-  private orbitPitch = 0.29; // ~16.5 deg downward look angle (clean modern AAA 3rd-person)
-  private manualOrbitCooldown = 0;
+  private fpPitch = 0;
 
-  private readonly baseFov = 56;
-  private currentFov = 56;
+  private readonly baseFov = 68;
+  private currentFov = 68;
 
   private crouchBlend = 0;
   private sprintBlend = 0;
   private diveBlend = 0;
-  private elevationBlend = 0;
   private aimBlend = 0;
   private aiming = false;
-  private punchIntensity = 0;
+  private eyeHeight = 1.62;
+  private deadBlend = 0;
 
-  // Spring-arm collision distance (pulls in fast, extends smoothly)
-  private currentArmDist = 6.2;
+  // Distance-driven FP head bob & step trigger
+  private lastPlayerX = 0;
+  private lastPlayerZ = 0;
+  private hasLastPlayer = false;
+  private bobPhase = 0;
+  private lastStepIndex = 0;
+  private bobStrength = 0;
+  private steppedThisFrame = false;
+
+  // Landing dip spring
+  private dip = 0;
+  private dipVel = 0;
+
+  // Weapon recoil & directional damage tilt
+  private recoilP = 0;
+  private recoilY = 0;
+  private hitRoll = 0;
+  private hitPitch = 0;
+
+  // Kept for API compatibility (no spring-arm in FP)
   private collisionObjects: THREE.Object3D[] = [];
 
   // Blueprint top-down pan/zoom state
   private blueprintCenter = new THREE.Vector3(0, 0, 0);
-  private blueprintHeight = 48;
-  private minBlueprintHeight = 16;
-  private maxBlueprintHeight = 86;
+  private blueprintHeight = 68;
+  private minBlueprintHeight = 20;
+  private maxBlueprintHeight = 128;
 
-  // Smoothed camera position & lookAt
-  private readonly currentPivot = new THREE.Vector3(0, 1.48, 22);
-  private readonly currentPos = new THREE.Vector3(0, 4.5, 28);
-  private readonly currentLook = new THREE.Vector3(0, 1.4, 16);
+  // Smoothed non-FP transition state
+  private readonly currentPos = new THREE.Vector3(0, 1.62, 28);
+  private readonly currentLook = new THREE.Vector3(0, 1.62, 16);
   private readonly desiredPos = new THREE.Vector3();
   private readonly desiredLook = new THREE.Vector3();
   private initialized = false;
+  private wasNonFp = false;
 
   // 1.2s Half-Crane Go-Code cinematic
   private goCinematicActive = false;
@@ -69,23 +101,21 @@ export class CameraRig {
 
   // Zoomed-out Capture Crane Sweep
   private captureSweepTimer = 0;
-  private captureSweepDuration = 3.2;
+  private captureSweepDuration = 2.6;
   private readonly captureSweepCenter = new THREE.Vector3();
 
   // Trauma shake
   private shakeIntensity = 0;
   private shakeTime = 0;
 
-  // Reusable scratch objects (zero per-frame allocations)
+  // Reusable scratch objects
   private readonly raycaster = new THREE.Raycaster();
   private readonly ndcVec = new THREE.Vector2();
-  private readonly shakeOffset = new THREE.Vector3();
   private readonly projScratch = new THREE.Vector3();
-  private readonly armDirScratch = new THREE.Vector3();
-  private readonly pivotScratch = new THREE.Vector3();
 
-  constructor(aspect = 16 / 9, mapWidth = 64, mapDepth = 52) {
-    this.camera = new THREE.PerspectiveCamera(this.baseFov, Math.max(0.2, aspect), 0.25, 360);
+  constructor(aspect = 16 / 9, mapWidth = 92, mapDepth = 74) {
+    this.camera = new THREE.PerspectiveCamera(this.baseFov, Math.max(0.2, aspect), 0.12, 420);
+    this.camera.rotation.order = 'YXZ';
     this.mapWidth = Math.max(16, mapWidth);
     this.mapDepth = Math.max(16, mapDepth);
     this.updateBlueprintBounds();
@@ -93,9 +123,9 @@ export class CameraRig {
 
   private updateBlueprintBounds(): void {
     const maxDim = Math.max(this.mapWidth, this.mapDepth);
-    this.minBlueprintHeight = Math.max(15, maxDim * 0.3);
-    this.maxBlueprintHeight = Math.max(58, maxDim * 1.48);
-    this.blueprintHeight = THREE.MathUtils.clamp(maxDim * 0.94, this.minBlueprintHeight, this.maxBlueprintHeight);
+    this.minBlueprintHeight = Math.max(18, maxDim * 0.28);
+    this.maxBlueprintHeight = Math.max(76, maxDim * 1.48);
+    this.blueprintHeight = THREE.MathUtils.clamp(maxDim * 0.96, this.minBlueprintHeight, this.maxBlueprintHeight);
   }
 
   public setMapBounds(mapWidth: number, mapDepth: number): void {
@@ -104,72 +134,150 @@ export class CameraRig {
     this.updateBlueprintBounds();
   }
 
-  /** Register wall/building groups so the spring-arm pulls inward instead of clipping behind walls. */
   public setCollisionObjects(objects: THREE.Object3D[]): void {
     this.collisionObjects = objects;
+    void this.collisionObjects;
   }
 
-  /** Gently aligns camera behind travel heading when jogging/sprinting forward (never fights stealth strafing). */
+  /** No auto-follow fighting in true First-Person (player always owns exact look heading). */
   public applyAutoFollow(
-    dt: number,
-    moveX: number,
-    moveY: number,
-    isMoving: boolean,
-    isCrouching = false
+    _dt: number,
+    _moveX: number,
+    _moveY: number,
+    _isMoving: boolean,
+    _isCrouching = false
   ): void {
-    if (this.aiming || this.manualOrbitCooldown > 0 || !isMoving || isCrouching) return;
-    if (Math.abs(moveX) > 0.3 && moveY > 0.25) {
-      const followStrength = moveX * 0.48 * dt;
-      this.orbitYaw = wrapAngle(this.orbitYaw + followStrength);
-    }
+    // Intentional no-op in First-Person
   }
 
-  public snapToPlayer(playerPos: THREE.Vector3, yaw = 0, isCrouching = true): void {
-    this.orbitYaw = yaw;
-    this.orbitPitch = 0.29;
+  public isFirstPersonActive(mode: MissionPhase): boolean {
+    return (
+      (mode === 'scout' || mode === 'raid' || mode === 'captured' || mode === 'defeat') &&
+      !this.goCinematicActive &&
+      this.captureSweepTimer <= 0
+    );
+  }
+
+  public didStepThisFrame(): boolean {
+    return this.steppedThisFrame;
+  }
+
+  public snapToPlayer(playerPos: THREE.Vector3, yaw = 0, isCrouching = false): void {
+    this.orbitYaw = wrapAngle(yaw);
+    this.fpPitch = 0;
     this.crouchBlend = isCrouching ? 1 : 0;
     this.sprintBlend = 0;
     this.diveBlend = 0;
-    this.elevationBlend = playerPos.y > 1.2 ? 1 : 0;
     this.aimBlend = 0;
     this.aiming = false;
-    this.punchIntensity = 0;
-    this.currentArmDist = isCrouching ? 5.4 : 6.5;
+    this.deadBlend = 0;
+    this.eyeHeight = isCrouching ? 0.92 : 1.62;
+    this.lastPlayerX = playerPos.x;
+    this.lastPlayerZ = playerPos.z;
+    this.hasLastPlayer = true;
+    this.dip = 0;
+    this.dipVel = 0;
+    this.recoilP = 0;
+    this.recoilY = 0;
+    this.hitRoll = 0;
+    this.hitPitch = 0;
+    this.wasNonFp = false;
+
+    const fx = Math.sin(this.orbitYaw);
+    const fz = -Math.cos(this.orbitYaw);
+    this.currentPos.set(playerPos.x, playerPos.y + this.eyeHeight, playerPos.z);
+    this.currentLook.set(playerPos.x + fx * 10, playerPos.y + this.eyeHeight, playerPos.z + fz * 10);
+
+    this.camera.position.copy(this.currentPos);
+    this.camera.rotation.order = 'YXZ';
+    this.camera.rotation.set(this.fpPitch, -this.orbitYaw, 0);
+    this.initialized = true;
+  }
+
+  /**
+   * Applies desktop mouse or accelerated mobile touch look delta.
+   * Drag right (+dx) turns RIGHT (+orbitYaw); drag up (-dy) looks UP (+fpPitch).
+   */
+  public applyLookDelta(
+    dx: number,
+    dy: number,
+    opts?: { isTouch?: boolean; dt?: number; frictionScale?: number }
+  ): void {
+    const isTouch = Boolean(opts?.isTouch);
+    const adsScale = this.aiming ? 0.55 : 1.0;
+    const friction = opts?.frictionScale ?? 1.0;
+
+    if (isTouch) {
+      const dt = Math.max(0.008, opts?.dt ?? 1 / 60);
+      const dist = Math.hypot(dx, dy);
+      const speed = dist / dt;
+      const k = 0.0046 * (1 + 0.55 * Math.min(1, speed / 1100)) * friction * adsScale;
+      let dYaw = dx * k;
+      let dPitch = -dy * k;
+      const mag = Math.hypot(dYaw, dPitch);
+      if (mag > 0.35) {
+        const clampK = 0.35 / mag;
+        dYaw *= clampK;
+        dPitch *= clampK;
+      }
+      this.orbitYaw = wrapAngle(this.orbitYaw + dYaw);
+      this.fpPitch = THREE.MathUtils.clamp(this.fpPitch + dPitch, -1.25, 1.25);
+    } else {
+      const sens = 0.0024 * adsScale;
+      this.orbitYaw = wrapAngle(this.orbitYaw + dx * sens);
+      this.fpPitch = THREE.MathUtils.clamp(this.fpPitch - dy * sens, -1.25, 1.25);
+    }
+  }
+
+  /** Backward-compatible alias for look drag */
+  public applyOrbitDelta(deltaX: number, deltaY: number): void {
+    this.applyLookDelta(deltaX, deltaY, { isTouch: true });
+  }
+
+  public applyAimMagnetism(dYaw: number, dPitch: number): void {
+    this.orbitYaw = wrapAngle(this.orbitYaw + dYaw);
+    this.fpPitch = THREE.MathUtils.clamp(this.fpPitch + dPitch, -1.25, 1.25);
+  }
+
+  public triggerLandingDip(fallSpeed: number): void {
+    this.dipVel += THREE.MathUtils.clamp(fallSpeed * 0.09, 0, 1.2);
+  }
+
+  public addRecoil(pitchRad: number, yawRad = 0): void {
+    this.fpPitch = THREE.MathUtils.clamp(this.fpPitch + pitchRad * RECOIL_KEEP, -1.25, 1.25);
+    this.orbitYaw = wrapAngle(this.orbitYaw + yawRad * RECOIL_KEEP);
+    this.recoilP += pitchRad * (1 - RECOIL_KEEP);
+    this.recoilY += yawRad * (1 - RECOIL_KEEP);
+  }
+
+  /**
+   * Tilts the FP camera away from damage source and returns relative hit angle
+   * (0 = straight ahead, +PI/2 = right) for the HUD directional damage arc.
+   */
+  public addDirectionalHit(
+    amount: number,
+    fromWorldPos: THREE.Vector3 | null | undefined,
+    playerPos: THREE.Vector3
+  ): number | null {
+    this.addShake(THREE.MathUtils.clamp(amount / 90, 0.16, 0.48));
+    if (!fromWorldPos) return null;
+    const dx = fromWorldPos.x - playerPos.x;
+    const dz = fromWorldPos.z - playerPos.z;
+    const len = Math.hypot(dx, dz);
+    if (len < 0.01) return null;
 
     const fx = Math.sin(this.orbitYaw);
     const fz = -Math.cos(this.orbitYaw);
     const rx = Math.cos(this.orbitYaw);
     const rz = Math.sin(this.orbitYaw);
 
-    const pivotY = isCrouching ? 1.22 : 1.58;
-    const horizDist = this.currentArmDist * Math.cos(this.orbitPitch);
-    const vertDist = this.currentArmDist * Math.sin(this.orbitPitch);
-
-    this.currentPivot.set(playerPos.x + rx * 0.54, playerPos.y + pivotY, playerPos.z + rz * 0.54);
-    this.currentPos.set(
-      this.currentPivot.x - fx * horizDist,
-      this.currentPivot.y + vertDist,
-      this.currentPivot.z - fz * horizDist
-    );
-    this.currentLook.set(
-      this.currentPivot.x + fx * 6.0,
-      this.currentPivot.y - 0.18,
-      this.currentPivot.z + fz * 6.0
-    );
-
-    this.camera.position.copy(this.currentPos);
-    this.camera.lookAt(this.currentLook);
-    this.initialized = true;
-  }
-
-  public applyOrbitDelta(deltaX: number, deltaY: number): void {
-    const yawSens = this.aiming ? 0.0032 : 0.0052;
-    const pitchSens = this.aiming ? 0.0024 : 0.0038;
-    this.orbitYaw = wrapAngle(this.orbitYaw + deltaX * yawSens);
-    const minP = this.aiming ? -0.22 : 0.08;
-    const maxP = this.aiming ? 0.36 : 0.68;
-    this.orbitPitch = THREE.MathUtils.clamp(this.orbitPitch + deltaY * pitchSens, minP, maxP);
-    this.manualOrbitCooldown = 1.85;
+    const lr = (dx * rx + dz * rz) / len;
+    const lf = (dx * fx + dz * fz) / len;
+    const angle = Math.atan2(lr, lf);
+    const w = THREE.MathUtils.clamp(amount / 30, 0.35, 1.45);
+    this.hitRoll += lr * HIT_ROLL * w;
+    this.hitPitch += lf * HIT_PITCH * w;
+    return angle;
   }
 
   public setBlueprintCenter(x: number, z: number): void {
@@ -194,8 +302,8 @@ export class CameraRig {
   }
 
   private clampBlueprintCenter(): void {
-    const halfW = this.mapWidth * 0.45;
-    const halfD = this.mapDepth * 0.45;
+    const halfW = this.mapWidth * 0.46;
+    const halfD = this.mapDepth * 0.46;
     this.blueprintCenter.x = THREE.MathUtils.clamp(this.blueprintCenter.x, -halfW, halfW);
     this.blueprintCenter.z = THREE.MathUtils.clamp(this.blueprintCenter.z, -halfD, halfD);
   }
@@ -227,14 +335,9 @@ export class CameraRig {
 
   public setAimMode(aiming: boolean): void {
     this.aiming = aiming;
-    if (aiming) {
-      this.orbitPitch = THREE.MathUtils.clamp(this.orbitPitch, -0.15, 0.25);
-    } else {
-      this.orbitPitch = THREE.MathUtils.clamp(this.orbitPitch, 0.16, 0.62);
-    }
   }
 
-  public startCaptureSweep(centerX: number, centerZ: number, duration = 3.2): void {
+  public startCaptureSweep(centerX: number, centerZ: number, duration = 2.6): void {
     this.captureSweepCenter.set(centerX, 0, centerZ);
     this.captureSweepDuration = duration;
     this.captureSweepTimer = duration;
@@ -252,9 +355,10 @@ export class CameraRig {
     this.captureSweepTimer = 0;
   }
 
-  public addPunch(amount = 0.75): void {
+  public addPunch(amount = 0.6): void {
     if (!Number.isFinite(amount) || amount <= 0) return;
-    this.punchIntensity = Math.min(1.0, this.punchIntensity + amount);
+    this.recoilP += amount * 0.04;
+    this.addShake(amount * 0.25);
   }
 
   public worldToScreen(worldPos: THREE.Vector3): { x: number; y: number; visible: boolean } {
@@ -277,6 +381,19 @@ export class CameraRig {
     return this.orbitYaw;
   }
 
+  public getPitch(): number {
+    return this.fpPitch;
+  }
+
+  public getForwardVector(out: THREE.Vector3): THREE.Vector3 {
+    const cp = Math.cos(this.fpPitch);
+    return out.set(Math.sin(this.orbitYaw) * cp, Math.sin(this.fpPitch), -Math.cos(this.orbitYaw) * cp).normalize();
+  }
+
+  public getEyeHeight(): number {
+    return this.eyeHeight;
+  }
+
   public resize(width: number, height: number): void {
     const safeH = Math.max(1, height);
     this.camera.aspect = Math.max(0.2, width / safeH);
@@ -287,13 +404,11 @@ export class CameraRig {
     dt: number,
     playerPos: THREE.Vector3,
     mode: MissionPhase,
-    postureOrCrouch: CameraPosture | boolean = false
+    postureOrCrouch: CameraPosture | boolean = false,
+    isTouchMode = false,
+    isGrounded = true
   ): void {
     const step = Math.min(Math.max(dt, 0.0001), 0.1);
-    if (this.manualOrbitCooldown > 0) {
-      this.manualOrbitCooldown = Math.max(0, this.manualOrbitCooldown - step);
-    }
-
     const posture: CameraPosture =
       typeof postureOrCrouch === 'boolean' ? (postureOrCrouch ? 'crouch' : 'stand') : postureOrCrouch;
 
@@ -301,19 +416,113 @@ export class CameraRig {
       this.snapToPlayer(playerPos, this.orbitYaw, posture === 'crouch');
     }
 
-    const blendRate = 1 - Math.exp(-10 * step);
+    const blendRate = 1 - Math.exp(-12 * step);
     this.crouchBlend += ((posture === 'crouch' ? 1 : 0) - this.crouchBlend) * blendRate;
     this.sprintBlend += ((posture === 'sprint' ? 1 : 0) - this.sprintBlend) * blendRate;
-    this.diveBlend += ((posture === 'dive' ? 1 : 0) - this.diveBlend) * (1 - Math.exp(-15 * step));
-    this.elevationBlend += ((playerPos.y > 1.2 ? 1 : 0) - this.elevationBlend) * (1 - Math.exp(-5.5 * step));
-    this.aimBlend += ((this.aiming ? 1 : 0) - this.aimBlend) * (1 - Math.exp(-14 * step));
+    this.diveBlend += ((posture === 'dive' ? 1 : 0) - this.diveBlend) * (1 - Math.exp(-16 * step));
+    this.aimBlend += ((this.aiming ? 1 : 0) - this.aimBlend) * (1 - Math.exp(-15 * step));
+    this.deadBlend += ((mode === 'defeat' ? 1 : 0) - this.deadBlend) * (1 - Math.exp(-3.2 * step));
 
-    if (this.punchIntensity > 0) {
-      this.punchIntensity = Math.max(0, this.punchIntensity - step * 3.8);
+    // Spring decays
+    const recDecay = Math.exp(-RECOIL_RECOVER * step);
+    this.recoilP *= recDecay;
+    this.recoilY *= recDecay;
+    const hitDecay = Math.exp(-HIT_RECOVER * step);
+    this.hitRoll *= hitDecay;
+    this.hitPitch *= hitDecay;
+    this.shakeIntensity = Math.max(0, this.shakeIntensity - step * 1.8);
+    this.shakeTime += step;
+
+    // Landing dip spring
+    const dipAcc = -DIP_K * this.dip - DIP_DAMP * this.dipVel;
+    this.dipVel += dipAcc * step;
+    this.dip = THREE.MathUtils.clamp(this.dip + this.dipVel * step, -0.05, DIP_MAX);
+
+    // Distance walked (for subtle FP head bob & footsteps)
+    if (!this.hasLastPlayer) {
+      this.lastPlayerX = playerPos.x;
+      this.lastPlayerZ = playerPos.z;
+      this.hasLastPlayer = true;
+    }
+    const walked = Math.hypot(playerPos.x - this.lastPlayerX, playerPos.z - this.lastPlayerZ);
+    this.lastPlayerX = playerPos.x;
+    this.lastPlayerZ = playerPos.z;
+    const moveSpeed = step > 0.0001 ? walked / step : 0;
+    this.steppedThisFrame = false;
+
+    const isFp = this.isFirstPersonActive(mode);
+
+    if (isFp) {
+      // Smooth eye height: stand=1.62, crouch=0.92, dive/slide=0.56, dead=0.35
+      let targetEye = 1.62;
+      targetEye = THREE.MathUtils.lerp(targetEye, 0.92, this.crouchBlend);
+      targetEye = THREE.MathUtils.lerp(targetEye, 0.56, this.diveBlend);
+      targetEye = THREE.MathUtils.lerp(targetEye, 0.35, this.deadBlend);
+      this.eyeHeight += (targetEye - this.eyeHeight) * (1 - Math.exp(-13 * step));
+
+      // Head bob scaled down in crouch/ADS
+      const targetBob = isGrounded ? Math.min(1, moveSpeed / 4.8) : 0;
+      this.bobStrength += (targetBob - this.bobStrength) * (1 - Math.exp(-10 * step));
+      const strideLen = posture === 'sprint' ? STEP_LEN_SPRINT : STEP_LEN;
+      this.bobPhase += (walked * Math.PI) / strideLen;
+      const stepIdx = Math.floor(this.bobPhase / Math.PI);
+      if (stepIdx !== this.lastStepIndex && moveSpeed > 0.8 && isGrounded) {
+        this.steppedThisFrame = true;
+      }
+      this.lastStepIndex = stepIdx;
+
+      const bobMod =
+        this.bobStrength *
+        (posture === 'sprint' ? 1.25 : posture === 'crouch' ? 0.45 : 1.0) *
+        (1 - this.aimBlend * 0.92);
+      const bobY = -BOB_Y * bobMod * Math.abs(Math.sin(this.bobPhase));
+      const bobX = BOB_X * bobMod * Math.sin(this.bobPhase * 0.5);
+      const bobRoll = BOB_ROLL * bobMod * Math.sin(this.bobPhase * 0.5);
+
+      const sh = this.shakeIntensity * this.shakeIntensity * 0.028;
+      const n1 = Math.sin(this.shakeTime * 23) * 0.5 + Math.sin(this.shakeTime * 31 + 1.3) * 0.3;
+      const n2 = Math.sin(this.shakeTime * 19 + 0.7) * 0.5 + Math.sin(this.shakeTime * 29 + 2.1) * 0.3;
+      const n3 = Math.sin(this.shakeTime * 17 + 1.1) * 0.5 + Math.sin(this.shakeTime * 37 + 0.4) * 0.3;
+
+      const rx = Math.cos(this.orbitYaw);
+      const rz = Math.sin(this.orbitYaw);
+      this.currentPos.set(
+        playerPos.x + rx * bobX,
+        playerPos.y + this.eyeHeight + bobY - this.dip,
+        playerPos.z + rz * bobX
+      );
+
+      this.camera.position.copy(this.currentPos);
+      this.camera.rotation.order = 'YXZ';
+      const finalPitch = THREE.MathUtils.clamp(this.fpPitch + this.recoilP + this.hitPitch + sh * n1, -1.32, 1.32);
+      const finalYaw = -(this.orbitYaw + this.recoilY + sh * n2);
+      const finalRoll = bobRoll + this.hitRoll + sh * 0.65 * n3 + this.deadBlend * 0.42;
+      this.camera.rotation.set(finalPitch, finalYaw, finalRoll);
+
+      const fx = Math.sin(this.orbitYaw);
+      const fz = -Math.cos(this.orbitYaw);
+      this.currentLook.set(
+        this.currentPos.x + fx * 10,
+        this.currentPos.y + Math.sin(finalPitch) * 10,
+        this.currentPos.z + fz * 10
+      );
+
+      // Zero sprint FOV kick on touch (prevents auto-sprint pumping)
+      const sprintFov = isTouchMode ? 0 : this.sprintBlend * 4.0;
+      const desiredFov = THREE.MathUtils.lerp(this.baseFov + sprintFov, 44, this.aimBlend);
+      const nextFov = this.currentFov + (desiredFov - this.currentFov) * (1 - Math.exp(-13 * step));
+      if (Math.abs(nextFov - this.currentFov) > 0.02) {
+        this.currentFov = nextFov;
+        this.camera.fov = nextFov;
+        this.camera.updateProjectionMatrix();
+      }
+      this.wasNonFp = false;
+      return;
     }
 
-    let dampSpeed = 12.0;
-    let desiredFov = this.baseFov;
+    // Non-FP Tactical / Cinematic Modes (Blueprint, Tactical Pause, Go-Code Half-Crane, Capture Sweep)
+    let dampSpeed = 10.5;
+    let desiredFov = 52;
 
     if (this.goCinematicActive) {
       this.goCinematicTimer += step;
@@ -323,19 +532,18 @@ export class CameraRig {
 
       const fx = Math.sin(this.orbitYaw);
       const fz = -Math.cos(this.orbitYaw);
-
       const midX = THREE.MathUtils.lerp(playerPos.x, this.goCinematicTarget.x, cranePeak * 0.72);
       const midZ = THREE.MathUtils.lerp(playerPos.z, this.goCinematicTarget.z, cranePeak * 0.72);
-      const craneHeight = THREE.MathUtils.lerp(5.2, 16.5, cranePeak);
-      const craneBack = THREE.MathUtils.lerp(7.0, 14.0, cranePeak);
+      const craneHeight = THREE.MathUtils.lerp(6.5, 22.0, cranePeak);
+      const craneBack = THREE.MathUtils.lerp(7.5, 18.0, cranePeak);
 
       this.desiredPos.set(midX - fx * craneBack, craneHeight, midZ - fz * craneBack);
       this.desiredLook.set(
-        THREE.MathUtils.lerp(playerPos.x, this.goCinematicTarget.x, cranePeak * 0.88),
+        THREE.MathUtils.lerp(playerPos.x, this.goCinematicTarget.x, cranePeak * 0.9),
         1.0,
-        THREE.MathUtils.lerp(playerPos.z, this.goCinematicTarget.z, cranePeak * 0.88)
+        THREE.MathUtils.lerp(playerPos.z, this.goCinematicTarget.z, cranePeak * 0.9)
       );
-      desiredFov = this.baseFov + cranePeak * 4.5;
+      desiredFov = 58 + cranePeak * 5;
       dampSpeed = 9.0;
 
       if (this.goCinematicTimer >= this.goCinematicDuration) {
@@ -348,147 +556,51 @@ export class CameraRig {
       this.desiredPos.set(
         this.blueprintCenter.x,
         this.blueprintHeight,
-        this.blueprintCenter.z + this.blueprintHeight * 0.22
+        this.blueprintCenter.z + this.blueprintHeight * 0.18
       );
       this.desiredLook.set(this.blueprintCenter.x, 0, this.blueprintCenter.z);
-      desiredFov = 48;
+      desiredFov = 50;
       dampSpeed = 11.0;
     } else if (mode === 'tactical_pause') {
       const fx = Math.sin(this.orbitYaw);
       const fz = -Math.cos(this.orbitYaw);
-      this.desiredPos.set(playerPos.x - fx * 11.5, playerPos.y + 13.5, playerPos.z - fz * 11.5);
-      this.desiredLook.set(playerPos.x + fx * 2.4, playerPos.y + 0.6, playerPos.z + fz * 2.4);
-      desiredFov = 52;
+      this.desiredPos.set(playerPos.x - fx * 14.0, playerPos.y + 17.5, playerPos.z - fz * 14.0);
+      this.desiredLook.set(playerPos.x + fx * 3.0, playerPos.y + 0.6, playerPos.z + fz * 3.0);
+      desiredFov = 54;
       dampSpeed = 10.5;
     } else if (this.captureSweepTimer > 0) {
       this.captureSweepTimer = Math.max(0, this.captureSweepTimer - step);
       const progress = 1 - this.captureSweepTimer / Math.max(0.1, this.captureSweepDuration);
-      const angle = this.orbitYaw + progress * 1.2;
-      const sweepRadius = 21 + Math.sin(progress * Math.PI) * 6;
-      const sweepHeight = 16 + Math.sin(progress * Math.PI) * 7;
+      const angle = this.orbitYaw + progress * 1.15;
+      const sweepRadius = 26 + Math.sin(progress * Math.PI) * 8;
+      const sweepHeight = 20 + Math.sin(progress * Math.PI) * 9;
       this.desiredPos.set(
         this.captureSweepCenter.x - Math.sin(angle) * sweepRadius,
         sweepHeight,
         this.captureSweepCenter.z + Math.cos(angle) * sweepRadius
       );
       this.desiredLook.set(this.captureSweepCenter.x, 1.2, this.captureSweepCenter.z);
-      desiredFov = 54;
+      desiredFov = 56;
       dampSpeed = 4.2;
-    } else {
-      // AAA Modern Over-the-Shoulder Spring-Arm Camera
-      const fx = Math.sin(this.orbitYaw);
-      const fz = -Math.cos(this.orbitYaw);
-      const rx = Math.cos(this.orbitYaw);
-      const rz = Math.sin(this.orbitYaw);
+    }
 
-      let targetArm = 6.5;
-      let pivotY = 1.58;
-      let shoulder = 0.56;
-
-      // Crouch: tighter stealth shoulder
-      targetArm = THREE.MathUtils.lerp(targetArm, 5.4, this.crouchBlend);
-      pivotY = THREE.MathUtils.lerp(pivotY, 1.22, this.crouchBlend);
-      shoulder = THREE.MathUtils.lerp(shoulder, 0.6, this.crouchBlend);
-
-      // Sprint: dynamic wider chase
-      targetArm = THREE.MathUtils.lerp(targetArm, 6.9, this.sprintBlend);
-
-      // Dive: low kinetic action
-      targetArm = THREE.MathUtils.lerp(targetArm, 4.4, this.diveBlend);
-      pivotY = THREE.MathUtils.lerp(pivotY, 0.72, this.diveBlend);
-
-      // Rooftop survey: pull back smoothly to read the compound
-      targetArm += this.elevationBlend * 1.8;
-
-      // FPS Scope / Aim Over-the-Shoulder
-      targetArm = THREE.MathUtils.lerp(targetArm, 1.85, this.aimBlend);
-      pivotY = THREE.MathUtils.lerp(pivotY, 1.54, this.aimBlend);
-      shoulder = THREE.MathUtils.lerp(shoulder, 0.64, this.aimBlend);
-
-      // Bite punch pull-in
-      targetArm = Math.max(1.5, targetArm - this.punchIntensity * 0.9);
-
-      // Smooth pivot tracks player cleanly without jitter
-      this.pivotScratch.set(
-        playerPos.x + rx * shoulder,
-        playerPos.y + pivotY,
-        playerPos.z + rz * shoulder
-      );
-      this.currentPivot.lerp(this.pivotScratch, 1 - Math.exp(-16 * step));
-
-      // Spherical arm direction from pivot to camera
-      const cosP = Math.cos(this.orbitPitch);
-      const sinP = Math.sin(this.orbitPitch);
-      this.armDirScratch.set(-fx * cosP, sinP, -fz * cosP).normalize();
-
-      // Spring-arm wall collision raycast (prevents camera clipping behind walls!)
-      let resolvedArm = targetArm;
-      if (this.collisionObjects.length > 0 && !this.aiming) {
-        this.raycaster.set(this.currentPivot, this.armDirScratch);
-        this.raycaster.near = 0.35;
-        this.raycaster.far = targetArm + 0.35;
-        const hits = this.raycaster.intersectObjects(this.collisionObjects, true);
-        if (hits.length > 0 && hits[0].distance < resolvedArm) {
-          resolvedArm = Math.max(1.8, hits[0].distance - 0.38);
-        }
-      }
-
-      // Fast pull-in on collision, smooth pull-out when clear
-      const armLerp = resolvedArm < this.currentArmDist ? 22 : 7;
-      this.currentArmDist += (resolvedArm - this.currentArmDist) * (1 - Math.exp(-armLerp * step));
-
-      this.desiredPos
-        .copy(this.currentPivot)
-        .addScaledVector(this.armDirScratch, this.currentArmDist);
-      if (this.desiredPos.y < playerPos.y + 0.85) {
-        this.desiredPos.y = playerPos.y + 0.85;
-      }
-
-      const lookDist = THREE.MathUtils.lerp(8.5, 22.0, this.aimBlend);
-      const lookPitchDrop = Math.sin(this.orbitPitch) * lookDist * 0.22;
-      this.desiredLook.set(
-        this.currentPivot.x + fx * lookDist,
-        this.currentPivot.y - lookPitchDrop,
-        this.currentPivot.z + fz * lookDist
-      );
-
-      desiredFov = THREE.MathUtils.lerp(
-        this.baseFov + this.sprintBlend * 4.5 + this.elevationBlend * 3.0 - this.punchIntensity * 6.0,
-        36,
-        this.aimBlend
-      );
-      dampSpeed = this.aiming ? 20.0 : 14.0;
+    if (!this.wasNonFp) {
+      // Seed transition smoothly from current FP pose
+      this.wasNonFp = true;
     }
 
     const alpha = 1 - Math.exp(-dampSpeed * step);
     this.currentPos.lerp(this.desiredPos, alpha);
     this.currentLook.lerp(this.desiredLook, alpha);
 
-    const nextFov = this.currentFov + (desiredFov - this.currentFov) * (1 - Math.exp(-12 * step));
+    const nextFov = this.currentFov + (desiredFov - this.currentFov) * (1 - Math.exp(-10 * step));
     if (Math.abs(nextFov - this.currentFov) > 0.02) {
       this.currentFov = nextFov;
       this.camera.fov = nextFov;
       this.camera.updateProjectionMatrix();
     }
 
-    // Decaying trauma shake
-    this.shakeOffset.set(0, 0, 0);
-    if (this.shakeIntensity > 0.002) {
-      this.shakeTime += step * 48;
-      const mag = this.shakeIntensity * this.shakeIntensity * 0.5;
-      this.shakeOffset.set(
-        Math.sin(this.shakeTime * 1.17) * mag,
-        Math.cos(this.shakeTime * 1.63) * mag * 0.7,
-        Math.sin(this.shakeTime * 0.91 + 1.4) * mag
-      );
-      this.shakeIntensity = Math.max(0, this.shakeIntensity - step * 2.4);
-    }
-
-    this.camera.position.copy(this.currentPos).add(this.shakeOffset);
-    this.camera.lookAt(
-      this.currentLook.x + this.shakeOffset.x * 0.35,
-      this.currentLook.y + this.shakeOffset.y * 0.35,
-      this.currentLook.z + this.shakeOffset.z * 0.35
-    );
+    this.camera.position.copy(this.currentPos);
+    this.camera.lookAt(this.currentLook);
   }
 }

@@ -11,6 +11,7 @@ import {
   pickRandom,
 } from '../data/dialogue';
 import { sound } from '../render/audio';
+import { FpsViewmodel } from '../render/fpsViewmodel';
 import { EffectsManager, FogOfWarGrid } from '../render/effects';
 import {
   DynamicLightingRig,
@@ -239,8 +240,10 @@ function computeObstacleAABB(def: ObstacleDef): AABB {
   const rot = def.rotY ?? 0;
   const c = Math.abs(Math.cos(rot));
   const s = Math.abs(Math.sin(rot));
-  const halfW = (def.w * c + def.d * s) * 0.5;
-  const halfD = (def.w * s + def.d * c) * 0.5;
+  const effW = def.kind === 'lamp_pole' ? 0.65 : def.w;
+  const effD = def.kind === 'lamp_pole' ? 0.65 : def.d;
+  const halfW = (effW * c + effD * s) * 0.5;
+  const halfD = (effW * s + effD * c) * 0.5;
   const shrink = def.kind === 'watchtower' ? 0.82 : 1.0;
   return {
     minX: def.x - halfW * shrink,
@@ -410,6 +413,7 @@ export class LevelSession {
 
   private readonly scene = new THREE.Scene();
   private readonly cameraRig: CameraRig;
+  private readonly fpsViewmodel: FpsViewmodel;
   private readonly lighting: DynamicLightingRig;
   private readonly effects: EffectsManager;
   private fogOfWar: FogOfWarGrid;
@@ -448,6 +452,11 @@ export class LevelSession {
   private isAiming = false;
   private aimLocked = false;
   private aimLockTimer = 0;
+  private lastHitAngle: number | null = null;
+  private lastHitTimer = 0;
+  private hitMarkerTimer = 0;
+  private aimAssistActive = false;
+  private lastTouchMode = false;
   private outpostCaptured = false;
   private risenRecruitsCount = 0;
   private captureSaved = false;
@@ -582,6 +591,8 @@ export class LevelSession {
         ? window.innerWidth / window.innerHeight
         : 16 / 9;
     this.cameraRig = new CameraRig(aspect, level.mapWidth, level.mapDepth);
+    this.fpsViewmodel = new FpsViewmodel(aspect);
+    this.fpsViewmodel.setWeapon(this.equippedWeapon);
     this.lighting = new DynamicLightingRig(this.scene, save.settings.quality);
     this.effects = new EffectsManager(this.scene);
     this.fogOfWar = new FogOfWarGrid(this.scene, level.mapWidth, level.mapDepth, 1.5);
@@ -790,9 +801,9 @@ export class LevelSession {
     this.globalSuspicion = 0;
     this.insideBuildingLabel = null;
     this.hitstopTimer = 0;
-    this.crouchToggle = true;
+    this.crouchToggle = false;
     this.sprintToggle = false;
-    this.isCrouching = true;
+    this.isCrouching = false;
     this.isSprinting = false;
     this.diveTimer = 0;
     for (const line of this.sniperLasers.values()) {
@@ -805,6 +816,11 @@ export class LevelSession {
     this.isAiming = false;
     this.aimLocked = false;
     this.aimLockTimer = 0;
+    this.lastHitAngle = null;
+    this.lastHitTimer = 0;
+    this.hitMarkerTimer = 0;
+    this.aimAssistActive = false;
+    this.fpsViewmodel?.setWeapon(this.equippedWeapon);
     this.risenRecruitsCount = 0;
     this.captureSaved = false;
     this.ladderAutoCooldown = 0;
@@ -921,7 +937,7 @@ export class LevelSession {
     this.alphaHp = this.alphaMaxHp;
     this.alphaRig.group.position.copy(this.alphaPos);
     this.alphaRig.group.rotation.y = this.alphaFacingYaw;
-    this.alphaRig.update(0.016, 0, 'crouch', 0);
+    this.alphaRig.update(0.016, 0, 'idle', 0);
     this.entityGroup.add(this.alphaRig.group);
 
     this.biteReticle = createBiteReticle();
@@ -934,7 +950,7 @@ export class LevelSession {
       }
     }
     this.cameraRig.setCollisionObjects(camColliders);
-    this.cameraRig.snapToPlayer(this.alphaPos, 0, true);
+    this.cameraRig.snapToPlayer(this.alphaPos, 0, false);
 
     // 4. Build Human Defenders & Campfire Civilians (+ Layer-2 injections)
     const guardDefs: GuardDef[] = this.level.guards.map((g) => ({ ...g }));
@@ -1221,6 +1237,7 @@ export class LevelSession {
 
   public resize(width: number, height: number): void {
     this.cameraRig.resize(width, height);
+    this.fpsViewmodel.resize(width, height);
   }
 
   public setQuality(quality: GraphicsQuality): void {
@@ -1229,7 +1246,18 @@ export class LevelSession {
 
   public render(renderer: THREE.WebGLRenderer): void {
     if (this.disposed) return;
-    renderer.render(this.scene, this.cameraRig.camera);
+    const isFp = this.cameraRig.isFirstPersonActive(this.phase);
+    this.alphaRig.group.visible = !isFp;
+    this.fpsViewmodel.setVisible(isFp);
+    if (isFp) {
+      renderer.autoClear = false;
+      renderer.clear();
+      renderer.render(this.scene, this.cameraRig.camera);
+      this.fpsViewmodel.render(renderer);
+      renderer.autoClear = true;
+    } else {
+      renderer.render(this.scene, this.cameraRig.camera);
+    }
   }
 
   public getPhase(): MissionPhase {
@@ -1873,6 +1901,11 @@ export class LevelSession {
   }
 
   public skipCinematic(): void {
+    if (this.phase === 'captured' && this.cameraRig.isCaptureSweeping()) {
+      this.cameraRig.skipCaptureSweep();
+      this.emitHUD();
+      return;
+    }
     if (this.phase !== 'go_cinematic') return;
     this.cameraRig.skipGoCinematic();
     this.phase = 'raid';
@@ -1939,9 +1972,9 @@ export class LevelSession {
       this.aimLocked = false;
       this.aimLockTimer = 0;
       this.cameraRig.setAimMode(false);
-      this.diveTimer = 0.44;
-      this.diveDirX = Math.sin(this.alphaFacingYaw);
-      this.diveDirZ = Math.cos(this.alphaFacingYaw);
+      this.diveTimer = 0.42;
+      this.diveDirX = Math.sin(this.cameraRig.getForwardYaw());
+      this.diveDirZ = -Math.cos(this.cameraRig.getForwardYaw());
       this.crouchToggle = true;
       this.sprintToggle = false;
       this.isCrouching = true;
@@ -2025,6 +2058,7 @@ export class LevelSession {
   public setScanHeld(held: boolean): void {
     if (held === this.scanHeld) return;
     this.scanHeld = held;
+    this.fpsViewmodel.setScanning(held);
     if (held) {
       sound.playScan();
     } else {
@@ -2038,6 +2072,7 @@ export class LevelSession {
     const next = this.unlockedWeapons[(idx + 1) % this.unlockedWeapons.length];
     this.equippedWeapon = next;
     this.alphaRig.setWeapon?.(next);
+    this.fpsViewmodel.setWeapon(next);
     sound.playClick();
     this.emitHUD();
   }
@@ -2048,6 +2083,14 @@ export class LevelSession {
    * - 1-hit instant silent conversion on ALL civilians, ALL unaware/flanked guards/snipers, & ALL blast-injured humans.
    * - Front-on alerted armored guard/shotgunner/Nemesis: 48 dmg + floating HP bar + stagger!
    */
+  public actionPrimaryAttack(): void {
+    if (this.equippedWeapon === 'none') {
+      this.actionBite();
+    } else {
+      this.actionShoot();
+    }
+  }
+
   public actionBite(): void {
     if (this.phase !== 'scout' && this.phase !== 'raid' && this.phase !== 'captured') return;
     if (this.alphaAttackTimer > 0.05 || this.climbState) return;
@@ -2076,6 +2119,8 @@ export class LevelSession {
 
     this.alphaAttackTimer = 0.42;
     this.hitstopTimer = 0.075;
+    this.hitMarkerTimer = 0.14;
+    this.fpsViewmodel.triggerBite();
     sound.playBite();
     this.cameraRig.addPunch(0.6);
     this.cameraRig.addShake(0.22);
@@ -2132,6 +2177,8 @@ export class LevelSession {
     const isShotgun = this.equippedWeapon === 'shotgun';
     this.alphaShootCooldown = isShotgun ? 0.72 : 0.34;
     this.alphaAttackTimer = 0.25;
+    this.fpsViewmodel.triggerFire();
+    this.cameraRig.addRecoil(isShotgun ? 0.085 : 0.026, (Math.random() - 0.5) * (isShotgun ? 0.028 : 0.01));
 
     const range = isShotgun ? 13.0 : 24.0;
     const muzzleFrom = new THREE.Vector3(
@@ -2178,6 +2225,7 @@ export class LevelSession {
         this.damageBreakableObstacle(aimTarget.obstacle, 90);
       } else if (aimTarget.kind === 'human' && aimTarget.human) {
         const h = aimTarget.human;
+        this.hitMarkerTimer = 0.14;
         const dmg = isShotgun ? 72 : 62;
         if (isShotgun) {
           if (!h.injured && h.hp - dmg <= 38 && h.def.archetype !== 'nemesis_mara') {
@@ -2204,9 +2252,11 @@ export class LevelSession {
     if (this.phase !== 'scout' && this.phase !== 'raid' && this.phase !== 'captured') return;
     if (this.alphaLureCooldown > 0 || this.climbState) return;
     this.alphaLureCooldown = 1.6;
+    this.fpsViewmodel.triggerLure();
 
-    const fx = Math.sin(this.alphaFacingYaw);
-    const fz = Math.cos(this.alphaFacingYaw);
+    const camYaw = this.cameraRig.getForwardYaw();
+    const fx = Math.sin(camYaw);
+    const fz = -Math.cos(camYaw);
     const tossPos = new THREE.Vector3(
       THREE.MathUtils.clamp(this.alphaPos.x + fx * 5.8, -this.level.mapWidth * 0.47, this.level.mapWidth * 0.47),
       0,
@@ -2373,6 +2423,7 @@ export class LevelSession {
     if (this.plantedC4.length === 0) return;
     const charges = [...this.plantedC4];
     this.plantedC4 = [];
+    this.fpsViewmodel.triggerDetonate();
 
     for (const c4 of charges) {
       this.c4Group.remove(c4.mesh);
@@ -2428,7 +2479,7 @@ export class LevelSession {
 
       // Mild splash damage if Alpha Z stands too close
       if (Math.hypot(this.alphaPos.x - c4.pos.x, this.alphaPos.z - c4.pos.z) < 3.2) {
-        this.damageAlphaZ(20);
+        this.damageAlphaZ(20, c4.pos);
       }
 
       this.triggerCompoundAlert(c4.pos, 'Breach charge! Wall just blew open!');
@@ -2505,6 +2556,12 @@ export class LevelSession {
       this.activeBark = null;
     }
     if (this.barkCooldown > 0) this.barkCooldown = Math.max(0, this.barkCooldown - rawDt);
+    if (this.lastHitTimer > 0) {
+      this.lastHitTimer = Math.max(0, this.lastHitTimer - rawDt);
+      if (this.lastHitTimer <= 0) this.lastHitAngle = null;
+    }
+    if (this.hitMarkerTimer > 0) this.hitMarkerTimer = Math.max(0, this.hitMarkerTimer - rawDt);
+    this.lastTouchMode = Boolean(input.touchMode);
 
     if (this.victoryDelayTimer > 0) {
       this.victoryDelayTimer -= rawDt;
@@ -2581,8 +2638,24 @@ export class LevelSession {
       ) {
         this.cameraRig.skipCaptureSweep();
       }
+      // Subtle touch aim assist (friction + magnetism) inspired by ethanplusai/zombies
+      let frictionScale = 1.0;
+      this.aimAssistActive = false;
+      if (input.touchMode && this.cameraRig.isFirstPersonActive(this.phase) && this.equippedWeapon !== 'none') {
+        const assist = this.computeTouchAimAssist(rawDt, Math.hypot(input.moveX, input.moveY) > 0.1);
+        frictionScale = assist.frictionScale;
+        this.aimAssistActive = assist.active;
+        if (assist.dYaw !== 0 || assist.dPitch !== 0) {
+          this.cameraRig.applyAimMagnetism(assist.dYaw, assist.dPitch);
+        }
+      }
       if (hasCamDrag) {
-        this.cameraRig.applyOrbitDelta(input.cameraDeltaX, input.cameraDeltaY);
+        this.cameraRig.applyLookDelta(input.cameraDeltaX, input.cameraDeltaY, {
+          isTouch: Boolean(input.touchMode),
+          dt: rawDt,
+          frictionScale,
+        });
+        this.fpsViewmodel.addLookSway(input.cameraDeltaX, input.cameraDeltaY);
       }
     }
 
@@ -2671,7 +2744,23 @@ export class LevelSession {
           : this.isCrouching
             ? 'crouch'
             : 'stand';
-    this.cameraRig.update(rawDt, this.alphaPos, this.phase, posture);
+    const groundYNow = this.getWalkableSurfaceY(this.alphaPos.x, this.alphaPos.z);
+    const isGrounded = this.alphaPos.y <= groundYNow + 0.16 && Math.abs(this.alphaVelY) < 0.25;
+    this.cameraRig.update(rawDt, this.alphaPos, this.phase, posture, this.lastTouchMode, isGrounded);
+    if (this.cameraRig.isFirstPersonActive(this.phase)) {
+      const camFwdYaw = this.cameraRig.getForwardYaw();
+      this.alphaFacingYaw = Math.atan2(Math.sin(camFwdYaw), -Math.cos(camFwdYaw));
+    }
+    this.fpsViewmodel.update(
+      rawDt,
+      this.lastMoveMag * (this.isSprinting ? 7.6 : this.isCrouching ? 4.4 : 5.6),
+      this.isCrouching,
+      this.isAiming,
+      this.isSprinting
+    );
+    if (this.cameraRig.didStepThisFrame() && this.cameraRig.isFirstPersonActive(this.phase)) {
+      sound.playFootstep?.(this.isCrouching);
+    }
 
     this.focusScratch.copy(this.alphaPos);
     this.updateDynamicSpotlights(this.focusScratch);
@@ -2729,9 +2818,9 @@ export class LevelSession {
         insideLabel = b.def.label;
       }
 
-      // CRITICAL: Keep roof OPAQUE (1.0) while Alpha Z stands ON TOP of it!
-      // Only dissolve when inside at ground level OR in Blueprint / Tactical Pause!
-      const targetOpacity = forceHideRoofs || insideAtGround ? 0.0 : 1.0;
+      // Keep ceilings & roofs OPAQUE (1.0) in First-Person so interiors look authentic!
+      // Only dissolve in overhead Blueprint / Tactical Pause!
+      const targetOpacity = forceHideRoofs ? 0.0 : 1.0;
       if (Math.abs(b.currentRoofOpacity - targetOpacity) > 0.005) {
         b.currentRoofOpacity += (targetOpacity - b.currentRoofOpacity) * rate;
         if (Math.abs(b.currentRoofOpacity - targetOpacity) <= 0.01) {
@@ -2802,7 +2891,11 @@ export class LevelSession {
       return;
     }
 
-    // 3. Posture resolution (joystick NEVER overrides crouchToggle; only the crouch/sprint buttons do)
+    // 3. Posture resolution: pushing full-sprint automatically stands up out of crouch!
+    if (input.sprintHeld && this.crouchToggle) {
+      this.crouchToggle = false;
+      this.sprintToggle = false;
+    }
     this.isCrouching = this.crouchToggle;
 
     const yaw = this.cameraRig.getForwardYaw();
@@ -2844,8 +2937,10 @@ export class LevelSession {
       }
       this.clampToMap(this.alphaPos, 0.8);
 
-      const targetYaw = Math.atan2(moveX, moveZ);
-      this.alphaFacingYaw = angleLerp(this.alphaFacingYaw, targetYaw, Math.min(1, dt * 14));
+      if (!this.cameraRig.isFirstPersonActive(this.phase)) {
+        const targetYaw = Math.atan2(moveX, moveZ);
+        this.alphaFacingYaw = angleLerp(this.alphaFacingYaw, targetYaw, Math.min(1, dt * 14));
+      }
     }
 
     // Rooftop / Watchtower elevation + smooth gravity drop off edges
@@ -2996,6 +3091,7 @@ export class LevelSession {
     const surfaceY = this.getWalkableSurfaceY(this.alphaPos.x, this.alphaPos.z);
     if (this.alphaPos.y > 0.02 || this.alphaVelY > 0) {
       if (surfaceY > 0.5 && this.alphaPos.y >= surfaceY - 0.65 && this.alphaPos.y <= surfaceY + 0.35 && this.alphaVelY <= 0) {
+        if (this.alphaVelY < -2.2) this.cameraRig.triggerLandingDip(Math.abs(this.alphaVelY));
         this.alphaPos.y = surfaceY;
         this.alphaVelY = 0;
       } else {
@@ -3004,6 +3100,7 @@ export class LevelSession {
         this.alphaPos.y += this.alphaVelY * dt;
         if (this.alphaPos.y <= 0) {
           this.alphaPos.y = 0;
+          if (this.alphaVelY < -2.2) this.cameraRig.triggerLandingDip(Math.abs(this.alphaVelY));
           if (this.alphaVelY < -4.5) {
             this.effects.spawnDiveDust(this.alphaPos);
             this.cameraRig.addShake(0.16);
@@ -3027,6 +3124,7 @@ export class LevelSession {
       const k = obs.def.kind;
       if (
         k !== 'hedge' &&
+        k !== 'barrier' &&
         k !== 'desk' &&
         k !== 'locker' &&
         k !== 'dumpster' &&
@@ -3591,9 +3689,11 @@ export class LevelSession {
 
         const beamX = tower.def.x + Math.sin(tower.sweepAngle) * 8.2;
         const beamZ = tower.def.z + Math.cos(tower.sweepAngle) * 8.2;
+        const alphaIndoors = this.getContainingBuilding(this.alphaPos) !== null;
         const alphaInBeam =
-          (!this.insideBuildingLabel || this.alphaPos.y > 1.2) &&
-          Math.hypot(this.alphaPos.x - beamX, this.alphaPos.z - beamZ) < 3.5;
+          !alphaIndoors &&
+          Math.hypot(this.alphaPos.x - beamX, this.alphaPos.z - beamZ) < 3.5 &&
+          this.hasClearLOS(h.pos, this.alphaPos, this.isCrouching);
 
         if (alphaInBeam) {
           h.suspicion = Math.min(1, h.suspicion + dt * (this.isCrouching ? 0.75 : 1.45));
@@ -3952,6 +4052,7 @@ export class LevelSession {
       if (!z.alive || !z.active) continue;
       const d = h.pos.distanceTo(z.pos);
       if (d > maxDist) continue;
+      if (!this.hasClearLOS(h.pos, z.pos, z.zClass === 'crawler')) continue;
       const crawlerBias = z.zClass === 'crawler' && d > 5.2 ? 4.5 : 0;
       const score = d + crawlerBias;
       if (score < bestScore) {
@@ -3963,6 +4064,7 @@ export class LevelSession {
     const alphaDist = h.pos.distanceTo(this.alphaPos);
     if (
       alphaDist <= maxDist &&
+      this.hasClearLOS(h.pos, this.alphaPos, this.isCrouching) &&
       (h.suspicion >= 0.7 || this.canHumanSeePoint(h, this.alphaPos, this.isCrouching))
     ) {
       const alphaScore = alphaDist + 1.1;
@@ -4019,7 +4121,7 @@ export class LevelSession {
     }
 
     if (target.kind === 'alpha') {
-      this.damageAlphaZ(h.damage);
+      this.damageAlphaZ(h.damage, h.pos);
     } else if (target.zombie) {
       const z = target.zombie;
       z.hp -= h.damage;
@@ -4030,10 +4132,14 @@ export class LevelSession {
     }
   }
 
-  private damageAlphaZ(amount: number): void {
+  private damageAlphaZ(amount: number, fromPos?: THREE.Vector3): void {
     if (this.phase === 'defeat' || this.phase === 'victory' || this.phase === 'captured') return;
     this.alphaHp = Math.max(0, this.alphaHp - amount);
-    this.cameraRig.addShake(0.28);
+    const angle = this.cameraRig.addDirectionalHit(amount, fromPos, this.alphaPos);
+    if (angle !== null) {
+      this.lastHitAngle = angle;
+      this.lastHitTimer = 0.75;
+    }
 
     if (this.alphaHp <= 0) {
       this.phase = 'defeat';
@@ -4476,7 +4582,7 @@ export class LevelSession {
     if (obs.destroyed) return false;
     const k = obs.def.kind;
     if (k === 'gate' && obs.isOpen) return false;
-    if (k === 'ladder' || k === 'alarm_post') return false;
+    if (k === 'ladder' || k === 'alarm_post' || k === 'lamp_pole') return false;
     if (isCrawler && (k === 'vent' || k === 'fence_chainlink' || k === 'hedge')) {
       return false;
     }
@@ -4507,13 +4613,66 @@ export class LevelSession {
     pos.z = THREE.MathUtils.clamp(pos.z, -halfD, halfD);
   }
 
+  private getContainingBuilding(pt: THREE.Vector3): BuildingRuntime | null {
+    for (const b of this.buildings) {
+      const halfW = b.def.w * 0.5 + 0.15;
+      const halfD = b.def.d * 0.5 + 0.15;
+      if (
+        Math.abs(pt.x - b.def.x) <= halfW &&
+        Math.abs(pt.z - b.def.z) <= halfD &&
+        pt.y < b.def.wallHeight - 0.35
+      ) {
+        return b;
+      }
+    }
+    return null;
+  }
+
   private hasClearLOS(
     from: THREE.Vector3,
     to: THREE.Vector3,
     targetIsCrouching: boolean
   ): boolean {
-    // High-ground vantage sees cleanly over low ground obstacles
-    const elevatedView = from.y > 2.2 || to.y > 2.2;
+    const fromY = from.y + 1.55;
+    const toY = to.y + (targetIsCrouching ? 0.85 : 1.45);
+
+    // 1. Bulletproof 3D Roof Slab Occlusion (prevents rooftop/watchtower guards seeing through ceilings!)
+    for (const b of this.buildings) {
+      const roofY = b.def.wallHeight;
+      const halfW = b.def.w * 0.5 + 0.2;
+      const halfD = b.def.d * 0.5 + 0.2;
+      const fromInside =
+        Math.abs(from.x - b.def.x) <= halfW &&
+        Math.abs(from.z - b.def.z) <= halfD &&
+        from.y < roofY - 0.35;
+      const toInside =
+        Math.abs(to.x - b.def.x) <= halfW &&
+        Math.abs(to.z - b.def.z) <= halfD &&
+        to.y < roofY - 0.35;
+      const fromAbove = from.y >= roofY - 0.35;
+      const toAbove = to.y >= roofY - 0.35;
+      if ((fromInside && toAbove) || (toInside && fromAbove)) {
+        return false;
+      }
+      if ((fromY >= roofY - 0.12 && toY < roofY - 0.12) || (toY >= roofY - 0.12 && fromY < roofY - 0.12)) {
+        const dy = toY - fromY;
+        if (Math.abs(dy) > 1e-4) {
+          const t = (roofY - fromY) / dy;
+          if (t > 0 && t < 1) {
+            const ix = from.x + (to.x - from.x) * t;
+            const iz = from.z + (to.z - from.z) * t;
+            if (Math.abs(ix - b.def.x) <= halfW && Math.abs(iz - b.def.z) <= halfD) {
+              return false;
+            }
+          }
+        }
+      }
+    }
+
+    // 2. Wall / Barrier / Prop Occlusion (never skip building walls when either side is indoors!)
+    const observerIndoors = this.getContainingBuilding(from) !== null;
+    const targetIndoors = this.getContainingBuilding(to) !== null;
+    const elevatedView = !observerIndoors && !targetIndoors && (from.y > 2.2 || to.y > 2.2);
 
     for (const obs of this.obstacles) {
       if (obs.destroyed) continue;
@@ -4528,12 +4687,13 @@ export class LevelSession {
         k === 'supply_cache' ||
         k === 'campfire' ||
         k === 'alarm_post' ||
-        k === 'ladder'
+        k === 'ladder' ||
+        k === 'lamp_pole'
       ) {
         continue;
       }
       if (elevatedView && obs.def.h < 2.4) continue;
-      if ((k === 'hedge' || k === 'desk' || k === 'locker') && !targetIsCrouching) {
+      if ((k === 'hedge' || k === 'barrier' || k === 'desk' || k === 'locker') && !targetIsCrouching) {
         continue;
       }
 
@@ -4561,14 +4721,68 @@ export class LevelSession {
     // Crouching cuts guard vision detection distance by 45%!
     const effectiveRange = targetIsCrouching ? h.visionRange * 0.55 : h.visionRange;
     if (dist > effectiveRange) return false;
-    if (dist < 0.75) return true;
+    if (dist < 0.75 && Math.abs(pt.y - h.pos.y) < 1.6) {
+      return this.hasClearLOS(h.pos, pt, targetIsCrouching);
+    }
 
     const fwdX = Math.sin(h.facingYaw);
     const fwdZ = Math.cos(h.facingYaw);
-    const dot = (dx * fwdX + dz * fwdZ) / dist;
+    const dot = dist > 1e-4 ? (dx * fwdX + dz * fwdZ) / dist : 1;
     if (dot < Math.cos(h.visionHalfAngleRad)) return false;
 
     return this.hasClearLOS(h.pos, pt, targetIsCrouching);
+  }
+
+  private computeTouchAimAssist(
+    dt: number,
+    isMoving: boolean
+  ): { frictionScale: number; dYaw: number; dPitch: number; active: boolean } {
+    const camPos = this.cameraRig.camera.position;
+    const camDir = new THREE.Vector3();
+    this.cameraRig.getForwardVector(camDir);
+    const range = this.equippedWeapon === 'shotgun' ? 16 : 30;
+    const frictionRad = THREE.MathUtils.degToRad(2.8);
+    const magnetRad = THREE.MathUtils.degToRad(4.5);
+
+    let bestAng = Infinity;
+    let bestDir: THREE.Vector3 | null = null;
+    for (const h of this.humans) {
+      if (!h.alive) continue;
+      const dx = h.pos.x - camPos.x;
+      const dy = h.pos.y + 1.25 - camPos.y;
+      const dz = h.pos.z - camPos.z;
+      const d = Math.hypot(dx, dy, dz);
+      if (d < 0.3 || d > range) continue;
+      const nx = dx / d;
+      const ny = dy / d;
+      const nz = dz / d;
+      const ang = Math.acos(THREE.MathUtils.clamp(nx * camDir.x + ny * camDir.y + nz * camDir.z, -1, 1));
+      if (ang < magnetRad && ang < bestAng && this.hasClearLOS(this.alphaPos, h.pos, false)) {
+        bestAng = ang;
+        bestDir = new THREE.Vector3(nx, ny, nz);
+      }
+    }
+    if (!bestDir) return { frictionScale: 1, dYaw: 0, dPitch: 0, active: false };
+
+    const frictionScale = bestAng <= frictionRad ? 0.55 : 1.0;
+    let dYaw = 0;
+    let dPitch = 0;
+    if (isMoving) {
+      const curYaw = this.cameraRig.getForwardYaw();
+      const curPitch = this.cameraRig.getPitch();
+      const tYaw = Math.atan2(bestDir.x, -bestDir.z);
+      const tPitch = Math.asin(THREE.MathUtils.clamp(bestDir.y, -1, 1));
+      let diffYaw = tYaw - curYaw;
+      while (diffYaw > Math.PI) diffYaw -= Math.PI * 2;
+      while (diffYaw < -Math.PI) diffYaw += Math.PI * 2;
+      const diffPitch = tPitch - curPitch;
+      const len = Math.hypot(diffYaw * Math.cos(curPitch), diffPitch) || 1e-6;
+      const maxStep = Math.min(THREE.MathUtils.degToRad(10) * dt, THREE.MathUtils.degToRad(0.5), bestAng);
+      const k = Math.min(1, maxStep / len);
+      dYaw = diffYaw * k;
+      dPitch = diffPitch * k;
+    }
+    return { frictionScale, dYaw, dPitch, active: true };
   }
 
   private findVisibleZombieForHuman(h: HumanEntity): ZombieEntity | null {
@@ -4640,6 +4854,7 @@ export class LevelSession {
       const isStealth = isUnawareOrCiv || flanked || isDropFromAbove;
       const maxRange = isStealth ? 3.8 : 3.3;
       if (horizDist > maxRange) continue;
+      if (!this.hasClearLOS(this.alphaPos, h.pos, true)) continue;
 
       const score = horizDist - (isStealth ? 0.6 : 0);
       if (score < bestScore) {
@@ -4778,10 +4993,7 @@ export class LevelSession {
       if (d > range || d < 0.2) return;
       const dot = (dx * fwdX + dz * fwdZ) / d;
       if (dot < minConeDot && d > 4.2) return;
-      const skipLos =
-        kind === 'tower' ||
-        (kind === 'human' && Boolean(human?.inWatchtowerId || human?.rooftopBuildingId));
-      if (!skipLos && !this.hasClearLOS(this.alphaPos, pos, false)) return;
+      if (kind !== 'tower' && !this.hasClearLOS(this.alphaPos, pos, false)) return;
       const anglePenalty = (1 - Math.max(0, dot)) * 8.0;
       const score = d + anglePenalty + priorityBias;
       if (score < bestScore) {
@@ -4830,8 +5042,7 @@ export class LevelSession {
       if (!h.alive) continue;
       const d = Math.hypot(h.pos.x - this.alphaPos.x, h.pos.z - this.alphaPos.z);
       if (d > range || d < 0.25) continue;
-      const skipLos = Boolean(h.inWatchtowerId || h.rooftopBuildingId);
-      if (!skipLos && !this.hasClearLOS(this.alphaPos, h.pos, false)) continue;
+      if (!this.hasClearLOS(this.alphaPos, h.pos, false)) continue;
       probe.set(h.pos.x, h.pos.y + 1.15, h.pos.z);
       const scr = this.cameraRig.worldToScreen(probe);
       if (!scr.visible) continue;
@@ -5015,13 +5226,24 @@ export class LevelSession {
   private updateCampfireLights(focusPos: THREE.Vector3): void {
     this.campfireScratch.length = 0;
     for (const obs of this.obstacles) {
-      if (obs.def.kind !== 'campfire' || obs.destroyed) continue;
-      this.campfireScratch.push({
-        pos: new THREE.Vector3(obs.def.x, 0.72, obs.def.z),
-        intensity: 8.5,
-        distance: 12.5,
-        color: 0xff7b24,
-      });
+      if (obs.destroyed) continue;
+      if (obs.def.kind === 'campfire') {
+        this.campfireScratch.push({
+          pos: new THREE.Vector3(obs.def.x, 0.72, obs.def.z),
+          intensity: 9.0,
+          distance: 14.0,
+          color: 0xff7b24,
+          flicker: true,
+        });
+      } else if (obs.def.kind === 'lamp_pole') {
+        this.campfireScratch.push({
+          pos: new THREE.Vector3(obs.def.x, 6.2, obs.def.z),
+          intensity: 11.5,
+          distance: 21.0,
+          color: 0xffa63d,
+          flicker: false,
+        });
+      }
     }
     this.lighting.updateCampfirePool(this.campfireScratch, focusPos);
   }
@@ -5225,6 +5447,11 @@ export class LevelSession {
       outpostCaptured: this.outpostCaptured,
       lootRemaining: this.countRemainingLoot(),
       risenRecruitsCount: this.risenRecruitsCount,
+      hitAngle: this.lastHitAngle,
+      hitMarkerActive: this.hitMarkerTimer > 0,
+      isFirstPerson: this.cameraRig.isFirstPersonActive(this.phase),
+      pointerLocked: typeof document !== 'undefined' && Boolean(document.pointerLockElement),
+      aimAssistActive: this.aimAssistActive,
     };
   }
 
@@ -5253,6 +5480,7 @@ export class LevelSession {
     this.effects.dispose();
     this.fogOfWar.dispose();
     this.lighting.dispose();
+    this.fpsViewmodel.dispose();
 
     this.buildings = [];
     this.obstacles = [];

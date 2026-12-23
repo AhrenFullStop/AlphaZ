@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { GraphicsQuality } from '../types';
+import { NightSkyDome } from './skyDome';
 
 export interface SpotlightSource {
   pos: THREE.Vector3;
@@ -15,6 +16,7 @@ export interface CampfireLightSource {
   intensity?: number;
   distance?: number;
   color?: number;
+  flicker?: boolean;
 }
 
 export interface FlashlightConeHandle {
@@ -24,7 +26,7 @@ export interface FlashlightConeHandle {
 }
 
 const MAX_SPOTLIGHT_POOL = 6;
-const MAX_CAMPFIRE_POOL = 4;
+const MAX_CAMPFIRE_POOL = 6;
 
 const RAIN_COUNT_BY_QUALITY: Record<GraphicsQuality, number> = {
   low: 220,
@@ -37,9 +39,9 @@ const SPOT_BUDGET_BY_QUALITY: Record<GraphicsQuality, number> = {
   high: 6,
 };
 const CAMPFIRE_BUDGET_BY_QUALITY: Record<GraphicsQuality, number> = {
-  low: 2,
-  medium: 3,
-  high: 4,
+  low: 3,
+  medium: 5,
+  high: 6,
 };
 const SHADOW_SIZE_BY_QUALITY: Record<GraphicsQuality, number> = {
   low: 512,
@@ -108,15 +110,16 @@ const CONE_FRAGMENT_SHADER = /* glsl */ `
 `;
 
 /**
- * Crisp, vivid moonlit-twilight indie-console lighting rig (Firewatch night / Tunic / Dredge feel):
- * - Bright readable twilight-blue sky (#233a5c) & crisp atmospheric mist (never pitch black!)
- * - Strong cool HemisphereLight + silver-blue Moonlight + warm golden bounce fill
- * - Pooled real SpotLights for flashlights/watchtowers + pooled flickering Campfire PointLights
+ * Crisp moonlit-twilight atmospheric lighting rig (Firewatch / ethanplusai/zombies feel):
+ * - Procedural NightSkyDome with drifting clouds, moon halo, sodium horizon glow & lightning
+ * - Expanded shadow frustum & readable fog tuned for large 92m-114m strongholds
+ * - Pooled real SpotLights for flashlights/watchtowers + pooled warm PointLights (campfires & streetlamps)
  */
 export class DynamicLightingRig {
   private readonly scene: THREE.Scene;
   private quality: GraphicsQuality;
 
+  private readonly skyDome: NightSkyDome;
   private readonly hemiLight: THREE.HemisphereLight;
   private readonly moonLight: THREE.DirectionalLight;
   private readonly warmBounceLight: THREE.DirectionalLight;
@@ -132,46 +135,47 @@ export class DynamicLightingRig {
   private readonly coneMaterials: THREE.ShaderMaterial[] = [];
   private elapsed = 0;
 
-  private readonly rainBoxHalf = 32;
-  private readonly rainHeight = 16;
+  private readonly rainBoxHalf = 36;
+  private readonly rainHeight = 18;
 
   constructor(scene: THREE.Scene, quality: GraphicsQuality) {
     this.scene = scene;
     this.quality = quality;
 
-    // Vivid moonlit-twilight sky & clearer atmospheric mist
-    scene.background = new THREE.Color(0x233a5c);
-    scene.fog = new THREE.FogExp2(0x233a5c, 0.0085);
+    // Matching deep twilight horizon fog + procedural animated night sky dome
+    scene.background = new THREE.Color(0x162438);
+    scene.fog = new THREE.FogExp2(0x162438, 0.0068);
+    this.skyDome = new NightSkyDome(scene);
 
-    // Bright readable cool slate-blue ambient hemisphere fill (zero black mud!)
-    this.hemiLight = new THREE.HemisphereLight(0x8bbbf5, 0x364a62, 1.55);
-    this.hemiLight.position.set(0, 34, 0);
+    // Readable cool slate-blue ambient hemisphere fill
+    this.hemiLight = new THREE.HemisphereLight(0x8bbbf5, 0x33465c, 1.5);
+    this.hemiLight.position.set(0, 42, 0);
     scene.add(this.hemiLight);
 
-    // Strong silver-blue moonlight casting clean soft shadows across large outposts
+    // Silver-blue moonlight casting soft shadows across expanded 92m-114m compounds
     this.moonLight = new THREE.DirectionalLight(0xd2e7ff, 1.85);
-    this.moonLight.position.set(-22, 36, -18);
+    this.moonLight.position.set(-30, 48, -26);
     this.moonLight.castShadow = true;
     this.moonLight.shadow.bias = -0.0007;
-    this.moonLight.shadow.normalBias = 0.032;
-    const d = 36;
+    this.moonLight.shadow.normalBias = 0.036;
+    const d = 58;
     this.moonLight.shadow.camera.left = -d;
     this.moonLight.shadow.camera.right = d;
     this.moonLight.shadow.camera.top = d;
     this.moonLight.shadow.camera.bottom = -d;
     this.moonLight.shadow.camera.near = 4;
-    this.moonLight.shadow.camera.far = 100;
+    this.moonLight.shadow.camera.far = 140;
     scene.add(this.moonLight);
     scene.add(this.moonLight.target);
 
-    // Warm golden rim/bounce fill light for stylized indie-console depth & silhouette pop
-    this.warmBounceLight = new THREE.DirectionalLight(0xffd28a, 0.56);
-    this.warmBounceLight.position.set(24, 16, 22);
+    // Warm golden rim/bounce fill light
+    this.warmBounceLight = new THREE.DirectionalLight(0xffcf88, 0.52);
+    this.warmBounceLight.position.set(32, 20, 28);
     scene.add(this.warmBounceLight);
 
     // Pre-allocate pooled SpotLights
     for (let i = 0; i < MAX_SPOTLIGHT_POOL; i++) {
-      const spot = new THREE.SpotLight(0xffbe55, 0, 18, Math.PI / 5, 0.62, 1.3);
+      const spot = new THREE.SpotLight(0xffbe55, 0, 22, Math.PI / 5, 0.62, 1.3);
       spot.visible = false;
       spot.castShadow = false;
       scene.add(spot);
@@ -179,9 +183,9 @@ export class DynamicLightingRig {
       this.spotPool.push(spot);
     }
 
-    // Pre-allocate pooled warm flickering Campfire PointLights
+    // Pre-allocate pooled warm PointLights (campfires + sodium lamp poles)
     for (let i = 0; i < MAX_CAMPFIRE_POOL; i++) {
-      const fire = new THREE.PointLight(0xff8c32, 0, 12, 1.4);
+      const fire = new THREE.PointLight(0xff9b40, 0, 18, 1.35);
       fire.visible = false;
       scene.add(fire);
       this.campfirePool.push(fire);
@@ -371,15 +375,17 @@ export class DynamicLightingRig {
       const fire = this.campfirePool[i];
       if (i < activeCount) {
         const { s, idx } = ranked[i];
-        const flicker =
-          0.86 +
-          0.11 * Math.sin(this.elapsed * 9.5 + idx * 2.1) +
-          0.07 * Math.sin(this.elapsed * 17.3 + idx * 4.7);
+        const useFlicker = s.flicker !== false;
+        const flicker = useFlicker
+          ? 0.86 +
+            0.11 * Math.sin(this.elapsed * 9.5 + idx * 2.1) +
+            0.07 * Math.sin(this.elapsed * 17.3 + idx * 4.7)
+          : 0.96 + 0.04 * Math.sin(this.elapsed * 2.4 + idx * 1.7);
         fire.visible = true;
         fire.position.set(
-          s.pos.x + Math.sin(this.elapsed * 6.2 + idx) * 0.06,
-          Math.max(0.85, s.pos.y + 0.85),
-          s.pos.z + Math.cos(this.elapsed * 7.1 + idx) * 0.06
+          s.pos.x + (useFlicker ? Math.sin(this.elapsed * 6.2 + idx) * 0.06 : 0),
+          useFlicker ? Math.max(0.85, s.pos.y + 0.85) : s.pos.y,
+          s.pos.z + (useFlicker ? Math.cos(this.elapsed * 7.1 + idx) * 0.06 : 0)
         );
         fire.color.setHex(s.color ?? 0xff8c32);
         fire.intensity = (s.intensity ?? 9.5) * flicker;
@@ -394,10 +400,11 @@ export class DynamicLightingRig {
   public update(dt: number, focusPos: THREE.Vector3): void {
     const clampedDt = Math.min(dt, 0.1);
     this.elapsed += clampedDt;
+    this.skyDome.update(clampedDt);
 
     this.moonLight.target.position.set(focusPos.x, 0, focusPos.z);
     this.moonLight.target.updateMatrixWorld();
-    this.moonLight.position.set(focusPos.x - 22, 36, focusPos.z - 18);
+    this.moonLight.position.set(focusPos.x - 30, 48, focusPos.z - 26);
 
     for (let i = 0; i < this.coneMaterials.length; i++) {
       this.coneMaterials[i].uniforms.uTime.value = this.elapsed;
@@ -435,6 +442,7 @@ export class DynamicLightingRig {
   }
 
   public dispose(): void {
+    this.skyDome.dispose();
     this.scene.remove(this.hemiLight);
     this.scene.remove(this.moonLight);
     this.scene.remove(this.moonLight.target);

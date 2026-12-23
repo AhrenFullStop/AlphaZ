@@ -9,7 +9,7 @@
 ## 1. High Concept, Fantasy & Core Pillars
 
 ### 1.1 Elevator Pitch
-**Alpha Z** is a darkly comedic, 3rd-person stealth-heist and horde-tactics game where **you are the zombie**. Thanks to a freak mutation of partial immunity, you kept your intellect, sarcasm, and superhuman healing—while every other infected human became a shambling, brain-dead liability. Sneak through moonlit human strongholds in 3rd-person to map their defenses, pull up into a paused **Top-Down Heist Blueprint** to choreograph synchronized multi-class breaches, and drop back into the chaos to trigger **Go-Codes**, improvise in slow-motion, and bite your way to total human takeover.
+**Alpha Z** is a darkly comedic, **First-Person** stealth-heist and horde-tactics game where **you are the zombie**. Thanks to a freak mutation of partial immunity, you kept your intellect, sarcasm, and superhuman healing—while every other infected human became a shambling, brain-dead liability. Sneak through moonlit human strongholds in true First-Person (with infected claws, suppressed `.22` pistol, trench shotgun, and C4 clacker) to map their defenses, pull up into a paused **Top-Down Heist Blueprint** to choreograph synchronized multi-class breaches, and drop back into the chaos to trigger **Go-Codes**, improvise in slow-motion, and bite your way to total human takeover.
 
 *Think **Hitman + Door Kickers** meets **Stubbs the Zombie + Shaun of the Dead**, built to feel like a console indie gem in the palm of your hand.*
 
@@ -152,8 +152,8 @@ Trimmed to 3 high-contrast, immediately readable classes so mobile tactics stay 
 | **Crawler** | **Legless** infected human (lost legs to blasts or severe raid trauma), dragging swiftly by both arms in dark coveralls | **Infiltrator & Gate Opener.** Zero-profile silhouette slips under chain-link gaps and vents unseen to unlatch gates, flank inside buildings, and ambush guards. *(Biting blast-injured humans converts them straight into legless Crawlers!)* | `2 Supplies` | `20 Mutagen` |
 | **Brute** | Hulking industrial hi-vis orange vest, massive shoulders | **Wall Breaker & Heavy.** Shatters cracked wooden barricades, interior doors, and fortifications; absorbs heavy fire. | `3 Supplies` | `30 Mutagen` |
 
-### 3.2 Bigger Strongholds & Explorable Building Interiors
-Every stronghold spans an expanded layered layout (`64×52m` to `80×62m`) with **enterable buildings** (guardhouses, strip-mall backrooms, HOA clubhouses, power control rooms, freight warehouses) whose roofs smoothly dissolve when Alpha Z steps inside or switches to Top-Down Blueprint — letting you sneak through doorways, evade indoor patrols, cut interior breakers, and loot hidden supply caches.
+### 3.2 Expanded Strongholds & Explorable Building Interiors
+Every stronghold spans a spacious tactical layout (`92×74m` to `114×88m`, hunts `56×46m`) framed by sodium streetlamps, concrete Jersey barriers, and **enterable buildings** (guardhouses, strip-mall backrooms, HOA clubhouses, power control rooms, freight warehouses) featuring **real opaque interior ceilings in First-Person** and **strict 3D roof-slab LOS occlusion** (so rooftop/watchtower guards can never see or shoot targets inside buildings). Roofs dissolve smoothly only when switching to Top-Down Blueprint or Tactical Pause.
 
 ### 3.2 Horde Upkeep & Solo Tradeoff Math
 - **Upkeep Rule:** At the end of every raid, your persistent roster consumes Supplies equal to total roster Upkeep (capped cleanly so upkeep creates meaningful pressure without soft-locking—if Supplies hit `0`, unfed excess Shamblers wander off into the woods until Upkeep is covered, while evolved elites stay loyal).
@@ -225,9 +225,9 @@ The tone stays dry, deadpan military dark comedy—minimal text, icon-first UI, 
 ## 6. Art Direction, Dynamic Lighting & Audio Design
 *(Full specs and color palette live in [`VISUAL_BIBLE.md`](./VISUAL_BIBLE.md) and `assets/concept/`.)*
 - **Mature PSX Tactical Character Rigs:** Realistic-proportion rigged Mixamo `public/models/Soldier.glb` characters rendered with nearest-neighbor PSX texture grit, distinct silhouette accessories (Cole's olive rucksack, Brute iron pauldrons, guard rifles/shotguns), high-contrast warm civilian jackets vs. dark tactical defenders, and legless Crawlers (leg bones collapsed).
-- **Grounded Nighttime Environments & Lighting:** Weathered razor-wire fencing, warm-tinted guard booth glass, crimson/ochre propane hazards, grounded sedans/trucks with taillights, crimson sniper laser sights, cool indigo moonlight + soft shadows, pooled `SpotLight`s paired with volumetric stealth vision cones, and tactile damage/heal vignette flashes.
-- **Story Portraits & B-Roll:** Nanobanana-generated illustrated talking-head portraits (Cole, Elena, Vance, Kess, Mags) and Ken Burns B-roll story illustrations in `public/art/`.
-- **Procedural Web Audio Soundscape:** Zero bulky MP3 downloads—real-time Web Audio API synthesis for rain ambience, footsteps, stealth suspicion pulse, radio Go-Code chirp, wood-wall shatter, legless Crawler scrape, bite crunch, suppressed pistol *thwip*, and shotgun boom.
+- **Grounded Nighttime Environments, Sky Dome & Lighting:** Procedural `NightSkyDome` (drifting fBm clouds, moon halo, stars, sodium horizon glow, occasional distant sheet lightning), sodium `lamp_pole` streetlamps, concrete Jersey `barrier` cover, taut barbed-wire fencing, warm-tinted guard booth glass, crimson/ochre propane hazards, grounded vehicles, crimson sniper laser sights, cool indigo moonlight + soft shadows, pooled `SpotLight`s + volumetric cones, directional damage arcs, crouch vignette, and hitmarkers.
+- **Glitch-Free Story Portraits & B-Roll:** Optimized Nanobanana-generated illustrated portraits (`<40KB`) and Ken Burns B-roll illustrations (`<200KB`) in `public/art/`, preloaded/decoded at boot and crossfaded smoothly through persistent double-buffered `<img>` slots (defaulting mission intros to `valley_outpost`).
+- **Procedural Web Audio Soundscape:** Zero bulky MP3 downloads—real-time Web Audio API synthesis for rain ambience, crouch/walk footsteps, stealth suspicion pulse, radio Go-Code chirp, wood-wall shatter, legless Crawler scrape, bite crunch, suppressed pistol *thwip*, and shotgun boom.
 
 ---
 
@@ -238,8 +238,8 @@ The tone stays dry, deadpan military dark comedy—minimal text, icon-first UI, 
 - **PWA & Distribution:** Static build deployed via **GitHub Actions → GitHub Pages** (`https://ahrenfullstop.github.io/AlphaZ/`) at **\$0/month**, installable via iOS/Android *Add to Home Screen* with landscape lock hint and local `localStorage` save persistence.
 - **Clean Modular Codebase:**
   - `src/types.ts` — Shared immutable interfaces for levels, units, save state, and HUD callbacks.
-  - `src/render/` — PSX-styled `Soldier.glb` rigged loader (`gltfRig.ts`), grounded compound/prop models (`models.ts`), dynamic PBR lighting, wet asphalt/volumetric shaders, Lair diorama, and Web Audio synth.
-  - `src/data/` & `src/state/` — 6 handcrafted strongholds, 3 straggler hunts, dry dark-comedy dialogue, upgrades, and persistent upkeep/adaptation save store (`alpha_z_save_v3`).
-  - `src/engine/` — AAA spring-arm follow camera rig (3rd-person ↔ FPS Scope ↔ Top-Down Blueprint ↔ 1.2s Half-Crane Go-Code ↔ Capture Crane Sweep), stealth vision/alert shuffle, 360° Blueprint choreographer with A* pathfinding, 3-class horde AI, infect-on-capture + blast risk, firearms, and 3-layer adaptive Human AI.
-  - `src/ui/` — Mobile-first two-thumb multi-touch HUD (zero scrollbars on `844×390` & `667×375`), Lair Hub (`MAP`, Haven Creek `MARKET`, `HORDE`), Main Menu, Story B-roll UI, Blueprint HUD with 2D pin separation, and Debrief screen.
+  - `src/render/` — PSX-styled `Soldier.glb` rigged loader (`gltfRig.ts`), procedural depth-cleared FP viewmodel (`fpsViewmodel.ts`), procedural `NightSkyDome` (`skyDome.ts`), grounded compound/prop models (`models.ts`), dynamic PBR lighting (`lighting.ts`), Lair diorama, and Web Audio synth (`audio.ts`).
+  - `src/data/` & `src/state/` — 6 expanded handcrafted strongholds + 3 straggler hunts (`levels.ts`), dry dark-comedy dialogue, upgrades, and persistent upkeep/adaptation save store (`alpha_z_save_v3`).
+  - `src/engine/` — First-Person camera rig (`CameraRig.ts`: FP standing/crouch/dive/ADS ↔ Top-Down Blueprint ↔ 1.2s Half-Crane Go-Code ↔ Capture Crane Sweep), strict 3D roof-slab LOS occlusion, stealth vision/alert shuffle, 360° Blueprint choreographer with A* pathfinding, 3-class horde AI, infect-on-capture + blast risk, firearms, touch aim-assist, and 3-layer adaptive Human AI.
+  - `src/ui/` — Mobile-first two-thumb multi-touch HUD (idle `MOVE` ring, 200ms auto-sprint hold that auto-uncrouches, drag-to-look on `BITE`/`SHOOT`, desktop pointer-lock + drag fallback, center FP crosshair/hitmarker/bite brackets/damage arc/crouch vignette), Military Operations Progression Map (`LairHubUI.ts` w/ topo contours, Valley River, Quarantine Fence, Haven Creek badge, locked silhouettes, color-coded routes, compact target recon micro-badges, zero scrollbars on `844×390` & `667×375`), Main Menu, double-buffered `StoryUI.ts`, Blueprint HUD, and Debrief screen.
 

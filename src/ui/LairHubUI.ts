@@ -287,28 +287,77 @@ export class LairHubUI {
   private renderWarTable(): string {
     if (!this.save) return '';
     const visibleLevels = this.getVisibleLevels();
+    const visibleIds = new Set(visibleLevels.map((l) => l.id));
     const selected =
       visibleLevels.find((l) => l.id === this.selectedLevelId) ?? visibleLevels[0] ?? null;
 
-    const strongholds = visibleLevels
+    const allStrongholds = this.levels
       .filter((l) => !l.isStragglerHunt)
       .sort((a, b) => a.order - b.order);
-    const yarnPoints = strongholds.map((l) => `${l.mapPin.x},${l.mapPin.y}`).join(' ');
-    const hasRegion2 = visibleLevels.some((l) => l.region === 2);
+    const unlockedHunts = visibleLevels.filter((l) => Boolean(l.isStragglerHunt));
 
-    const pinsHtml = visibleLevels
+    // Radial territory glow behind every stronghold (hostile crimson vs liberated emerald)
+    const territoryGlows = allStrongholds
+      .map((lvl) => {
+        const cleared = Boolean(this.save?.records[lvl.id]?.cleared);
+        const unlocked = visibleIds.has(lvl.id);
+        const fill = cleared
+          ? 'rgba(52,211,153,0.16)'
+          : unlocked
+            ? 'rgba(239,68,68,0.18)'
+            : 'rgba(100,116,139,0.09)';
+        return `<circle cx="${lvl.mapPin.x}" cy="${lvl.mapPin.y}" r="${unlocked ? 10.5 : 8.5}" fill="${fill}" />`;
+      })
+      .join('');
+
+    // Color-coded progression route lines 1 -> 6
+    const routeSegments = allStrongholds
+      .slice(0, -1)
+      .map((fromLvl, idx) => {
+        const toLvl = allStrongholds[idx + 1];
+        const fromCleared = Boolean(this.save?.records[fromLvl.id]?.cleared);
+        const toCleared = Boolean(this.save?.records[toLvl.id]?.cleared);
+        const toUnlocked = visibleIds.has(toLvl.id);
+        if (fromCleared && toCleared) {
+          return `<line x1="${fromLvl.mapPin.x}" y1="${fromLvl.mapPin.y}" x2="${toLvl.mapPin.x}" y2="${toLvl.mapPin.y}" stroke="rgba(52,211,153,0.72)" stroke-width="0.95" />`;
+        }
+        if (fromCleared && toUnlocked) {
+          return `<line class="az-route-active" x1="${fromLvl.mapPin.x}" y1="${fromLvl.mapPin.y}" x2="${toLvl.mapPin.x}" y2="${toLvl.mapPin.y}" stroke="rgba(245,158,11,0.9)" stroke-width="0.95" stroke-dasharray="2.4 1.6" />`;
+        }
+        return `<line x1="${fromLvl.mapPin.x}" y1="${fromLvl.mapPin.y}" x2="${toLvl.mapPin.x}" y2="${toLvl.mapPin.y}" stroke="rgba(148,163,184,0.34)" stroke-width="0.65" stroke-dasharray="1.2 1.6" />`;
+      })
+      .join('');
+
+    const strongholdPinsHtml = allStrongholds
       .map((lvl) => {
         const rec = this.save?.records[lvl.id];
         const cleared = Boolean(rec?.cleared);
+        const unlocked = visibleIds.has(lvl.id);
         const isSel = selected?.id === lvl.id;
-        const isHunt = Boolean(lvl.isStragglerHunt);
-        const nodeText = isHunt ? '+' : rec?.bestGrade ? rec.bestGrade : `${lvl.order}`;
         const label = lvl.shortName || lvl.name;
 
+        if (!unlocked) {
+          return `
+            <button
+              type="button"
+              class="az-map-pin az-locked"
+              style="left:${lvl.mapPin.x}%;top:${lvl.mapPin.y}%;"
+              disabled
+              title="Locked — ${esc(lvl.name)}"
+            >
+              <div class="az-pin-head">
+                <span class="az-mono" style="font-size:10px;">${lvl.order}</span>
+              </div>
+              <span class="az-pin-name">${esc(label)}</span>
+            </button>
+          `;
+        }
+
+        const nodeText = rec?.bestGrade ? rec.bestGrade : `${lvl.order}`;
         return `
           <button
             type="button"
-            class="az-map-pin ${isHunt ? 'az-hunt' : ''} ${cleared ? 'az-cleared' : ''} ${isSel ? 'az-selected' : ''}"
+            class="az-map-pin ${cleared ? 'az-cleared' : ''} ${isSel ? 'az-selected' : ''}"
             style="left:${lvl.mapPin.x}%;top:${lvl.mapPin.y}%;"
             data-pin-id="${esc(lvl.id)}"
             title="${esc(lvl.name)}"
@@ -323,24 +372,84 @@ export class LairHubUI {
       })
       .join('');
 
+    const huntPinsHtml = unlockedHunts
+      .map((lvl) => {
+        const rec = this.save?.records[lvl.id];
+        const cleared = Boolean(rec?.cleared);
+        const isSel = selected?.id === lvl.id;
+        const label = lvl.shortName || lvl.name;
+        return `
+          <button
+            type="button"
+            class="az-map-pin az-hunt ${cleared ? 'az-cleared' : ''} ${isSel ? 'az-selected' : ''}"
+            style="left:${lvl.mapPin.x}%;top:${lvl.mapPin.y}%;"
+            data-pin-id="${esc(lvl.id)}"
+            title="${esc(lvl.name)}"
+          >
+            <div class="az-pin-head">
+              <span>+</span>
+            </div>
+            <span class="az-pin-name">${esc(label)}</span>
+          </button>
+        `;
+      })
+      .join('');
+
     return `
       <div class="az-wartable-map">
         <svg class="az-wartable-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-          <path d="M 0 68 Q 30 56 54 50 T 100 30" fill="none" stroke="rgba(148,163,184,0.14)" stroke-width="2.2" />
-          <line x1="50" y1="0" x2="50" y2="100" stroke="rgba(226,232,240,0.08)" stroke-width="0.4" stroke-dasharray="2 2" />
-          ${
-            yarnPoints
-              ? `<polyline points="${yarnPoints}" fill="none" stroke="rgba(239,68,68,0.48)" stroke-width="0.7" stroke-dasharray="1.6 1.2" />`
-              : ''
-          }
+          <!-- Coordinate Grid -->
+          <g stroke="rgba(148,163,184,0.08)" stroke-width="0.25">
+            <line x1="20" y1="0" x2="20" y2="100" />
+            <line x1="40" y1="0" x2="40" y2="100" />
+            <line x1="60" y1="0" x2="60" y2="100" />
+            <line x1="80" y1="0" x2="80" y2="100" />
+            <line x1="0" y1="25" x2="100" y2="25" />
+            <line x1="0" y1="50" x2="100" y2="50" />
+            <line x1="0" y1="75" x2="100" y2="75" />
+          </g>
+          <!-- Topographic Ridge & Quarry Contours -->
+          <g fill="none" stroke="rgba(226,232,240,0.08)" stroke-width="0.35">
+            <ellipse cx="17" cy="24" rx="16" ry="11" />
+            <ellipse cx="17" cy="24" rx="10" ry="6.5" />
+            <ellipse cx="82" cy="54" rx="15" ry="13" />
+            <ellipse cx="82" cy="54" rx="9" ry="7.5" />
+            <ellipse cx="52" cy="18" rx="18" ry="8" />
+          </g>
+          <!-- Winding Valley River -->
+          <path d="M 38 100 Q 43 76 50 56 T 60 18 Q 62 8 64 0" fill="none" stroke="rgba(14,76,94,0.52)" stroke-width="4.2" stroke-linecap="round" />
+          <path d="M 38 100 Q 43 76 50 56 T 60 18 Q 62 8 64 0" fill="none" stroke="rgba(56,189,248,0.22)" stroke-width="0.8" />
+          <!-- Highway 9 / Quarry / Canal Roads -->
+          <g fill="none" stroke="rgba(251,191,36,0.16)" stroke-linecap="round">
+            <path d="M 0 86 Q 22 72 34 52 T 66 20 L 100 10" stroke-width="1.2" />
+            <path d="M 24 62 Q 46 66 78 52 L 100 50" stroke-width="0.7" />
+            <path d="M 21 24 Q 44 26 70 22" stroke-width="0.65" stroke-dasharray="1.8 1.2" />
+          </g>
+          <!-- Quarantine Fence separating SEC-1 & SEC-2 -->
+          <path d="M 46 0 Q 44 36 47 64 T 49 100" fill="none" stroke="rgba(239,68,68,0.38)" stroke-width="0.55" stroke-dasharray="2.4 1.8" />
+          <!-- Stronghold Territory Tints & Routes -->
+          ${territoryGlows}
+          ${routeSegments}
         </svg>
-        <div class="az-region-stamp" style="left:12px;top:9px;">R1 // FRINGE</div>
-        ${
-          hasRegion2
-            ? `<div class="az-region-stamp" style="right:12px;top:9px;color:rgba(249,115,22,0.52);">R2 // VALLEY</div>`
-            : ''
-        }
-        ${pinsHtml}
+
+        <svg class="az-compass-rose" viewBox="0 0 40 40" width="38" height="38" aria-hidden="true">
+          <circle cx="20" cy="22" r="14" fill="rgba(8,13,22,0.72)" stroke="rgba(253,230,138,0.48)" stroke-width="1.2" />
+          <line x1="20" y1="10" x2="20" y2="34" stroke="rgba(253,230,138,0.45)" stroke-width="1.1" />
+          <line x1="8" y1="22" x2="32" y2="22" stroke="rgba(253,230,138,0.35)" stroke-width="1.0" />
+          <polygon points="20,9 16.5,20 23.5,20" fill="rgba(253,230,138,0.82)" />
+          <text x="20" y="6.8" font-size="7.5" font-weight="900" fill="rgba(253,230,138,0.9)" text-anchor="middle">N</text>
+        </svg>
+
+        <div class="az-region-stamp" style="left:10px;top:7px;">SEC-1 // QUARANTINE</div>
+        <div class="az-region-stamp" style="right:10px;top:7px;color:rgba(249,115,22,0.62);">SEC-2 // CONTAINMENT</div>
+
+        <div class="az-haven-badge" style="left:33%;top:88%;">
+          <span class="az-haven-dot"></span>
+          <span>HAVEN CREEK</span>
+        </div>
+
+        ${strongholdPinsHtml}
+        ${huntPinsHtml}
       </div>
 
       ${selected ? this.renderTargetCard(selected) : ''}
@@ -357,6 +466,10 @@ export class LairHubUI {
     const counters = this.save.adaptation.activeCounters;
     const nemesisName =
       level.nemesisId === 'dale' ? 'DALE' : level.nemesisId === 'mara' ? 'MARA' : null;
+    const guardCount = level.guards.filter((g) => g.archetype !== 'civilian').length;
+    const civCount = level.guards.filter((g) => g.archetype === 'civilian').length;
+    const bldgCount = level.buildings.length;
+    const alarmCount = level.obstacles.filter((o) => o.kind === 'alarm_post').length;
 
     const deployCells = ALL_CLASSES.map((cls) => {
       const owned = this.save?.roster[cls] ?? 0;
@@ -422,7 +535,14 @@ export class LairHubUI {
               : ''
           }
 
-          <div style="font-size:11px;color:var(--az-ink-dim);line-height:1.35;">
+          <div class="az-recon-strip az-mono" aria-label="Target recon">
+            <span class="az-recon-item" style="color:#fca5a5;">${iconSvg('skull', 10)} ${guardCount}</span>
+            <span class="az-recon-item" style="color:#6ee7b7;">${iconSvg('civilian', 10)} ${civCount}</span>
+            <span class="az-recon-item" style="color:#cbd5e1;">${iconSvg('building', 10)} ${bldgCount}</span>
+            <span class="az-recon-item" style="color:#fbbf24;">${iconSvg('alarm', 10)} ${alarmCount}</span>
+          </div>
+
+          <div style="font-size:11px;color:var(--az-ink-dim);line-height:1.3;">
             ${esc(level.briefingLine)}
           </div>
 
