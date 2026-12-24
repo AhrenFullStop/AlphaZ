@@ -313,6 +313,47 @@ export type InteractKind =
   | 'plant_c4'
   | null;
 
+export interface RadarBlip {
+  dx: number;
+  dz: number;
+  kind:
+    | 'guard'
+    | 'civilian'
+    | 'sniper'
+    | 'nemesis'
+    | 'normie'
+    | 'crawler'
+    | 'brute'
+    | 'alarm'
+    | 'cache'
+    | 'beacon';
+  yaw?: number;
+  alerted?: boolean;
+  suspicious?: boolean;
+}
+
+export interface RadarBuilding {
+  x: number;
+  z: number;
+  w: number;
+  d: number;
+}
+
+export interface RadarSnapshot {
+  playerYaw: number;
+  playerX: number;
+  playerZ: number;
+  range: number;
+  buildings: RadarBuilding[];
+  blips: RadarBlip[];
+}
+
+export interface TacticalCallout {
+  id: number;
+  text: string;
+  tone: 'emerald' | 'gold' | 'crimson' | 'cyan';
+}
+
 export interface MissionHUDState {
   phase: MissionPhase;
   levelId: string;
@@ -373,6 +414,11 @@ export interface MissionHUDState {
   worldMapAvailable?: boolean;
   hitAngle?: number | null;
   hitMarkerActive?: boolean;
+  hitMarkerHeadshot?: boolean;
+  awarenessAngle?: number | null;
+  awarenessLevel?: number;
+  callout?: TacticalCallout | null;
+  radarData?: RadarSnapshot | null;
   isFirstPerson?: boolean;
   pointerLocked?: boolean;
   aimAssistActive?: boolean;

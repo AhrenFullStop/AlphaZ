@@ -1732,29 +1732,35 @@ export function createBuildingInteriorMesh(def: BuildingInteriorDef): BuildingIn
 
   const lampX = def.lampOffset?.x ?? 0;
   const lampZ = def.lampOffset?.z ?? 0;
-  const lampY = Math.max(2.1, wallHeight - 0.45);
+  const lampY = Math.max(2.15, wallHeight - 0.24);
 
   const lampGroup = new THREE.Group();
   lampGroup.position.set(lampX, lampY, lampZ);
 
-  const lampShade = new THREE.Mesh(
-    new THREE.ConeGeometry(0.28, 0.18, 10, 1, true),
-    makeToonMat(0x364659, { side: THREE.DoubleSide })
-  );
-  const lampBulb = new THREE.Mesh(
-    new THREE.SphereGeometry(0.085, 8, 8),
-    new THREE.MeshBasicMaterial({ color: 0xfef08a })
-  );
-  lampBulb.position.y = -0.07;
+  const housingMat = makeStdMat(0x2a3542, 0.52, 0.55);
+  const tubeMat = new THREE.MeshBasicMaterial({ color: 0xf7efe0 });
+  const rodMat = makeStdMat(0x1f2833, 0.5, 0.6);
+
+  const fixtureLen = Math.min(2.4, Math.max(1.2, Math.min(w, d) * 0.26));
+  const housing = new THREE.Mesh(new THREE.BoxGeometry(fixtureLen, 0.09, 0.34), housingMat);
+  const tubeL = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, fixtureLen * 0.9, 8), tubeMat);
+  tubeL.rotation.z = Math.PI * 0.5;
+  tubeL.position.set(0, -0.055, -0.075);
+  const tubeR = tubeL.clone();
+  tubeR.position.z = 0.075;
+  const rodL = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.22, 6), rodMat);
+  rodL.position.set(-fixtureLen * 0.36, 0.14, 0);
+  const rodR = rodL.clone();
+  rodR.position.x = fixtureLen * 0.36;
 
   const interiorLight = new THREE.PointLight(
-    0xffbe55,
-    6.8,
-    Math.max(9, Math.hypot(w, d) * 1.0),
-    1.45
+    0xffe6c4,
+    4.6,
+    Math.max(11, Math.hypot(w, d) * 0.95),
+    1.55
   );
-  interiorLight.position.y = -0.18;
-  lampGroup.add(lampShade, lampBulb, interiorLight);
+  interiorLight.position.y = -0.26;
+  lampGroup.add(housing, tubeL, tubeR, rodL, rodR, interiorLight);
   group.add(lampGroup);
 
   const roofGroup = new THREE.Group();
@@ -1770,18 +1776,33 @@ export function createBuildingInteriorMesh(def: BuildingInteriorDef): BuildingIn
     return mat;
   };
 
-  // Solid underside interior ceiling slab (prevents looking up into open sky in First-Person!)
+  // Solid underside interior ceiling slab + structural joists (reads cleanly when looking up in FP!)
   const ceilingMat = registerRoofMat(
     new THREE.MeshStandardMaterial({
-      color: 0x3b4858,
-      roughness: 0.9,
-      metalness: 0.06,
+      color: 0x384556,
+      roughness: 0.92,
+      metalness: 0.08,
       side: THREE.DoubleSide,
     })
   );
   const ceiling = new THREE.Mesh(new THREE.BoxGeometry(w - 0.08, 0.08, d - 0.08), ceilingMat);
   ceiling.position.y = -0.04;
   roofGroup.add(ceiling);
+
+  const joistMat = registerRoofMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x242e3b,
+      roughness: 0.78,
+      metalness: 0.32,
+    })
+  );
+  const joistCount = Math.max(2, Math.min(5, Math.floor(w / 4.2)));
+  for (let i = 1; i <= joistCount; i++) {
+    const jx = -w * 0.5 + (w * i) / (joistCount + 1);
+    const joist = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.16, d - 0.4), joistMat);
+    joist.position.set(jx, -0.14, 0);
+    roofGroup.add(joist);
+  }
 
   const roofTex = createCorrugatedRoofTexture().clone();
   roofTex.repeat.set(Math.max(1, w / 2.6), Math.max(1, d / 2.6));
@@ -3040,29 +3061,79 @@ export function createObstacleMesh(def: ObstacleDef): ObstacleMeshHandle {
     }
 
     case 'barrier': {
-      // Concrete highway Jersey barrier with yellow/black hazard reflective stripe
+      // Authentic tapered highway concrete Jersey barrier with corner amber reflectors
       const concMat = new THREE.MeshStandardMaterial({
         map: createConcreteTexture(),
-        color: 0x8b96a3,
+        color: 0x9aa6b4,
         roughness: 0.88,
         metalness: 0.04,
       });
-      const bh = Math.max(1.0, Math.min(1.22, h || 1.12));
-      const base = new THREE.Mesh(new THREE.BoxGeometry(w, bh * 0.36, d), concMat);
-      base.position.y = bh * 0.18;
-      const mid = new THREE.Mesh(new THREE.BoxGeometry(w * 0.99, bh * 0.64, d * 0.58), concMat);
-      mid.position.y = bh * 0.36 + bh * 0.32;
-
-      const stripeMat = new THREE.MeshStandardMaterial({
-        color: 0xe6b422,
-        emissive: 0x5c4206,
-        emissiveIntensity: 0.25,
-        roughness: 0.45,
+      const darkBaseMat = makeStdMat(0x525d6b, 0.92, 0.04);
+      const reflectorMat = new THREE.MeshStandardMaterial({
+        color: 0xf59e0b,
+        emissive: 0x92400e,
+        emissiveIntensity: 0.45,
+        roughness: 0.35,
       });
-      const stripe = new THREE.Mesh(new THREE.BoxGeometry(w * 0.82, 0.12, d * 0.6 + 0.03), stripeMat);
-      stripe.position.y = bh * 0.78;
 
-      group.add(base, mid, stripe);
+      const bh = Math.max(0.95, Math.min(1.16, h || 1.05));
+      const alongX = w >= d;
+      const span = alongX ? w : d;
+      const thick = Math.max(0.64, alongX ? d : w);
+      const halfT = thick * 0.5;
+
+      // Cross-section profile (classic sloped New Jersey barrier!)
+      const profile = new THREE.Shape();
+      profile.moveTo(-halfT, 0);
+      profile.lineTo(halfT, 0);
+      profile.lineTo(halfT, bh * 0.14);
+      profile.lineTo(halfT * 0.48, bh * 0.38);
+      profile.lineTo(halfT * 0.32, bh);
+      profile.lineTo(-halfT * 0.32, bh);
+      profile.lineTo(-halfT * 0.48, bh * 0.38);
+      profile.lineTo(-halfT, bh * 0.14);
+      profile.closePath();
+
+      const extrudeGeo = new THREE.ExtrudeGeometry(profile, {
+        depth: span,
+        bevelEnabled: true,
+        bevelThickness: 0.025,
+        bevelSize: 0.02,
+        bevelSegments: 2,
+      });
+      extrudeGeo.translate(0, 0, -span * 0.5);
+      if (alongX) {
+        extrudeGeo.rotateY(Math.PI * 0.5);
+      }
+
+      const body = new THREE.Mesh(extrudeGeo, concMat);
+      // Recessed lifting slots near bottom foot
+      const slotW = alongX ? 0.36 : thick + 0.03;
+      const slotD = alongX ? thick + 0.03 : 0.36;
+      const slotL = new THREE.Mesh(new THREE.BoxGeometry(slotW, 0.11, slotD), darkBaseMat);
+      const slotR = slotL.clone();
+      if (alongX) {
+        slotL.position.set(-span * 0.28, 0.06, 0);
+        slotR.position.set(span * 0.28, 0.06, 0);
+      } else {
+        slotL.position.set(0, 0.06, -span * 0.28);
+        slotR.position.set(0, 0.06, span * 0.28);
+      }
+
+      // Subtle reflective amber tabs near top corners (both sides)
+      const refW = alongX ? 0.28 : halfT * 0.7 + 0.04;
+      const refD = alongX ? halfT * 0.7 + 0.04 : 0.28;
+      const ref1 = new THREE.Mesh(new THREE.BoxGeometry(refW, 0.09, refD), reflectorMat);
+      const ref2 = ref1.clone();
+      if (alongX) {
+        ref1.position.set(-span * 0.36, bh * 0.84, 0);
+        ref2.position.set(span * 0.36, bh * 0.84, 0);
+      } else {
+        ref1.position.set(0, bh * 0.84, -span * 0.36);
+        ref2.position.set(0, bh * 0.84, span * 0.36);
+      }
+
+      group.add(body, slotL, slotR, ref1, ref2);
       break;
     }
   }

@@ -639,6 +639,127 @@ export class SoundEngine {
       attack: 0.004,
     });
   }
+
+  /** Crisp tactical headshot chime + helmet crack */
+  public playHeadshot(): void {
+    this.playTone({
+      type: 'triangle',
+      startFreq: 1680,
+      endFreq: 2420,
+      duration: 0.09,
+      gain: 0.24,
+      attack: 0.002,
+    });
+    this.playTone({
+      type: 'sine',
+      startFreq: 2420,
+      endFreq: 1960,
+      duration: 0.14,
+      delay: 0.045,
+      gain: 0.16,
+      attack: 0.004,
+    });
+    this.playNoise({
+      duration: 0.075,
+      gain: 0.26,
+      filterType: 'bandpass',
+      freqStart: 2800,
+      freqEnd: 920,
+      q: 1.6,
+    });
+  }
+
+  /** Distant rolling valley thunder synced with sheet lightning */
+  public playThunder(): void {
+    const delaySec = 0.55 + Math.random() * 0.7;
+    this.playNoise({
+      duration: 2.3,
+      delay: delaySec,
+      gain: 0.22,
+      filterType: 'lowpass',
+      freqStart: 260,
+      freqEnd: 62,
+    });
+    this.playTone({
+      type: 'sine',
+      startFreq: 64,
+      endFreq: 28,
+      duration: 1.8,
+      delay: delaySec + 0.08,
+      gain: 0.18,
+      attack: 0.14,
+    });
+  }
+
+  /** Low stealth tension double-heartbeat when suspicion climbs */
+  public playHeartbeat(intensity = 0.7): void {
+    const g = 0.12 * Math.max(0.3, Math.min(1.2, intensity));
+    this.playTone({
+      type: 'sine',
+      startFreq: 66,
+      endFreq: 38,
+      duration: 0.12,
+      gain: g,
+      attack: 0.01,
+    });
+    this.playTone({
+      type: 'sine',
+      startFreq: 56,
+      endFreq: 34,
+      duration: 0.14,
+      delay: 0.16,
+      gain: g * 0.72,
+      attack: 0.012,
+    });
+  }
+
+  /** Guttural undead chorus growl when Go-Codes or Charge fire */
+  public playHordeRoar(): void {
+    const freqs = [118, 146, 94];
+    freqs.forEach((f, idx) => {
+      this.playTone({
+        type: 'sawtooth',
+        startFreq: f,
+        endFreq: f * 0.62,
+        duration: 0.55 + idx * 0.08,
+        delay: idx * 0.06,
+        gain: 0.11,
+        attack: 0.05,
+        filterFreq: 520,
+      });
+    });
+    this.playNoise({
+      duration: 0.52,
+      delay: 0.04,
+      gain: 0.16,
+      filterType: 'bandpass',
+      freqStart: 780,
+      freqEnd: 320,
+      q: 1.8,
+    });
+  }
+
+  /** Subtle brass casing bounce clink after firing */
+  public playShellClink(): void {
+    this.playTone({
+      type: 'sine',
+      startFreq: 4200 + Math.random() * 500,
+      endFreq: 3400,
+      duration: 0.04,
+      delay: 0.34,
+      gain: 0.06,
+      attack: 0.002,
+    });
+    this.playTone({
+      type: 'sine',
+      startFreq: 3900 + Math.random() * 450,
+      endFreq: 3100,
+      duration: 0.032,
+      delay: 0.44,
+      gain: 0.04,
+      attack: 0.002,
+    });
+  }
 }
 
 export const sound = new SoundEngine();

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { GraphicsQuality } from '../types';
+import { sound } from './audio';
 import { NightSkyDome } from './skyDome';
 
 export interface SpotlightSource {
@@ -23,6 +24,17 @@ export interface FlashlightConeHandle {
   mesh: THREE.Mesh;
   setAlert(alerted: boolean): void;
   setVisible(v: boolean): void;
+}
+
+export interface FlashlightConeOptions {
+  /** Keeps flashlight beams atmospheric & realistic instead of towering domes into the sky */
+  verticalScale?: number;
+  /** Visual beam shaft max half-angle (degrees); ground wedge still reflects true detection width */
+  maxBeamAngleDeg?: number;
+  /** Base volumetric shaft opacity */
+  opacity?: number;
+  /** Optional ground-projected stealth wedge offset below apex (e.g. -1.16 for hand flashlights) */
+  groundOffsetY?: number | null;
 }
 
 const MAX_SPOTLIGHT_POOL = 6;
@@ -97,15 +109,38 @@ const CONE_FRAGMENT_SHADER = /* glsl */ `
     vec3 n = normalize(vNormalView);
     vec3 v = normalize(vViewPos);
 
-    float edgeSoft = pow(abs(dot(n, v)), 0.78);
-    float nearFade = smoothstep(0.0, 0.05, vDist);
-    float farFade = pow(1.0 - smoothstep(0.16, 1.0, vDist), 1.30);
-    float mist = 0.93 + 0.07 * sin(vDist * 16.0 - uTime * 3.4);
-    float rimHint = smoothstep(0.93, 0.985, vDist) * (1.0 - smoothstep(0.985, 1.0, vDist)) * 0.25;
+    // Tight soft-fresnel rain-mist shaft (no hard polygonal cone silhouettes!)
+    float edgeSoft = pow(abs(dot(n, v)), 1.55);
+    float nearFade = smoothstep(0.0, 0.08, vDist);
+    float farFade = pow(1.0 - smoothstep(0.08, 1.0, vDist), 1.85);
+    float mist = 0.90 + 0.10 * sin(vDist * 18.0 - uTime * 3.6);
 
-    vec3 beamCol = mix(uColor * 1.25, uColor, smoothstep(0.0, 0.4, vDist));
-    float alpha = (nearFade * farFade * edgeSoft * mist + rimHint * edgeSoft) * uOpacity;
+    vec3 beamCol = mix(uColor * 1.18, uColor * 0.85, smoothstep(0.0, 0.55, vDist));
+    float alpha = nearFade * farFade * edgeSoft * mist * uOpacity;
     gl_FragColor = vec4(beamCol, alpha);
+  }
+`;
+
+const WEDGE_VERTEX_SHADER = /* glsl */ `
+  varying vec2 vLocal;
+  uniform float uRange;
+  void main() {
+    vLocal = vec2(position.x, position.z) / max(0.001, uRange);
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const WEDGE_FRAGMENT_SHADER = /* glsl */ `
+  varying vec2 vLocal;
+  uniform vec3 uColor;
+  uniform float uOpacity;
+  void main() {
+    float r = length(vLocal);
+    float nearFade = smoothstep(0.03, 0.12, r);
+    float farFade = pow(1.0 - smoothstep(0.18, 1.0, r), 1.35);
+    float edgeArc = smoothstep(0.92, 0.985, r) * (1.0 - smoothstep(0.985, 1.0, r)) * 0.65;
+    float alpha = (nearFade * farFade * 0.72 + edgeArc) * uOpacity;
+    gl_FragColor = vec4(uColor, alpha);
   }
 `;
 
@@ -266,21 +301,28 @@ export class DynamicLightingRig {
   }
 
   /**
-   * Creates a soft volumetric additive flashlight/floodlight cone extending along local +Z
-   * from apex (0,0,0) to z = range matching exact stealth detection geometry.
+   * Creates a realistic atmospheric volumetric flashlight/floodlight shaft extending along local +Z
+   * (flattened vertically so beams never form cartoon domes in the sky) plus an optional soft
+   * ground-projected stealth vision wedge on the wet asphalt.
    */
   public createFlashlightCone(
     range: number,
     halfAngleDeg: number,
-    colorHex = 0xffbe55
+    colorHex = 0xffcf88,
+    opts?: FlashlightConeOptions
   ): FlashlightConeHandle {
     const safeRange = Math.max(0.5, range);
-    const halfRad = THREE.MathUtils.degToRad(Math.max(4, Math.min(78, halfAngleDeg)));
-    const radius = Math.tan(halfRad) * safeRange;
+    const maxAngle = opts?.maxBeamAngleDeg ?? 16;
+    const visualHalfRad = THREE.MathUtils.degToRad(Math.max(4, Math.min(maxAngle, halfAngleDeg)));
+    const radius = Math.tan(visualHalfRad) * safeRange;
+    const verticalScale = opts?.verticalScale ?? 0.34;
+    const baseOpacity = opts?.opacity ?? 0.16;
+    const alertOpacity = Math.min(0.32, baseOpacity * 1.65);
 
     const geo = new THREE.ConeGeometry(radius, safeRange, 28, 1, true);
     geo.translate(0, -safeRange * 0.5, 0);
     geo.rotateX(-Math.PI * 0.5);
+    geo.scale(1, verticalScale, 1);
 
     const baseColor = new THREE.Color(colorHex);
     const alertColor = new THREE.Color(0xef4444);
@@ -290,7 +332,7 @@ export class DynamicLightingRig {
       fragmentShader: CONE_FRAGMENT_SHADER,
       uniforms: {
         uColor: { value: baseColor.clone() },
-        uOpacity: { value: 0.36 },
+        uOpacity: { value: baseOpacity },
         uRange: { value: safeRange },
         uTime: { value: 0 },
       },
@@ -306,11 +348,52 @@ export class DynamicLightingRig {
     mesh.renderOrder = 4;
     mesh.frustumCulled = false;
 
+    let wedgeMat: THREE.ShaderMaterial | null = null;
+    if (opts?.groundOffsetY != null) {
+      const trueHalfRad = THREE.MathUtils.degToRad(Math.max(5, Math.min(72, halfAngleDeg)));
+      const wedgeSegs = 18;
+      const verts: number[] = [];
+      for (let i = 0; i < wedgeSegs; i++) {
+        const a0 = -trueHalfRad + (i / wedgeSegs) * trueHalfRad * 2;
+        const a1 = -trueHalfRad + ((i + 1) / wedgeSegs) * trueHalfRad * 2;
+        verts.push(
+          0, 0, 0,
+          Math.sin(a0) * safeRange, 0, Math.cos(a0) * safeRange,
+          Math.sin(a1) * safeRange, 0, Math.cos(a1) * safeRange
+        );
+      }
+      const wGeo = new THREE.BufferGeometry();
+      wGeo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+      wedgeMat = new THREE.ShaderMaterial({
+        vertexShader: WEDGE_VERTEX_SHADER,
+        fragmentShader: WEDGE_FRAGMENT_SHADER,
+        uniforms: {
+          uColor: { value: baseColor.clone() },
+          uOpacity: { value: 0.14 },
+          uRange: { value: safeRange },
+        },
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+      });
+      this.coneMaterials.push(wedgeMat);
+      const wedgeMesh = new THREE.Mesh(wGeo, wedgeMat);
+      wedgeMesh.position.y = opts.groundOffsetY;
+      wedgeMesh.renderOrder = 3;
+      wedgeMesh.frustumCulled = false;
+      mesh.add(wedgeMesh);
+    }
+
     return {
       mesh,
       setAlert(alerted: boolean) {
         mat.uniforms.uColor.value.copy(alerted ? alertColor : baseColor);
-        mat.uniforms.uOpacity.value = alerted ? 0.54 : 0.36;
+        mat.uniforms.uOpacity.value = alerted ? alertOpacity : baseOpacity;
+        if (wedgeMat) {
+          wedgeMat.uniforms.uColor.value.copy(alerted ? alertColor : baseColor);
+          wedgeMat.uniforms.uOpacity.value = alerted ? 0.24 : 0.14;
+        }
       },
       setVisible(v: boolean) {
         mesh.visible = v;
@@ -401,13 +484,20 @@ export class DynamicLightingRig {
     const clampedDt = Math.min(dt, 0.1);
     this.elapsed += clampedDt;
     this.skyDome.update(clampedDt);
+    if (this.skyDome.consumeFlashTrigger()) {
+      sound.playThunder();
+    }
+    const flash = this.skyDome.getFlashIntensity();
+    this.moonLight.intensity = 1.85 + flash * 0.95;
 
     this.moonLight.target.position.set(focusPos.x, 0, focusPos.z);
     this.moonLight.target.updateMatrixWorld();
     this.moonLight.position.set(focusPos.x - 30, 48, focusPos.z - 26);
 
     for (let i = 0; i < this.coneMaterials.length; i++) {
-      this.coneMaterials[i].uniforms.uTime.value = this.elapsed;
+      if (this.coneMaterials[i].uniforms.uTime) {
+        this.coneMaterials[i].uniforms.uTime.value = this.elapsed;
+      }
     }
 
     if (this.rainPoints && this.rainPositions && this.rainVelocities) {

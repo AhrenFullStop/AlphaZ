@@ -461,6 +461,72 @@ export class EffectsManager {
     });
   }
 
+  /** Visible parabolic pebble toss arc from Cole's hand to the landing ripple */
+  public spawnLureThrow(from: THREE.Vector3, to: THREE.Vector3): void {
+    const flightTime = 0.36;
+    const dx = to.x - from.x;
+    const dz = to.z - from.z;
+    const dy = (to.y + 0.08) - from.y;
+    const g = -14;
+    const vy = (dy - 0.5 * g * flightTime * flightTime) / flightTime;
+    this.addParticle({
+      pos: from.clone(),
+      vel: new THREE.Vector3(dx / flightTime, vy, dz / flightTime),
+      color: 0xbae6fd,
+      emissive: true,
+      sphere: true,
+      size: new THREE.Vector3(0.14, 0.14, 0.14),
+      startScale: 1.0,
+      endScale: 0.7,
+      maxAge: flightTime + 0.08,
+      gravity: g,
+      drag: 1.0,
+      bounceFloor: true,
+    });
+    this.spawnLureRipple(to);
+  }
+
+  /** Pulsing 3D tactical command beacon where Alpha Z pings the horde to CHARGE in First-Person */
+  public spawnCommandBeacon(pos: THREE.Vector3, colorHex = 0x34d399): void {
+    this.addRing({
+      pos: new THREE.Vector3(pos.x, pos.y + 0.12, pos.z),
+      color: colorHex,
+      startScale: 0.35,
+      endScale: 3.2,
+      maxAge: 0.72,
+      opacity: 0.9,
+      torus: true,
+    });
+    this.addRing({
+      pos: new THREE.Vector3(pos.x, pos.y + 0.16, pos.z),
+      color: colorHex,
+      startScale: 0.25,
+      endScale: 1.8,
+      maxAge: 0.95,
+      opacity: 0.75,
+      riseSpeed: 2.2,
+      torus: true,
+    });
+    for (let i = 0; i < 8; i++) {
+      const ang = (i / 8) * Math.PI * 2;
+      this.addParticle({
+        pos: new THREE.Vector3(pos.x + Math.cos(ang) * 0.4, pos.y + 0.25, pos.z + Math.sin(ang) * 0.4),
+        vel: new THREE.Vector3(Math.cos(ang) * 0.6, 2.4 + Math.random() * 1.4, Math.sin(ang) * 0.6),
+        color: colorHex,
+        emissive: true,
+        sphere: true,
+        size: new THREE.Vector3(0.11, 0.11, 0.11),
+        startScale: 1.0,
+        endScale: 0.15,
+        maxAge: 0.55 + Math.random() * 0.25,
+        gravity: -1.5,
+        drag: 0.95,
+        bounceFloor: false,
+      });
+    }
+    this.addFlashLight(new THREE.Vector3(pos.x, pos.y + 1.2, pos.z), colorHex, 6.5, 9, 0.45);
+  }
+
   /**
    * Clash-of-Clans Direct-Drop Blueprint Visuals:
    * Uses `order.dropPos` directly (no staging zones!) to draw:

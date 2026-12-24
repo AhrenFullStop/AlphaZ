@@ -2400,62 +2400,47 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: radial-gradient(circle at center, transparent 28%, rgba(6, 11, 20, 0.58) 85%);
+  background: radial-gradient(circle at center, transparent 32%, rgba(5, 10, 18, 0.52) 88%);
 }
 
 .az-scope-reticle {
-  width: 66px;
-  height: 66px;
-  border: 2px solid rgba(226, 232, 240, 0.72);
+  width: 58px;
+  height: 58px;
+  border: 1.25px solid rgba(52, 211, 153, 0.36);
   border-radius: 50%;
   position: relative;
-  transform: scale(calc(1 - var(--az-lock, 0) * 0.16));
+  transform: scale(calc(1 - var(--az-lock, 0) * 0.22));
   transition: transform 0.08s ease, border-color 0.1s ease, box-shadow 0.1s ease;
-}
-
-.az-scope-reticle::before,
-.az-scope-reticle::after {
-  content: '';
-  position: absolute;
-  background: currentColor;
-}
-
-.az-scope-reticle::before {
-  left: 50%;
-  top: -10px;
-  bottom: -10px;
-  width: 1.5px;
-  transform: translateX(-50%);
-}
-
-.az-scope-reticle::after {
-  top: 50%;
-  left: -10px;
-  right: -10px;
-  height: 1.5px;
-  transform: translateY(-50%);
+  box-shadow: 0 0 10px rgba(16, 185, 129, 0.14);
 }
 
 .az-scope-reticle.az-locked {
-  border-color: #ef4444;
+  border-color: rgba(239, 68, 68, 0.85);
   color: #ef4444;
-  transform: scale(0.84);
-  box-shadow: 0 0 16px rgba(239, 68, 68, 0.65);
+  transform: scale(0.76);
+  box-shadow: 0 0 16px rgba(239, 68, 68, 0.55);
 }
 
 .az-scope-dot {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 6px;
-  height: 6px;
+  width: 3px;
+  height: 3px;
   border-radius: 50%;
-  background: #34d399;
+  background: rgba(52, 211, 153, 0.88);
+  box-shadow: 0 0 6px rgba(52, 211, 153, 0.85);
+  opacity: 0;
+  transition: opacity 0.1s ease;
   transform: translate(-50%, -50%);
 }
 
 .az-scope-reticle.az-locked .az-scope-dot {
+  width: 4px;
+  height: 4px;
+  opacity: 1;
   background: #ef4444;
+  box-shadow: 0 0 8px rgba(239, 68, 68, 0.95);
 }
 
 /* Tactile Damage / Heal Screen Vignette Flash */
@@ -2924,3 +2909,146 @@ body {
     padding: 1px 4px;
   }
 }
+
+/* ============================================================================
+   V4 Tactical First-Person HUD (Mini-Radar, Stealth Awareness Arc, Headshots, Callouts)
+   ============================================================================ */
+.az-radar-wrap {
+  position: fixed;
+  top: 90px;
+  left: max(12px, env(safe-area-inset-left, 0px));
+  width: 76px;
+  height: 76px;
+  border-radius: 50%;
+  background: radial-gradient(circle at center, rgba(11, 19, 32, 0.78) 0%, rgba(5, 9, 17, 0.88) 100%);
+  border: 1.5px solid rgba(52, 211, 153, 0.42);
+  box-shadow:
+    0 6px 20px rgba(0, 0, 0, 0.58),
+    inset 0 0 16px rgba(16, 185, 129, 0.14);
+  pointer-events: none;
+  z-index: 7;
+  overflow: hidden;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.az-radar-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  border-radius: 50%;
+}
+
+/* Far Cry 3 Stealth Awareness Direction Arc */
+.az-awareness-arc-wrap {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 140px;
+  height: 140px;
+  transform: translate(-50%, -50%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s ease;
+  filter: drop-shadow(0 0 6px rgba(245, 158, 11, 0.6));
+}
+
+.az-awareness-arc-wrap.az-active {
+  opacity: 0.95;
+}
+
+/* Gold/Crimson Headshot Hitmarker Upgrade */
+.az-hitmarker.az-hs.az-active {
+  transform: translate(-50%, -50%) scale(1.26);
+}
+
+.az-hitmarker.az-hs .az-hm-t {
+  width: 9px;
+  height: 2.4px;
+  background: #fbbf24;
+  box-shadow: 0 0 8px rgba(251, 191, 36, 0.95), 0 0 14px rgba(239, 68, 68, 0.6);
+}
+
+/* Compact Tactical Callout Pill (Headshots, Drop Kills, Body Discovered, Horde Ping) */
+.az-callout {
+  position: fixed;
+  left: 50%;
+  top: 33%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(7, 12, 22, 0.86);
+  border: 1px solid rgba(52, 211, 153, 0.55);
+  color: #a7f3d0;
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 9;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.az-callout-emerald {
+  border-color: rgba(52, 211, 153, 0.65);
+  color: #6ee7b7;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55), 0 0 14px rgba(16, 185, 129, 0.28);
+}
+
+.az-callout-gold {
+  border-color: rgba(251, 191, 36, 0.78);
+  color: #fde68a;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55), 0 0 18px rgba(245, 158, 11, 0.38);
+}
+
+.az-callout-crimson {
+  border-color: rgba(239, 68, 68, 0.78);
+  color: #fca5a5;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55), 0 0 16px rgba(239, 68, 68, 0.35);
+}
+
+.az-callout-cyan {
+  border-color: rgba(56, 189, 248, 0.72);
+  color: #bae6fd;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55), 0 0 16px rgba(56, 189, 248, 0.32);
+}
+
+@keyframes az-callout-pop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 6px) scale(0.92);
+  }
+  18% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1.03);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+.az-callout-pop {
+  animation: az-callout-pop 0.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@media (max-height: 410px) {
+  .az-radar-wrap {
+    top: 84px;
+    width: 64px;
+    height: 64px;
+  }
+  .az-callout {
+    top: 29%;
+    font-size: 9.5px;
+    padding: 3px 10px;
+  }
+}
+
+

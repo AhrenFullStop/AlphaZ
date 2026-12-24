@@ -1,4 +1,4 @@
-import type { InteractKind, MissionHUDState, ZombieClass } from '../types';
+import type { InteractKind, MissionHUDState, RadarSnapshot, ZombieClass } from '../types';
 import { CLASS_COLOR, iconSvg, type IconName } from './icons';
 
 export interface RaidHUDCallbacks {
@@ -116,7 +116,13 @@ export class RaidHUD {
   private readonly hitmarkerEl: HTMLDivElement;
   private readonly biteBracketsEl: HTMLDivElement;
   private readonly dmgArcEl: HTMLDivElement;
+  private readonly awarenessArcEl: HTMLDivElement;
+  private readonly awarenessPathEl: SVGPathElement;
+  private readonly calloutEl: HTMLDivElement;
   private readonly centerPromptEl: HTMLDivElement;
+  private readonly radarWrap: HTMLDivElement;
+  private readonly radarCanvas: HTMLCanvasElement;
+  private readonly radarCtx: CanvasRenderingContext2D | null;
 
   private readonly crouchBtn: HTMLButtonElement;
   private readonly crouchIcon: HTMLSpanElement;
@@ -144,6 +150,7 @@ export class RaidHUD {
   private lastTopModeKey = '';
   private lastInteractKey = '';
   private lastCenterPromptKey = '';
+  private lastCalloutId = -1;
   private lastCrouchBtnKey = '';
   private lastGoAState: boolean | null = null;
   private lastGoBState: boolean | null = null;
@@ -213,7 +220,13 @@ export class RaidHUD {
     this.hitmarkerEl = this.q<HTMLDivElement>('[data-el="hitmarker"]');
     this.biteBracketsEl = this.q<HTMLDivElement>('[data-el="bite-brackets"]');
     this.dmgArcEl = this.q<HTMLDivElement>('[data-el="dmg-arc"]');
+    this.awarenessArcEl = this.q<HTMLDivElement>('[data-el="awareness-arc"]');
+    this.awarenessPathEl = this.q<SVGPathElement>('[data-el="awareness-path"]');
+    this.calloutEl = this.q<HTMLDivElement>('[data-el="callout"]');
     this.centerPromptEl = this.q<HTMLDivElement>('[data-el="center-prompt"]');
+    this.radarWrap = this.q<HTMLDivElement>('[data-el="radar-wrap"]');
+    this.radarCanvas = this.q<HTMLCanvasElement>('[data-el="radar-canvas"]');
+    this.radarCtx = this.radarCanvas.getContext('2d');
 
     this.crouchBtn = this.q<HTMLButtonElement>('[data-btn="crouch"]');
     this.crouchIcon = this.q<HTMLSpanElement>('[data-el="crouch-icon"]');
@@ -256,7 +269,11 @@ export class RaidHUD {
     this.crouchVignette.classList.remove('az-active');
     this.fpCenterWrap.classList.add('az-hidden');
     this.centerPromptEl.classList.add('az-hidden');
+    this.calloutEl.classList.add('az-hidden');
+    this.radarWrap.classList.add('az-hidden');
+    this.awarenessArcEl.classList.remove('az-active');
     this.lastCenterPromptKey = '';
+    this.lastCalloutId = -1;
     this.root.classList.add('az-hidden');
   }
 
@@ -505,15 +522,18 @@ export class RaidHUD {
     this.scopeReticle.style.setProperty('--az-lock', lockProg.toFixed(3));
     this.scopeReticle.classList.toggle('az-locked', Boolean(state.aimLocked));
 
-    // First-person diegetic HUD overlays (crosshair, hitmarker, bite cue, damage arc, crouch vignette)
+    // First-person diegetic HUD overlays (crosshair, hitmarker, awareness arc, damage arc, radar, callouts)
     const isFp = Boolean(state.isFirstPerson) && (isScout || isRaid || isCaptured);
     this.crouchVignette.classList.toggle('az-active', isFp && state.isCrouching);
     this.fpCenterWrap.classList.toggle('az-hidden', !isFp);
+    this.radarWrap.classList.toggle('az-hidden', !isFp || !state.radarData);
     if (isFp) {
       this.crosshairEl.classList.toggle('az-hidden', aiming);
       this.crosshairEl.classList.toggle('az-ch-aim', Boolean(state.aimAssistActive));
       this.hitmarkerEl.classList.toggle('az-active', Boolean(state.hitMarkerActive));
+      this.hitmarkerEl.classList.toggle('az-hs', Boolean(state.hitMarkerHeadshot));
       this.biteBracketsEl.classList.toggle('az-active', state.canBite && !isCaptured);
+
       if (state.hitAngle != null) {
         const deg = (state.hitAngle * 180) / Math.PI;
         this.dmgArcEl.style.transform = `translate(-50%, -50%) rotate(${deg.toFixed(1)}deg)`;
@@ -521,8 +541,39 @@ export class RaidHUD {
       } else {
         this.dmgArcEl.classList.remove('az-active');
       }
+
+      const awLvl = state.awarenessLevel ?? 0;
+      if (state.awarenessAngle != null && awLvl > 0.08 && !isCaptured) {
+        const deg = (state.awarenessAngle * 180) / Math.PI;
+        this.awarenessArcEl.style.transform = `translate(-50%, -50%) rotate(${deg.toFixed(1)}deg)`;
+        this.awarenessArcEl.style.opacity = `${Math.min(1, 0.35 + awLvl * 0.65).toFixed(2)}`;
+        const awColor =
+          awLvl >= 0.72 ? '#ef4444' : awLvl >= 0.32 ? '#f59e0b' : '#e2e8f0';
+        this.awarenessPathEl.setAttribute('stroke', awColor);
+        this.awarenessArcEl.classList.add('az-active');
+      } else {
+        this.awarenessArcEl.classList.remove('az-active');
+      }
+
+      if (state.radarData) {
+        this.drawRadar(state.radarData);
+      }
     } else {
       this.dmgArcEl.classList.remove('az-active');
+      this.awarenessArcEl.classList.remove('az-active');
+    }
+
+    if (state.callout && isFp) {
+      if (state.callout.id !== this.lastCalloutId) {
+        this.lastCalloutId = state.callout.id;
+        this.calloutEl.className = `az-callout az-callout-${state.callout.tone}`;
+        this.calloutEl.textContent = state.callout.text;
+        void this.calloutEl.offsetWidth;
+        this.calloutEl.classList.add('az-callout-pop');
+      }
+    } else if (this.lastCalloutId !== -1) {
+      this.lastCalloutId = -1;
+      this.calloutEl.classList.add('az-hidden');
     }
 
     const showCenterPrompt = isFp && state.canInteract && state.interactKind !== 'ladder';
@@ -556,6 +607,172 @@ export class RaidHUD {
       this.biteBtn.classList.toggle('az-pad-dim', !state.canBite);
       this.biteLbl.textContent = stealthBite ? 'STEALTH' : 'BITE';
     }
+  }
+
+  private drawRadar(data: RadarSnapshot): void {
+    const ctx = this.radarCtx;
+    if (!ctx) return;
+    const W = this.radarCanvas.width;
+    const H = this.radarCanvas.height;
+    const cx = W * 0.5;
+    const cy = H * 0.5;
+    const R = cx - 4;
+    const scale = R / Math.max(8, data.range);
+
+    ctx.clearRect(0, 0, W, H);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, R, 0, Math.PI * 2);
+    ctx.clip();
+
+    // Subtle concentric range rings & crosshair axes
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(cx, cy, R * 0.5, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(cx - R, cy);
+    ctx.lineTo(cx + R, cy);
+    ctx.moveTo(cx, cy - R);
+    ctx.lineTo(cx, cy + R);
+    ctx.stroke();
+
+    // Player-up transform: rotate world deltas so camera forward (-Z rotated by playerYaw) points UP (-Y)
+    const cosY = Math.cos(data.playerYaw);
+    const sinY = Math.sin(data.playerYaw);
+    const toRadar = (dx: number, dz: number): [number, number] => {
+      const right = dx * cosY + dz * sinY;
+      const fwd = dx * sinY - dz * cosY;
+      return [cx + right * scale, cy - fwd * scale];
+    };
+
+    // Building footprints
+    ctx.fillStyle = 'rgba(100, 116, 139, 0.28)';
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.42)';
+    ctx.lineWidth = 1;
+    for (const b of data.buildings) {
+      const hw = b.w * 0.5;
+      const hd = b.d * 0.5;
+      const corners = [
+        toRadar(b.x - hw - data.playerX, b.z - hd - data.playerZ),
+        toRadar(b.x + hw - data.playerX, b.z - hd - data.playerZ),
+        toRadar(b.x + hw - data.playerX, b.z + hd - data.playerZ),
+        toRadar(b.x - hw - data.playerX, b.z + hd - data.playerZ),
+      ];
+      ctx.beginPath();
+      ctx.moveTo(corners[0][0], corners[0][1]);
+      for (let i = 1; i < 4; i++) ctx.lineTo(corners[i][0], corners[i][1]);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Blips & guard vision wedges
+    for (const blip of data.blips) {
+      const [rx, ry] = toRadar(blip.dx, blip.dz);
+      if (Math.hypot(rx - cx, ry - cy) > R + 4) continue;
+
+      if (
+        (blip.kind === 'guard' || blip.kind === 'sniper' || blip.kind === 'nemesis') &&
+        blip.yaw !== undefined
+      ) {
+        // Guard forward in world: (sin(yaw), cos(yaw))
+        const gfx = Math.sin(blip.yaw);
+        const gfz = Math.cos(blip.yaw);
+        const rRight = gfx * cosY + gfz * sinY;
+        const rFwd = gfx * sinY - gfz * cosY;
+        const screenAngle = Math.atan2(-rFwd, rRight);
+        const coneLen = (blip.kind === 'sniper' ? 13 : 9.5) * scale;
+        const coneHalf = blip.kind === 'sniper' ? 0.34 : 0.48;
+        ctx.fillStyle = blip.alerted
+          ? 'rgba(239, 68, 68, 0.36)'
+          : blip.suspicious
+            ? 'rgba(245, 158, 11, 0.32)'
+            : 'rgba(253, 224, 71, 0.16)';
+        ctx.beginPath();
+        ctx.moveTo(rx, ry);
+        ctx.arc(rx, ry, coneLen, screenAngle - coneHalf, screenAngle + coneHalf);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      let color = '#f87171';
+      let rad = 3.1;
+      if (blip.kind === 'civilian') {
+        color = '#34d399';
+        rad = 2.6;
+      } else if (blip.kind === 'sniper') {
+        color = '#fb923c';
+        rad = 3.4;
+      } else if (blip.kind === 'nemesis') {
+        color = '#ef4444';
+        rad = 4.2;
+      } else if (blip.kind === 'normie') {
+        color = '#4ade80';
+        rad = 2.4;
+      } else if (blip.kind === 'crawler') {
+        color = '#38bdf8';
+        rad = 2.4;
+      } else if (blip.kind === 'brute') {
+        color = '#f97316';
+        rad = 3.0;
+      } else if (blip.kind === 'alarm') {
+        color = '#fbbf24';
+        rad = 2.8;
+      } else if (blip.kind === 'cache') {
+        color = '#6ee7b7';
+        rad = 2.8;
+      } else if (blip.kind === 'beacon') {
+        color = '#38bdf8';
+        rad = 4.0;
+      }
+
+      if (blip.kind === 'beacon') {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(rx, ry, 5.2, 0, Math.PI * 2);
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(rx, ry, rad, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Player FOV fan & center emerald arrow pointing UP
+    ctx.fillStyle = 'rgba(52, 211, 153, 0.14)';
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.arc(cx, cy, R * 0.44, -Math.PI * 0.5 - 0.55, -Math.PI * 0.5 + 0.55);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#34d399';
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - 5.5);
+    ctx.lineTo(cx - 3.8, cy + 4.2);
+    ctx.lineTo(cx, cy + 2.0);
+    ctx.lineTo(cx + 3.8, cy + 4.2);
+    ctx.closePath();
+    ctx.fill();
+
+    // True rotating North marker on the radar rim (world North = (0, -1))
+    const nx = cx - sinY * (R - 9);
+    const ny = cy - cosY * (R - 9);
+    ctx.fillStyle = 'rgba(7, 12, 22, 0.88)';
+    ctx.beginPath();
+    ctx.arc(nx, ny, 6.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = '900 8.5px ui-sans-serif, system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('N', nx, ny + 0.5);
+
+    ctx.restore();
   }
 
   public dispose(): void {
@@ -598,6 +815,9 @@ export class RaidHUD {
     return `
       <div class="az-screen-flash" data-el="screen-flash"></div>
       <div class="az-crouch-vignette" data-el="crouch-vignette"></div>
+      <div class="az-radar-wrap az-hidden" data-el="radar-wrap" aria-hidden="true">
+        <canvas class="az-radar-canvas" data-el="radar-canvas" width="144" height="144"></canvas>
+      </div>
       <div class="az-fp-center az-hidden" data-el="fp-center" aria-hidden="true">
         <div class="az-crosshair" data-el="crosshair">
           <span class="az-ch-tick az-ch-t"></span>
@@ -613,12 +833,18 @@ export class RaidHUD {
           <span class="az-hm-t"></span>
         </div>
         <div class="az-bite-brackets" data-el="bite-brackets"></div>
+        <div class="az-awareness-arc-wrap" data-el="awareness-arc">
+          <svg viewBox="0 0 140 140" width="140" height="140" aria-hidden="true">
+            <path data-el="awareness-path" d="M 46 22 A 54 54 0 0 1 94 22" fill="none" stroke="#f59e0b" stroke-width="4" stroke-linecap="round"></path>
+          </svg>
+        </div>
         <div class="az-dmg-arc-wrap" data-el="dmg-arc">
           <svg viewBox="0 0 180 180" width="180" height="180" aria-hidden="true">
             <path d="M 52 24 A 76 76 0 0 1 128 24" fill="none" stroke="rgba(239,68,68,0.88)" stroke-width="6" stroke-linecap="round"></path>
           </svg>
         </div>
       </div>
+      <div class="az-callout az-hidden" data-el="callout"></div>
       <div class="az-center-prompt az-hidden" data-el="center-prompt"></div>
       <div data-el="chrome">
         <div class="az-hud-top">

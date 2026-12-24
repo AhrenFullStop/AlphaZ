@@ -132,6 +132,7 @@ export class NightSkyDome {
   private elapsed = 0;
   private nextFlashTimer = 14 + Math.random() * 14;
   private flash = 0;
+  private flashTriggered = false;
 
   constructor(scene: THREE.Scene) {
     this.geo = new THREE.BoxGeometry(2, 2, 2);
@@ -164,6 +165,12 @@ export class NightSkyDome {
     return this.flash;
   }
 
+  public consumeFlashTrigger(): boolean {
+    if (!this.flashTriggered) return false;
+    this.flashTriggered = false;
+    return true;
+  }
+
   public update(dt: number): void {
     this.elapsed += dt;
     this.mat.uniforms.uTime.value = this.elapsed;
@@ -171,7 +178,8 @@ export class NightSkyDome {
     this.nextFlashTimer -= dt;
     if (this.nextFlashTimer <= 0) {
       this.flash = 0.55 + Math.random() * 0.45;
-      this.nextFlashTimer = 18 + Math.random() * 16;
+      this.flashTriggered = true;
+      this.nextFlashTimer = 22 + Math.random() * 18;
       const az = (Math.random() - 0.5) * Math.PI * 1.4;
       this.mat.uniforms.uFlashDir.value
         .set(Math.sin(az) * 0.85, 0.28 + Math.random() * 0.22, -Math.cos(az) * 0.85)

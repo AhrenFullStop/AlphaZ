@@ -49,8 +49,11 @@ import type {
   MissionHUDState,
   MissionPhase,
   ObstacleDef,
+  RadarBlip,
+  RadarSnapshot,
   SaveState,
   ScannedIntelPin,
+  TacticalCallout,
   Vec2,
   WeaponId,
   ZombieClass,
@@ -150,6 +153,7 @@ interface HumanEntity {
   state: 'patrol' | 'investigate' | 'combat' | 'panic' | 'injured' | 'escaping' | 'infected' | 'dead';
   infectedDowned?: boolean;
   infectedIsCrawler?: boolean;
+  bodyDiscovered?: boolean;
   investigatePos: THREE.Vector3 | null;
   investigateTimer: number;
   fireCooldown: number;
@@ -455,6 +459,15 @@ export class LevelSession {
   private lastHitAngle: number | null = null;
   private lastHitTimer = 0;
   private hitMarkerTimer = 0;
+  private hitMarkerHeadshot = false;
+  private awarenessAngle: number | null = null;
+  private awarenessLevel = 0;
+  private heartbeatTimer = 0;
+  private activeCallout: TacticalCallout | null = null;
+  private calloutTimer = 0;
+  private calloutSeq = 0;
+  private commandBeaconPos: THREE.Vector3 | null = null;
+  private commandBeaconTimer = 0;
   private aimAssistActive = false;
   private lastTouchMode = false;
   private outpostCaptured = false;
@@ -670,31 +683,99 @@ export class LevelSession {
     curbE.position.x = halfW;
     this.envGroup.add(curbN, curbS, curbW, curbE);
 
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x241c17, roughness: 0.95 });
-    const foliageMat = new THREE.MeshStandardMaterial({ color: 0x11241d, roughness: 0.9 });
-    const trunkGeo = new THREE.CylinderGeometry(0.18, 0.28, 1.8, 6);
-    const coneGeo = new THREE.ConeGeometry(1.6, 4.4, 6);
+    // Layered 2-tier nocturnal pine treeline + distant valley mountain silhouettes
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x221a15, roughness: 0.95 });
+    const foliageMat1 = new THREE.MeshStandardMaterial({ color: 0x10221c, roughness: 0.92 });
+    const foliageMat2 = new THREE.MeshStandardMaterial({ color: 0x173026, roughness: 0.88 });
+    const trunkGeo = new THREE.CylinderGeometry(0.18, 0.30, 2.2, 6);
+    const lowerConeGeo = new THREE.ConeGeometry(2.1, 4.4, 7);
+    const upperConeGeo = new THREE.ConeGeometry(1.45, 3.6, 7);
 
-    const addTree = (tx: number, tz: number, sc: number) => {
+    const addTree = (tx: number, tz: number, sc: number, rot: number) => {
       const t = new THREE.Group();
       t.position.set(tx, 0, tz);
+      t.rotation.y = rot;
       t.scale.setScalar(sc);
       const trunk = new THREE.Mesh(trunkGeo, trunkMat);
-      trunk.position.y = 0.9;
-      const crown = new THREE.Mesh(coneGeo, foliageMat);
-      crown.position.y = 3.2;
-      t.add(trunk, crown);
+      trunk.position.y = 1.1;
+      const lower = new THREE.Mesh(lowerConeGeo, foliageMat1);
+      lower.position.y = 3.4;
+      const upper = new THREE.Mesh(upperConeGeo, foliageMat2);
+      upper.position.y = 5.6;
+      t.add(trunk, lower, upper);
       this.envGroup.add(t);
     };
 
-    const step = 8.5;
-    for (let x = -halfW - 4; x <= halfW + 4; x += step) {
-      addTree(x + ((Math.abs(x) * 13) % 3) - 1.5, -halfD - 4.5, 0.9 + ((Math.abs(x) * 7) % 5) * 0.08);
-      addTree(x + ((Math.abs(x) * 11) % 3) - 1.5, halfD + 5.0, 0.85 + ((Math.abs(x) * 5) % 4) * 0.08);
+    const step = 7.5;
+    for (let x = -halfW - 6; x <= halfW + 6; x += step) {
+      const h1 = 0.95 + ((Math.abs(x * 7) % 5) * 0.12);
+      const h2 = 0.9 + ((Math.abs(x * 5) % 4) * 0.14);
+      addTree(x + ((Math.abs(x) * 13) % 3) - 1.5, -halfD - 4.5, h1, x * 0.7);
+      addTree(x + ((Math.abs(x) * 9) % 4) - 2.0, -halfD - 11.5, h1 * 1.32, x * 1.1);
+      addTree(x + ((Math.abs(x) * 11) % 3) - 1.5, halfD + 5.2, h2, x * 0.9);
     }
     for (let z = -halfD; z <= halfD; z += step) {
-      addTree(-halfW - 4.6, z, 0.95 + ((Math.abs(z) * 3) % 4) * 0.08);
-      addTree(halfW + 4.6, z, 0.9 + ((Math.abs(z) * 5) % 4) * 0.08);
+      const h3 = 1.0 + ((Math.abs(z * 3) % 4) * 0.13);
+      addTree(-halfW - 4.6, z, h3, z * 0.5);
+      addTree(-halfW - 11.2, z + 2.4, h3 * 1.28, z * 1.3);
+      addTree(halfW + 4.6, z, h3, z * 0.8);
+      addTree(halfW + 11.2, z - 2.2, h3 * 1.25, z * 1.7);
+    }
+
+    // Distant dark Pacific Northwest mountain ridge silhouette ring
+    const ridgeMat = new THREE.MeshBasicMaterial({
+      color: 0x0c1624,
+      fog: true,
+      side: THREE.DoubleSide,
+    });
+    const ridgeR = Math.max(mapWidth, mapDepth) * 0.92 + 28;
+    const ridgeSegs = 48;
+    const ridgeGeo = new THREE.CylinderGeometry(ridgeR, ridgeR, 28, ridgeSegs, 1, true);
+    const rPos = ridgeGeo.getAttribute('position') as THREE.BufferAttribute;
+    for (let i = 0; i < rPos.count; i++) {
+      const y = rPos.getY(i);
+      if (y > 0) {
+        const ang = Math.atan2(rPos.getZ(i), rPos.getX(i));
+        const peak =
+          8 +
+          Math.sin(ang * 5.0) * 6.5 +
+          Math.cos(ang * 11.0 + 1.2) * 3.8 +
+          Math.sin(ang * 19.0) * 2.1;
+        rPos.setY(i, peak);
+      } else {
+        rPos.setY(i, -4);
+      }
+    }
+    rPos.needsUpdate = true;
+    const ridgeMesh = new THREE.Mesh(ridgeGeo, ridgeMat);
+    ridgeMesh.position.y = 2;
+    this.envGroup.add(ridgeMesh);
+
+    // Faded yellow highway approach dashes & white checkpoint stop-bar
+    const paintYellowMat = new THREE.MeshBasicMaterial({
+      color: 0xd9a22b,
+      transparent: true,
+      opacity: 0.44,
+      depthWrite: false,
+    });
+    const paintWhiteMat = new THREE.MeshBasicMaterial({
+      color: 0xcbd5e1,
+      transparent: true,
+      opacity: 0.36,
+      depthWrite: false,
+    });
+    const stopZ = this.level.compoundBounds.maxZ + 2.2;
+    const stopBar = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 0.42), paintWhiteMat);
+    stopBar.rotation.x = -Math.PI / 2;
+    stopBar.position.set(0, 0.025, stopZ);
+    this.envGroup.add(stopBar);
+
+    const dashGeo = new THREE.PlaneGeometry(0.24, 2.2);
+    for (let dz = stopZ + 2.8; dz < halfD - 1.5; dz += 4.2) {
+      const dash = new THREE.Mesh(dashGeo, paintYellowMat);
+      dash.rotation.x = -Math.PI / 2;
+      dash.position.set(0, 0.022, dz);
+      this.envGroup.add(dash);
     }
 
     // 3. Blueprint tactical grid plane
@@ -819,6 +900,14 @@ export class LevelSession {
     this.lastHitAngle = null;
     this.lastHitTimer = 0;
     this.hitMarkerTimer = 0;
+    this.hitMarkerHeadshot = false;
+    this.awarenessAngle = null;
+    this.awarenessLevel = 0;
+    this.heartbeatTimer = 0;
+    this.activeCallout = null;
+    this.calloutTimer = 0;
+    this.commandBeaconPos = null;
+    this.commandBeaconTimer = 0;
     this.aimAssistActive = false;
     this.fpsViewmodel?.setWeapon(this.equippedWeapon);
     this.risenRecruitsCount = 0;
@@ -879,7 +968,11 @@ export class LevelSession {
       const sweepCenter = Math.atan2(-def.x, -def.z);
 
       if (def.kind === 'watchtower' && handle.spotlightPivot) {
-        spotlightCone = this.lighting.createFlashlightCone(14.5, 22, 0xfde047);
+        spotlightCone = this.lighting.createFlashlightCone(14.5, 22, 0xffe08a, {
+          verticalScale: 0.42,
+          maxBeamAngleDeg: 14,
+          opacity: 0.14,
+        });
         spotlightCone.mesh.position.set(0, 0, Math.max(2.0, def.d) * 0.44 + 0.18);
         spotlightCone.mesh.rotation.x = 0.42;
         handle.spotlightPivot.add(spotlightCone.mesh);
@@ -916,7 +1009,11 @@ export class LevelSession {
       const ventObs = this.obstacles.find((o) => o.def.kind === 'vent');
       if (ventObs) {
         const lightPos = new THREE.Vector3(ventObs.def.x, 5.2, ventObs.def.z);
-        const cone = this.lighting.createFlashlightCone(6.5, 28, 0xfef08a);
+        const cone = this.lighting.createFlashlightCone(6.5, 28, 0xfef08a, {
+          verticalScale: 0.72,
+          maxBeamAngleDeg: 18,
+          opacity: 0.13,
+        });
         cone.mesh.position.copy(lightPos);
         cone.mesh.rotation.x = Math.PI * 0.5;
         this.obstacleGroup.add(cone.mesh);
@@ -1084,9 +1181,15 @@ export class LevelSession {
         : def.archetype === 'nemesis_mara'
           ? 0xf59e0b
           : 0xfde047;
-    const cone = this.lighting.createFlashlightCone(visionRange, halfAngleDeg, coneColor);
+    const isElevatedHuman = Boolean(def.watchtowerId || def.rooftopBuildingId);
+    const cone = this.lighting.createFlashlightCone(visionRange, halfAngleDeg, coneColor, {
+      verticalScale: isElevatedHuman ? 0.32 : 0.20,
+      maxBeamAngleDeg: isElevatedHuman ? 11 : 13,
+      opacity: isElevatedHuman ? 0.12 : 0.14,
+      groundOffsetY: isElevatedHuman ? null : -1.16,
+    });
     cone.mesh.position.set(0, 1.25, 0.35);
-    cone.mesh.rotation.x = 0.08;
+    cone.mesh.rotation.x = isElevatedHuman ? 0.22 : 0.05;
     rig.group.add(cone.mesh);
 
     let yPos = 0;
@@ -1807,6 +1910,126 @@ export class LevelSession {
   // Raid Controls: Go-Codes, Rally/Charge, Pause, Crouch/Sprint/Dive, Actions
   // =========================================================================
 
+  private pushCallout(
+    text: string,
+    tone: TacticalCallout['tone'] = 'emerald',
+    duration = 1.85
+  ): void {
+    this.calloutSeq += 1;
+    this.activeCallout = { id: this.calloutSeq, text, tone };
+    this.calloutTimer = duration;
+  }
+
+  private computeRelativeAngle(fromWorldPos: THREE.Vector3): number | null {
+    const dx = fromWorldPos.x - this.alphaPos.x;
+    const dz = fromWorldPos.z - this.alphaPos.z;
+    const len = Math.hypot(dx, dz);
+    if (len < 0.05) return null;
+    const yaw = this.cameraRig.getForwardYaw();
+    const fx = Math.sin(yaw);
+    const fz = -Math.cos(yaw);
+    const rx = Math.cos(yaw);
+    const rz = Math.sin(yaw);
+    const lr = (dx * rx + dz * rz) / len;
+    const lf = (dx * fx + dz * fz) / len;
+    return Math.atan2(lr, lf);
+  }
+
+  private findCrosshairPingTarget(): {
+    pos: THREE.Vector3;
+    human?: HumanEntity;
+    obstacle?: ObstacleRuntime;
+    label: string;
+  } | null {
+    if (!this.cameraRig.isFirstPersonActive(this.phase)) return null;
+    const eye = new THREE.Vector3(
+      this.alphaPos.x,
+      this.alphaPos.y + this.cameraRig.getEyeHeight(),
+      this.alphaPos.z
+    );
+    const fwd = this.cameraRig.getForwardVector(new THREE.Vector3());
+
+    // 1. Check living humans within 32m & tight angle of FP crosshair
+    let bestHuman: HumanEntity | null = null;
+    let bestScore = Infinity;
+    for (const h of this.humans) {
+      if (!h.alive) continue;
+      const toH = new THREE.Vector3(h.pos.x - eye.x, h.pos.y + 1.15 - eye.y, h.pos.z - eye.z);
+      const dist = toH.length();
+      if (dist > 32 || dist < 1.2) continue;
+      toH.divideScalar(dist);
+      const dot = fwd.dot(toH);
+      if (dot < Math.cos(THREE.MathUtils.degToRad(11))) continue;
+      if (!this.hasClearLOS(this.alphaPos, h.pos, false)) continue;
+      const score = (1 - dot) * 40 + dist * 0.15;
+      if (score < bestScore) {
+        bestScore = score;
+        bestHuman = h;
+      }
+    }
+    if (bestHuman) {
+      return {
+        pos: new THREE.Vector3(bestHuman.pos.x, bestHuman.pos.y, bestHuman.pos.z),
+        human: bestHuman,
+        label: bestHuman.name.toUpperCase(),
+      };
+    }
+
+    // 2. Check tactical breachable/sabotage obstacles under crosshair
+    let bestObs: ObstacleRuntime | null = null;
+    let bestObsScore = Infinity;
+    for (const obs of this.obstacles) {
+      if (obs.destroyed) continue;
+      const k = obs.def.kind;
+      if (
+        k !== 'wall_wood_weak' &&
+        k !== 'gate' &&
+        k !== 'alarm_post' &&
+        k !== 'generator' &&
+        k !== 'vent'
+      ) {
+        continue;
+      }
+      if (k === 'gate' && obs.isOpen) continue;
+      if (k === 'alarm_post' && !obs.alarmActive) continue;
+      const toO = new THREE.Vector3(obs.def.x - eye.x, Math.max(0.9, obs.def.h * 0.45) - eye.y, obs.def.z - eye.z);
+      const dist = toO.length();
+      if (dist > 30 || dist < 1.5) continue;
+      toO.divideScalar(dist);
+      const dot = fwd.dot(toO);
+      if (dot < Math.cos(THREE.MathUtils.degToRad(10))) continue;
+      const score = (1 - dot) * 40 + dist * 0.15;
+      if (score < bestObsScore) {
+        bestObsScore = score;
+        bestObs = obs;
+      }
+    }
+    if (bestObs) {
+      return {
+        pos: new THREE.Vector3(bestObs.def.x, 0, bestObs.def.z),
+        obstacle: bestObs,
+        label: (bestObs.def.tagLabel || bestObs.def.kind).toUpperCase(),
+      };
+    }
+
+    // 3. Fallback: intersect forward ray with ground plane (clamped inside map)
+    const groundDist = fwd.y < -0.05 ? Math.min(26, Math.max(4, -eye.y / fwd.y)) : 14;
+    const gx = THREE.MathUtils.clamp(
+      eye.x + fwd.x * groundDist,
+      -this.level.mapWidth * 0.46,
+      this.level.mapWidth * 0.46
+    );
+    const gz = THREE.MathUtils.clamp(
+      eye.z + fwd.z * groundDist,
+      -this.level.mapDepth * 0.46,
+      this.level.mapDepth * 0.46
+    );
+    return {
+      pos: new THREE.Vector3(gx, 0, gz),
+      label: 'PINGED ZONE',
+    };
+  }
+
   public triggerGoA(): void {
     if (this.phase !== 'raid' && this.phase !== 'tactical_pause' && this.phase !== 'scout') return;
     if (!this.goAFired) {
@@ -1814,7 +2037,10 @@ export class LevelSession {
     } else {
       // RALLY active zombies (including freshly turned Normies in Mission 1!) to Alpha Z
       sound.playClick();
-      this.effects.spawnLureRipple(this.alphaPos);
+      sound.playHordeRoar();
+      this.effects.spawnCommandBeacon(this.alphaPos, 0x38bdf8);
+      this.commandBeaconPos = this.alphaPos.clone();
+      this.commandBeaconTimer = 4.0;
       for (const z of this.zombies) {
         if (!z.alive || !z.active) continue;
         z.orderTarget = new THREE.Vector3(this.alphaPos.x, 0, this.alphaPos.z);
@@ -1822,6 +2048,7 @@ export class LevelSession {
         z.path = [];
         z.frenzyTimer = Math.max(z.frenzyTimer, 2.5);
       }
+      this.pushCallout('HORDE RALLY ON YOU', 'cyan', 1.9);
       this.triggerBark('ALPHA Z', 'Rally on me!', 'alpha', 2.0);
       this.emitHUD();
     }
@@ -1832,19 +2059,44 @@ export class LevelSession {
     if (!this.goBFired) {
       this.releaseGoCodeSquad('B');
     } else {
-      // CHARGE nearest living human
+      // First-Person Crosshair Ping CHARGE: send horde straight at what you're aiming at!
       sound.playGoCode();
+      sound.playHordeRoar();
+      const ping = this.findCrosshairPingTarget();
+      if (ping) {
+        this.effects.spawnCommandBeacon(ping.pos, ping.human ? 0xef4444 : 0xf97316);
+        this.commandBeaconPos = ping.pos.clone();
+        this.commandBeaconTimer = 5.5;
+      }
       for (const z of this.zombies) {
         if (!z.alive || !z.active) continue;
-        const nearest = this.findNearestLivingHuman(z.pos, true);
-        if (nearest) {
-          z.orderTarget = new THREE.Vector3(nearest.pos.x, 0, nearest.pos.z);
-          z.aggroHumanId = nearest.id;
+        if (ping) {
+          z.orderTarget = new THREE.Vector3(ping.pos.x, 0, ping.pos.z);
+          z.aggroHumanId = ping.human ? ping.human.id : null;
+          z.targetObstacleId = ping.obstacle ? ping.obstacle.def.id : null;
           z.path = [];
-          z.frenzyTimer = Math.max(z.frenzyTimer, 4.0);
+          z.frenzyTimer = Math.max(z.frenzyTimer, 4.5);
+        } else {
+          const nearest = this.findNearestLivingHuman(z.pos, true);
+          if (nearest) {
+            z.orderTarget = new THREE.Vector3(nearest.pos.x, 0, nearest.pos.z);
+            z.aggroHumanId = nearest.id;
+            z.path = [];
+            z.frenzyTimer = Math.max(z.frenzyTimer, 4.0);
+          }
         }
       }
-      this.triggerBark('ALPHA Z', 'All squads—CHARGE!', 'alpha', 2.0);
+      this.pushCallout(
+        ping ? `CHARGING ${ping.label}` : 'ALL SQUADS CHARGE!',
+        ping?.human ? 'crimson' : 'gold',
+        2.1
+      );
+      this.triggerBark(
+        'ALPHA Z',
+        ping ? `Horde—swarm ${ping.label}!` : 'All squads—CHARGE!',
+        'alpha',
+        2.0
+      );
       this.emitHUD();
     }
   }
@@ -1864,6 +2116,10 @@ export class LevelSession {
     }
 
     sound.playGoCode();
+    if (released.length > 0) {
+      sound.playHordeRoar();
+      this.pushCallout(`GO-CODE ${code} • ${released.length} UNLEASHED`, 'emerald', 2.2);
+    }
 
     if (released.length === 0) {
       this.emitHUD();
@@ -2110,7 +2366,8 @@ export class LevelSession {
       this.alphaPos.x += (dx / horizDist) * pull;
       this.alphaPos.z += (dz / horizDist) * pull;
     }
-    if (this.alphaPos.y > target.pos.y + 0.6) {
+    const wasDropAssassination = this.alphaPos.y > target.pos.y + 0.6;
+    if (wasDropAssassination) {
       // Drop assassination landing dust!
       this.alphaPos.y = target.pos.y;
       this.alphaVelY = 0;
@@ -2119,11 +2376,12 @@ export class LevelSession {
 
     this.alphaAttackTimer = 0.42;
     this.hitstopTimer = 0.075;
-    this.hitMarkerTimer = 0.14;
+    this.hitMarkerTimer = 0.16;
+    this.hitMarkerHeadshot = wasDropAssassination;
     this.fpsViewmodel.triggerBite();
     sound.playBite();
-    this.cameraRig.addPunch(0.6);
-    this.cameraRig.addShake(0.22);
+    this.cameraRig.addPunch(wasDropAssassination ? 0.85 : 0.6);
+    this.cameraRig.addShake(wasDropAssassination ? 0.3 : 0.22);
 
     // Heal Alpha Z +35 HP on bite
     this.alphaHp = Math.min(this.alphaMaxHp, this.alphaHp + 35);
@@ -2135,9 +2393,19 @@ export class LevelSession {
     if (target.injured) {
       // Blast-injured human → Legless Crawler!
       this.convertHumanByBite(target, true);
+      this.pushCallout('CRAWLER INFECTED • +35 HP', 'cyan', 2.0);
     } else if (isCivilian || (isStealth && !isBoss)) {
       // 1-hit instant silent conversion on civilians & unaware/flanked guards/snipers!
       this.convertHumanByBite(target, false);
+      this.pushCallout(
+        wasDropAssassination
+          ? 'DROP ASSASSINATION • +35 HP'
+          : isCivilian
+            ? 'RECRUIT INFECTED • +35 HP'
+            : 'SILENT BITE • +35 HP',
+        wasDropAssassination ? 'cyan' : 'emerald',
+        1.9
+      );
     } else {
       // Front-on alerted combat guard / shotgunner / Nemesis: 48 dmg + floating HP bar + stagger
       target.hp -= 48;
@@ -2145,10 +2413,12 @@ export class LevelSession {
       this.effects.spawnBiteBurst(target.pos, false);
       if (target.hp <= 0) {
         this.convertHumanByBite(target, false);
+        this.pushCallout('DEFENDER INFECTED • +35 HP', 'emerald', 1.9);
       } else {
         target.rig.setHealthBar?.(target.hp / target.maxHp, true);
         this.alertHumanToCombat(target, this.alphaPos);
         this.checkDaleEscapeTrigger(target);
+        this.pushCallout('BITE STAGGER • +35 HP', 'gold', 1.3);
       }
     }
 
@@ -2189,6 +2459,27 @@ export class LevelSession {
 
     const aimTarget = forcedTarget ?? this.findShootAssistTarget(range);
 
+    // Check FP precision headshot alignment before snapping facing yaw
+    let isHeadshot = false;
+    if (aimTarget?.kind === 'human' && aimTarget.human && this.cameraRig.isFirstPersonActive(this.phase)) {
+      const eye = new THREE.Vector3(
+        this.alphaPos.x,
+        this.alphaPos.y + this.cameraRig.getEyeHeight(),
+        this.alphaPos.z
+      );
+      const fwd = this.cameraRig.getForwardVector(new THREE.Vector3());
+      const head = new THREE.Vector3(aimTarget.human.pos.x, aimTarget.human.pos.y + 1.54, aimTarget.human.pos.z);
+      const toHead = head.clone().sub(eye);
+      const proj = toHead.dot(fwd);
+      if (proj > 0.5 && proj <= range) {
+        const perpDist = toHead.sub(fwd.clone().multiplyScalar(proj)).length();
+        const headTol = this.isAiming ? 0.42 : 0.30;
+        if (perpDist <= headTol) {
+          isHeadshot = true;
+        }
+      }
+    }
+
     let hitPoint: THREE.Vector3;
     if (aimTarget) {
       this.alphaFacingYaw = Math.atan2(
@@ -2196,7 +2487,7 @@ export class LevelSession {
         aimTarget.pos.z - this.alphaPos.z
       );
       hitPoint = aimTarget.pos.clone();
-      hitPoint.y = aimTarget.kind === 'tower' ? 4.4 : aimTarget.pos.y + 1.15;
+      hitPoint.y = aimTarget.kind === 'tower' ? 4.4 : aimTarget.pos.y + (isHeadshot ? 1.54 : 1.15);
     } else {
       hitPoint = new THREE.Vector3(
         this.alphaPos.x + Math.sin(this.alphaFacingYaw) * range * 0.7,
@@ -2207,11 +2498,13 @@ export class LevelSession {
 
     if (isShotgun) {
       sound.playShotgun();
+      sound.playShellClink();
       this.cameraRig.addShake(0.45);
       this.effects.spawnMuzzleFlash(muzzleFrom, hitPoint, true);
       this.triggerCompoundAlert(this.alphaPos, 'Shotgun blast in the yard! All units converge!');
     } else {
       sound.playPistol();
+      sound.playShellClink();
       this.cameraRig.addShake(0.12);
       this.effects.spawnMuzzleFlash(muzzleFrom, hitPoint, false);
     }
@@ -2219,16 +2512,24 @@ export class LevelSession {
     if (aimTarget) {
       if (aimTarget.kind === 'propane' && aimTarget.obstacle) {
         this.detonatePropane(aimTarget.obstacle);
+        this.pushCallout('PROPANE DETONATED!', 'crimson', 1.8);
       } else if (aimTarget.kind === 'tower' && aimTarget.obstacle) {
         this.disableWatchtower(aimTarget.obstacle, 'Someone shot out the tower lamp! Coming down!');
+        this.pushCallout('WATCHTOWER BLACKED OUT', 'cyan', 1.9);
       } else if (aimTarget.kind === 'wood' && aimTarget.obstacle && isShotgun) {
         this.damageBreakableObstacle(aimTarget.obstacle, 90);
       } else if (aimTarget.kind === 'human' && aimTarget.human) {
         const h = aimTarget.human;
-        this.hitMarkerTimer = 0.14;
-        const dmg = isShotgun ? 72 : 62;
+        this.hitMarkerTimer = isHeadshot ? 0.24 : 0.14;
+        this.hitMarkerHeadshot = isHeadshot;
+        const baseDmg = isShotgun ? 72 : 62;
+        const dmg = isHeadshot ? Math.round(baseDmg * 2.2) : baseDmg;
+        if (isHeadshot) {
+          sound.playHeadshot();
+          this.pushCallout(isShotgun ? 'CRITICAL BLAST!' : 'SILENT HEADSHOT!', 'gold', 1.8);
+        }
         if (isShotgun) {
-          if (!h.injured && h.hp - dmg <= 38 && h.def.archetype !== 'nemesis_mara') {
+          if (!isHeadshot && !h.injured && h.hp - dmg <= 38 && h.def.archetype !== 'nemesis_mara') {
             this.injureHumanFromBlast(h);
           } else {
             this.damageHumanByGunfire(h, dmg);
@@ -2255,16 +2556,23 @@ export class LevelSession {
     this.fpsViewmodel.triggerLure();
 
     const camYaw = this.cameraRig.getForwardYaw();
+    const camPitch = this.cameraRig.getPitch();
     const fx = Math.sin(camYaw);
     const fz = -Math.cos(camYaw);
+    const throwDist = THREE.MathUtils.clamp(6.8 + camPitch * 6.5, 4.2, 11.5);
     const tossPos = new THREE.Vector3(
-      THREE.MathUtils.clamp(this.alphaPos.x + fx * 5.8, -this.level.mapWidth * 0.47, this.level.mapWidth * 0.47),
+      THREE.MathUtils.clamp(this.alphaPos.x + fx * throwDist, -this.level.mapWidth * 0.47, this.level.mapWidth * 0.47),
       0,
-      THREE.MathUtils.clamp(this.alphaPos.z + fz * 5.8, -this.level.mapDepth * 0.47, this.level.mapDepth * 0.47)
+      THREE.MathUtils.clamp(this.alphaPos.z + fz * throwDist, -this.level.mapDepth * 0.47, this.level.mapDepth * 0.47)
+    );
+    const handPos = new THREE.Vector3(
+      this.alphaPos.x + fx * 0.45,
+      this.alphaPos.y + this.cameraRig.getEyeHeight() - 0.22,
+      this.alphaPos.z + fz * 0.45
     );
 
     sound.playLure();
-    this.effects.spawnLureRipple(tossPos);
+    this.effects.spawnLureThrow(handPos, tossPos);
 
     let closest: HumanEntity | null = null;
     let closestDist = 14.5;
@@ -2560,7 +2868,18 @@ export class LevelSession {
       this.lastHitTimer = Math.max(0, this.lastHitTimer - rawDt);
       if (this.lastHitTimer <= 0) this.lastHitAngle = null;
     }
-    if (this.hitMarkerTimer > 0) this.hitMarkerTimer = Math.max(0, this.hitMarkerTimer - rawDt);
+    if (this.hitMarkerTimer > 0) {
+      this.hitMarkerTimer = Math.max(0, this.hitMarkerTimer - rawDt);
+      if (this.hitMarkerTimer <= 0) this.hitMarkerHeadshot = false;
+    }
+    if (this.calloutTimer > 0) {
+      this.calloutTimer = Math.max(0, this.calloutTimer - rawDt);
+      if (this.calloutTimer <= 0) this.activeCallout = null;
+    }
+    if (this.commandBeaconTimer > 0) {
+      this.commandBeaconTimer = Math.max(0, this.commandBeaconTimer - rawDt);
+      if (this.commandBeaconTimer <= 0) this.commandBeaconPos = null;
+    }
     this.lastTouchMode = Boolean(input.touchMode);
 
     if (this.victoryDelayTimer > 0) {
@@ -2751,6 +3070,11 @@ export class LevelSession {
       const camFwdYaw = this.cameraRig.getForwardYaw();
       this.alphaFacingYaw = Math.atan2(Math.sin(camFwdYaw), -Math.cos(camFwdYaw));
     }
+    this.fpsViewmodel.setStealthState(
+      this.globalSuspicion,
+      this.inShadow,
+      this.baseAlerted || this.alarmTriggered
+    );
     this.fpsViewmodel.update(
       rawDt,
       this.lastMoveMag * (this.isSprinting ? 7.6 : this.isCrouching ? 4.4 : 5.6),
@@ -3510,6 +3834,7 @@ export class LevelSession {
       this.navGrid.markDirty();
       this.cameraRig.addShake(0.38);
       if (obs.def.kind === 'wall_wood_weak') {
+        this.pushCallout('WALL BREACHED!', 'gold', 2.0);
         this.triggerBark('ALPHA Z', 'Wall down! Pour through the breach!', 'alpha', 2.8);
       }
     }
@@ -3942,6 +4267,25 @@ export class LevelSession {
         }
       }
 
+      if (h.state === 'patrol' && h.suspicion < 0.35) {
+        // Emergent Body Discovery: patrolling guards react if they sweep across a downed/infected teammate!
+        for (const body of this.humans) {
+          if (body.alive || body.bodyDiscovered || !body.infectedDowned) continue;
+          const bDist = h.pos.distanceTo(body.pos);
+          if (bDist < 9.5 && this.canHumanSeePoint(h, body.pos, true)) {
+            body.bodyDiscovered = true;
+            h.state = 'investigate';
+            h.investigatePos = new THREE.Vector3(body.pos.x, 0, body.pos.z);
+            h.investigateTimer = 6.0;
+            h.path = [];
+            h.suspicion = Math.max(h.suspicion, 0.48);
+            this.triggerBark(h.name.toUpperCase(), 'Man down! Check the shadows!', 'human', 3.2);
+            this.pushCallout('BODY DISCOVERED!', 'crimson', 1.9);
+            break;
+          }
+        }
+      }
+
       if (h.def.archetype === 'sniper') {
         this.updateSniperLaser(h, h.visionRange);
       }
@@ -3950,6 +4294,35 @@ export class LevelSession {
       const anim: RigAnimState =
         h.attackAnimTimer > 0 ? 'attack' : moveSpeed > 0.15 ? 'move' : 'idle';
       h.rig.update(dt, moveSpeed, anim, this.animTime);
+    }
+
+    // Track spotting guard with highest suspicion for the FP Stealth Awareness Direction Arc
+    let topSpotter: HumanEntity | null = null;
+    let topSusp = 0.08;
+    for (const h of this.humans) {
+      if (!h.alive) continue;
+      if (h.suspicion > topSusp) {
+        topSusp = h.suspicion;
+        topSpotter = h;
+      }
+    }
+    if (topSpotter && !this.outpostCaptured) {
+      this.awarenessLevel = Math.min(1, topSusp);
+      this.awarenessAngle = this.computeRelativeAngle(topSpotter.pos);
+    } else {
+      this.awarenessLevel = 0;
+      this.awarenessAngle = null;
+    }
+
+    // Subtle tension heartbeat pulse when stealth suspicion climbs high
+    if (maxSuspicion >= 0.45 && !this.baseAlerted && !this.outpostCaptured) {
+      this.heartbeatTimer -= dt;
+      if (this.heartbeatTimer <= 0) {
+        sound.playHeartbeat(maxSuspicion);
+        this.heartbeatTimer = THREE.MathUtils.lerp(0.95, 0.46, (maxSuspicion - 0.45) / 0.55);
+      }
+    } else {
+      this.heartbeatTimer = 0.2;
     }
 
     this.globalSuspicion = maxSuspicion;
@@ -5449,9 +5822,91 @@ export class LevelSession {
       risenRecruitsCount: this.risenRecruitsCount,
       hitAngle: this.lastHitAngle,
       hitMarkerActive: this.hitMarkerTimer > 0,
+      hitMarkerHeadshot: this.hitMarkerHeadshot,
+      awarenessAngle: this.awarenessAngle,
+      awarenessLevel: this.awarenessLevel,
+      callout: this.activeCallout ? { ...this.activeCallout } : null,
+      radarData: this.cameraRig.isFirstPersonActive(this.phase) ? this.buildRadarSnapshot() : null,
       isFirstPerson: this.cameraRig.isFirstPersonActive(this.phase),
       pointerLocked: typeof document !== 'undefined' && Boolean(document.pointerLockElement),
       aimAssistActive: this.aimAssistActive,
+    };
+  }
+
+  private buildRadarSnapshot(): RadarSnapshot {
+    const range = 28;
+    const rangeSq = (range + 4) * (range + 4);
+    const px = this.alphaPos.x;
+    const pz = this.alphaPos.z;
+    const blips: RadarBlip[] = [];
+
+    for (const h of this.humans) {
+      if (!h.alive) continue;
+      const dx = h.pos.x - px;
+      const dz = h.pos.z - pz;
+      if (dx * dx + dz * dz > rangeSq) continue;
+      const kind: RadarBlip['kind'] =
+        h.def.archetype === 'civilian'
+          ? 'civilian'
+          : h.def.archetype === 'sniper'
+            ? 'sniper'
+            : h.def.archetype === 'nemesis_dale' || h.def.archetype === 'nemesis_mara'
+              ? 'nemesis'
+              : 'guard';
+      blips.push({
+        dx,
+        dz,
+        kind,
+        yaw: h.facingYaw,
+        alerted: h.state === 'combat' || h.suspicion >= 0.72,
+        suspicious: h.suspicion >= 0.18 || h.state === 'investigate',
+      });
+    }
+
+    for (const z of this.zombies) {
+      if (!z.alive || !z.active) continue;
+      const dx = z.pos.x - px;
+      const dz = z.pos.z - pz;
+      if (dx * dx + dz * dz > rangeSq) continue;
+      blips.push({ dx, dz, kind: z.zClass });
+    }
+
+    for (const obs of this.obstacles) {
+      if (obs.destroyed) continue;
+      const dx = obs.def.x - px;
+      const dz = obs.def.z - pz;
+      if (dx * dx + dz * dz > rangeSq) continue;
+      if (obs.def.kind === 'alarm_post' && obs.alarmActive && !this.outpostCaptured) {
+        blips.push({ dx, dz, kind: 'alarm' });
+      } else if (
+        this.outpostCaptured &&
+        (obs.def.kind === 'supply_cache' || obs.def.kind === 'armory') &&
+        !obs.isOpen
+      ) {
+        blips.push({ dx, dz, kind: 'cache' });
+      }
+    }
+
+    if (this.commandBeaconPos && this.commandBeaconTimer > 0) {
+      blips.push({
+        dx: this.commandBeaconPos.x - px,
+        dz: this.commandBeaconPos.z - pz,
+        kind: 'beacon',
+      });
+    }
+
+    return {
+      playerYaw: this.cameraRig.getForwardYaw(),
+      playerX: px,
+      playerZ: pz,
+      range,
+      buildings: this.buildings.map((b) => ({
+        x: b.def.x,
+        z: b.def.z,
+        w: b.def.w,
+        d: b.def.d,
+      })),
+      blips,
     };
   }
 
