@@ -167,6 +167,7 @@ export function wrapWithRiggedGLB(fallback: AnimatedRig, spec: RigVisualSpec): A
       transparent: true,
       opacity: 0.8,
       side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
     infectedGlowRing = new THREE.Mesh(ringGeo, ringMat);

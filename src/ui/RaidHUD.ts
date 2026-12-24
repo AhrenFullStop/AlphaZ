@@ -155,6 +155,10 @@ export class RaidHUD {
   private lastGoAState: boolean | null = null;
   private lastGoBState: boolean | null = null;
   private lastWeaponIcon = '';
+  private lastRadarDrawMs = 0;
+  private lastHpPct = -1;
+  private lastSuspKey = '';
+  private lastEscapeKey = '';
 
   constructor(container: HTMLElement, callbacks: RaidHUDCallbacks) {
     this.container = container;
@@ -319,7 +323,6 @@ export class RaidHUD {
 
     // 1. Top-Left: Stealth Eye, HP, Roof Elevation, Alarm Status, Building Chip
     const susp = Math.max(0, Math.min(1, state.suspicion));
-    this.suspicionArc.style.strokeDashoffset = `${(RING_CIRCUMFERENCE * (1 - susp)).toFixed(2)}`;
     const eyeColor =
       susp >= 0.72
         ? '#ef4444'
@@ -328,16 +331,24 @@ export class RaidHUD {
           : state.inShadow
             ? '#4ade80'
             : '#cbd5e1';
-    this.suspicionArc.style.stroke = susp > 0.04 ? eyeColor : 'transparent';
-    this.eyeGlyph.style.color = eyeColor;
+    const suspKey = `${Math.round(susp * 100)}:${eyeColor}`;
+    if (suspKey !== this.lastSuspKey) {
+      this.lastSuspKey = suspKey;
+      this.suspicionArc.style.strokeDashoffset = `${(RING_CIRCUMFERENCE * (1 - susp)).toFixed(2)}`;
+      this.suspicionArc.style.stroke = susp > 0.04 ? eyeColor : 'transparent';
+      this.eyeGlyph.style.color = eyeColor;
+    }
 
     const hpPct =
       state.alphaMaxHp > 0
-        ? Math.max(0, Math.min(100, (state.alphaHp / state.alphaMaxHp) * 100))
+        ? Math.max(0, Math.min(100, Math.round((state.alphaHp / state.alphaMaxHp) * 100)))
         : 0;
-    this.hpFill.style.width = `${hpPct.toFixed(1)}%`;
-    this.hpFill.style.background =
-      hpPct <= 25 ? 'var(--az-crimson)' : hpPct <= 50 ? 'var(--az-brass)' : 'var(--az-emerald)';
+    if (hpPct !== this.lastHpPct) {
+      this.lastHpPct = hpPct;
+      this.hpFill.style.width = `${hpPct}%`;
+      this.hpFill.style.background =
+        hpPct <= 25 ? 'var(--az-crimson)' : hpPct <= 50 ? 'var(--az-brass)' : 'var(--az-emerald)';
+    }
 
     this.roofBadge.classList.toggle('az-hidden', state.elevationY <= 1.0);
 
@@ -366,34 +377,49 @@ export class RaidHUD {
       this.buildingChip.classList.add('az-hidden');
     }
 
-    // 2. Top-Center: Humans + Civilians + Infected + Horde Dots + Tutorial Hint + Bark
-    this.humansCount.textContent = `${state.humansRemaining}/${state.humansTotal}`;
-    if (state.civiliansRemaining > 0) {
-      this.civCount.textContent = `${state.civiliansRemaining}`;
-      this.civGroup.classList.remove('az-hidden');
-    } else {
+    // 2. Top-Center: Escape Objective OR Humans/Civilians/Infected/Horde Counts
+    const isEscapeMode = state.objectiveMode === 'escape';
+    if (isEscapeMode) {
+      const distM = Math.round(state.escapeDistanceM ?? 0);
+      const escKey = `esc:${distM}`;
+      if (escKey !== this.lastEscapeKey) {
+        this.lastEscapeKey = escKey;
+        this.humansCount.textContent = `ESCAPE • ${distM}m`;
+      }
       this.civGroup.classList.add('az-hidden');
-    }
-
-    const infected = state.infectedDownedCount ?? 0;
-    if (infected > 0 && !isCaptured) {
-      this.infectedCount.textContent = `+${infected}`;
-      this.infectedGroup.classList.remove('az-hidden');
-    } else {
       this.infectedGroup.classList.add('az-hidden');
-    }
-
-    const hordeKey = `${state.totalHordeAlive}:${state.hordeAlive.normie},${state.hordeAlive.crawler},${state.hordeAlive.brute}`;
-    if (hordeKey !== this.lastHordeKey) {
-      this.lastHordeKey = hordeKey;
-      if (state.totalHordeAlive === 0) {
-        this.hordeGroup.innerHTML = `<span style="color:var(--az-cyan);display:flex;">${iconSvg('solo', 14)}</span>`;
+      this.hordeGroup.classList.add('az-hidden');
+    } else {
+      this.lastEscapeKey = '';
+      this.hordeGroup.classList.remove('az-hidden');
+      this.humansCount.textContent = `${state.humansRemaining}/${state.humansTotal}`;
+      if (state.civiliansRemaining > 0) {
+        this.civCount.textContent = `${state.civiliansRemaining}`;
+        this.civGroup.classList.remove('az-hidden');
       } else {
-        this.hordeGroup.innerHTML = THREE_CLASSES.map((cls) => {
-          const n = state.hordeAlive[cls];
-          if (n <= 0) return '';
-          return `<span class="az-count-group az-mono"><span class="az-dot" style="background:${CLASS_COLOR[cls]};"></span>${n}</span>`;
-        }).join('');
+        this.civGroup.classList.add('az-hidden');
+      }
+
+      const infected = state.infectedDownedCount ?? 0;
+      if (infected > 0 && !isCaptured) {
+        this.infectedCount.textContent = `+${infected}`;
+        this.infectedGroup.classList.remove('az-hidden');
+      } else {
+        this.infectedGroup.classList.add('az-hidden');
+      }
+
+      const hordeKey = `${state.totalHordeAlive}:${state.hordeAlive.normie},${state.hordeAlive.crawler},${state.hordeAlive.brute}`;
+      if (hordeKey !== this.lastHordeKey) {
+        this.lastHordeKey = hordeKey;
+        if (state.totalHordeAlive === 0) {
+          this.hordeGroup.innerHTML = `<span style="color:var(--az-cyan);display:flex;">${iconSvg('solo', 14)}</span>`;
+        } else {
+          this.hordeGroup.innerHTML = THREE_CLASSES.map((cls) => {
+            const n = state.hordeAlive[cls];
+            if (n <= 0) return '';
+            return `<span class="az-count-group az-mono"><span class="az-dot" style="background:${CLASS_COLOR[cls]};"></span>${n}</span>`;
+          }).join('');
+        }
       }
     }
 
@@ -486,10 +512,12 @@ export class RaidHUD {
       this.goBPip.classList.toggle('az-hidden', state.goBFired || state.goBCount <= 0);
     }
 
-    // Scan & Lure (Scout) vs Shoot/Weapon (only when armed)
-    this.scanBtn.classList.toggle('az-hidden', !isScout);
-    this.lureBtn.classList.toggle('az-hidden', !isScout);
-    if (!isScout) this.endScanIfActive();
+    // Scan & Lure (Scout + unlocked) vs Shoot/Weapon (only when armed)
+    const showScan = isScout && state.scanUnlocked !== false;
+    const showLure = isScout && state.lureUnlocked !== false;
+    this.scanBtn.classList.toggle('az-hidden', !showScan);
+    this.lureBtn.classList.toggle('az-hidden', !showLure);
+    if (!showScan) this.endScanIfActive();
 
     const hasFirearms = state.unlockedWeapons.some((w) => w !== 'none');
     this.weaponGroup.classList.toggle('az-hidden', !hasFirearms);
@@ -511,7 +539,7 @@ export class RaidHUD {
 
     // Jump & Extract buttons
     this.jumpBtn.classList.toggle('az-pad-cyan', Boolean(state.isJumping));
-    const showExtract = isCaptured || state.outpostCaptured;
+    const showExtract = isCaptured || Boolean(state.outpostCaptured);
     this.mapBtn.classList.toggle('az-hidden', !showExtract);
     this.mapBtn.classList.toggle('az-extract-pulse', showExtract);
 
@@ -522,17 +550,21 @@ export class RaidHUD {
     this.scopeReticle.style.setProperty('--az-lock', lockProg.toFixed(3));
     this.scopeReticle.classList.toggle('az-locked', Boolean(state.aimLocked));
 
-    // First-person diegetic HUD overlays (crosshair, hitmarker, awareness arc, damage arc, radar, callouts)
+    // First-person diegetic HUD overlays
     const isFp = Boolean(state.isFirstPerson) && (isScout || isRaid || isCaptured);
+    const showRadar = isFp && Boolean(state.radarData) && state.radarUnlocked !== false;
     this.crouchVignette.classList.toggle('az-active', isFp && state.isCrouching);
     this.fpCenterWrap.classList.toggle('az-hidden', !isFp);
-    this.radarWrap.classList.toggle('az-hidden', !isFp || !state.radarData);
+    this.radarWrap.classList.toggle('az-hidden', !showRadar);
     if (isFp) {
       this.crosshairEl.classList.toggle('az-hidden', aiming);
       this.crosshairEl.classList.toggle('az-ch-aim', Boolean(state.aimAssistActive));
       this.hitmarkerEl.classList.toggle('az-active', Boolean(state.hitMarkerActive));
       this.hitmarkerEl.classList.toggle('az-hs', Boolean(state.hitMarkerHeadshot));
-      this.biteBracketsEl.classList.toggle('az-active', state.canBite && !isCaptured);
+      this.biteBracketsEl.classList.toggle(
+        'az-active',
+        state.canBite && !isCaptured && state.biteUnlocked !== false
+      );
 
       if (state.hitAngle != null) {
         const deg = (state.hitAngle * 180) / Math.PI;
@@ -555,8 +587,12 @@ export class RaidHUD {
         this.awarenessArcEl.classList.remove('az-active');
       }
 
-      if (state.radarData) {
-        this.drawRadar(state.radarData);
+      if (showRadar && state.radarData) {
+        const now = performance.now();
+        if (now - this.lastRadarDrawMs >= 50) {
+          this.lastRadarDrawMs = now;
+          this.drawRadar(state.radarData);
+        }
       }
     } else {
       this.dmgArcEl.classList.remove('az-active');
@@ -568,8 +604,15 @@ export class RaidHUD {
         this.lastCalloutId = state.callout.id;
         this.calloutEl.className = `az-callout az-callout-${state.callout.tone}`;
         this.calloutEl.textContent = state.callout.text;
-        void this.calloutEl.offsetWidth;
-        this.calloutEl.classList.add('az-callout-pop');
+        // Reflow-free Web Animations API pop
+        this.calloutEl.animate?.(
+          [
+            { opacity: 0, transform: 'translate(-50%, 6px) scale(0.92)' },
+            { opacity: 1, transform: 'translate(-50%, 0) scale(1.03)', offset: 0.25 },
+            { opacity: 1, transform: 'translate(-50%, 0) scale(1)' },
+          ],
+          { duration: 200, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' }
+        );
       }
     } else if (this.lastCalloutId !== -1) {
       this.lastCalloutId = -1;
@@ -597,9 +640,10 @@ export class RaidHUD {
       this.crouchLbl.textContent = crouchMode === 'dive' ? 'DIVE' : 'CROUCH';
     }
 
-    // Big Emerald [BITE] Button (hidden during post-capture free-roam)
-    this.biteBtn.classList.toggle('az-hidden', isCaptured);
-    if (!isCaptured) {
+    // Big Emerald [BITE] Button (hidden during post-capture free-roam or before Predator Instinct unlock)
+    const showBite = !isCaptured && state.biteUnlocked !== false;
+    this.biteBtn.classList.toggle('az-hidden', !showBite);
+    if (showBite) {
       const stealthBite = state.canBite && state.biteIsStealth;
       const combatBite = state.canBite && !state.biteIsStealth;
       this.biteBtn.classList.toggle('az-pad-bite-stealth', stealthBite);
@@ -786,8 +830,12 @@ export class RaidHUD {
 
   private triggerScreenFlash(cls: 'az-dmg-flash' | 'az-heal-flash'): void {
     this.screenFlash.classList.remove('az-dmg-flash', 'az-heal-flash');
-    void this.screenFlash.offsetWidth;
     this.screenFlash.classList.add(cls);
+    this.screenFlash.animate?.([{ opacity: 1 }, { opacity: 0 }], {
+      duration: 240,
+      easing: 'ease-out',
+      fill: 'forwards',
+    });
     if (this.flashTimer !== null) {
       window.clearTimeout(this.flashTimer);
     }

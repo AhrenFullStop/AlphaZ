@@ -7,10 +7,10 @@ export const OPENING_STORY_BEATS: StoryBeat[] = [
   {
     id: 'intro_1',
     speaker: 'Sgt. Cole Mercer',
-    roleTag: 'ALPHA Z • 4TH RECON',
+    roleTag: 'SPECIMEN ZERO • BLOCK B HOLDING',
     portrait: 'cole',
     broll: 'evac_gate',
-    text: "Halcyon strain took my pulse, skipped my brain. My own unit bolted the quarantine gate behind me and airlifted my wife out of the valley.",
+    text: "Halcyon strain took my pulse, left my mind sharp. Vance locked me in Block B as 'Specimen Zero'—weak, sedated, no gear—and airlifted my wife north.",
   },
   {
     id: 'intro_2',
@@ -18,15 +18,15 @@ export const OPENING_STORY_BEATS: StoryBeat[] = [
     roleTag: 'VOICEMAIL • 14 DAYS AGO',
     portrait: 'elena',
     broll: 'valley_outpost',
-    text: "Cole—Major Kess put me on the Sector 2 evacuation manifest. I'm keeping my notes on your partial immunity. Don't do anything reckless.",
+    text: "Cole—Major Kess put me on the Sector 2 evacuation manifest. Get out alive, find Haven Creek, and recover your strength before coming after us.",
   },
   {
     id: 'intro_3',
     speaker: 'Capt. Dale Vance',
-    roleTag: 'RADIO CH. 4 • SUPPLY OFFICER',
+    roleTag: 'PA BROADCAST • BLOCK B',
     portrait: 'dale',
     broll: 'horde_rising',
-    text: "Outpost Zero, stop burning ration crates in the campfire. And if anyone sees a dead NCO in a recon parka, shoot first and file Form 12-B.",
+    text: "Night shift: Specimen Zero is sedated and unarmed. Keep the north fence locked, watch the tower lamp, and nobody file Form 12-B unless he moves.",
   },
 ];
 

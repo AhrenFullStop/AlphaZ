@@ -58,10 +58,14 @@ function createZeroHorde(): HordeCounts {
 
 function createInitialUnlockedFeatures(): UnlockedFeatures {
   return {
+    bite: false,
+    lure: false,
+    scan: false,
+    radar: false,
     lairHub: false,
     blueprintDrops: false,
     mutagenBench: false,
-    explosives: true,
+    explosives: false,
     firearms: false,
   };
 }
@@ -70,9 +74,9 @@ function createInitialState(): SaveState {
   return {
     version: SAVE_VERSION,
     introSeen: false,
-    supplies: 20,
-    mutagen: 10,
-    c4Stock: 1,
+    supplies: 15,
+    mutagen: 5,
+    c4Stock: 0,
     roster: createZeroHorde(),
     upgrades: [],
     unlockedWeapons: ['none'],
@@ -92,7 +96,7 @@ function createInitialState(): SaveState {
       autoSkipCinematics: false,
       invertCameraX: false,
     },
-    lastRadioTicker: 'CH. 4 VANCE: Outpost Zero locked down. Keep your manifests signed.',
+    lastRadioTicker: 'PA BLOCK B: Specimen Zero is sedated and contained. Hold the north fence.',
   };
 }
 
@@ -189,9 +193,18 @@ export class SaveStore {
       };
       mergedAdaptation.activeCounters = computeActiveCounters(mergedAdaptation);
 
+      const rawFeatures: Partial<UnlockedFeatures> = parsed.unlockedFeatures ?? {};
+      const clearedEscape = Boolean(parsed.records?.['r0_escape_pen']?.cleared);
+      const clearedOakridge = Boolean(parsed.records?.['r1_s1_oakridge']?.cleared);
+      const hasLegacyLair = Boolean(rawFeatures.lairHub || clearedEscape || clearedOakridge);
+
       const mergedFeatures: UnlockedFeatures = {
         ...createInitialUnlockedFeatures(),
-        ...(parsed.unlockedFeatures ?? {}),
+        ...rawFeatures,
+        bite: rawFeatures.bite ?? hasLegacyLair,
+        lure: rawFeatures.lure ?? hasLegacyLair,
+        scan: rawFeatures.scan ?? clearedOakridge,
+        radar: rawFeatures.radar ?? clearedOakridge,
       };
 
       return {
@@ -332,12 +345,19 @@ export class SaveStore {
     return upkeep;
   }
 
+  getPlayerRank(state?: SaveState): number {
+    const s = state ?? this.state;
+    const clearedCount = Object.values(s.records).filter((r) => r?.cleared).length;
+    if (clearedCount === 0) return 0;
+    return Math.min(6, clearedCount + Math.floor(s.upgrades.length / 2));
+  }
+
   /**
-   * Strictly sequential campaign unlocks so the War Table starts clean and uncluttered:
-   * - Mission 1 (Outpost Zero) is always unlocked.
-   * - Region 1 Straggler Hunts unlock after clearing Mission 1.
-   * - Region 2 Straggler Hunt unlocks after clearing Mission 3.
-   * - Campaign strongholds unlock strictly one-by-one as the previous stronghold is cleared.
+   * Strictly sequential campaign unlocks so the Ops Map starts clean and uncluttered:
+   * - Mission 0 (Block B Escape) is always unlocked.
+   * - Region 1 Straggler Hunts unlock after clearing Mission 1 (Outpost Zero).
+   * - Region 2 Straggler Hunt unlocks after clearing Mission 3 (Pinecrest).
+   * - Campaign strongholds unlock strictly one-by-one as the previous node is cleared.
    */
   isStrongholdUnlocked(levelId: string): boolean {
     const level = getLevelById(levelId);
@@ -350,7 +370,7 @@ export class SaveStore {
       return Boolean(this.state.records['r1_s3_pinecrest_hoa']?.cleared);
     }
 
-    if (level.order <= 1) return true;
+    if (level.order <= 0) return true;
     const prevLevel = CAMPAIGN_LEVELS.find((lvl) => lvl.order === level.order - 1);
     if (!prevLevel) return true;
     return Boolean(this.state.records[prevLevel.id]?.cleared);
@@ -549,21 +569,35 @@ export class SaveStore {
       };
     }
 
-    // Progressive Feature Unlocks!
+    // Progressive Feature Unlocks — each mechanic earned gradually!
     let newlyUnlockedFeature: string | undefined;
+    let newlyUnlockedWeapon: WeaponId | undefined;
     if (victory) {
-      if (level.id === 'r1_s1_oakridge' && !this.state.unlockedFeatures.lairHub) {
+      if (level.id === 'r0_escape_pen' && !this.state.unlockedFeatures.lairHub) {
+        this.state.unlockedFeatures.bite = true;
+        this.state.unlockedFeatures.lure = true;
         this.state.unlockedFeatures.lairHub = true;
+        newlyUnlockedFeature = 'HAVEN LAIR & THROW STONE (LURE)';
+      } else if (level.id === 'r1_s1_oakridge' && !this.state.unlockedFeatures.blueprintDrops) {
+        this.state.unlockedFeatures.scan = true;
+        this.state.unlockedFeatures.radar = true;
         this.state.unlockedFeatures.blueprintDrops = true;
-        newlyUnlockedFeature = 'LAIR HUB & 360° HORDE DROPS UNLOCKED';
+        newlyUnlockedFeature = 'TACTICAL SCAN, RADAR & 360° HORDE DROPS';
       } else if (level.id === 'r1_s2_strip_mall' && !this.state.unlockedFeatures.mutagenBench) {
         this.state.unlockedFeatures.mutagenBench = true;
+        this.state.unlockedFeatures.explosives = true;
+        this.state.c4Stock = Math.max(this.state.c4Stock, 2);
+        newlyUnlockedFeature = 'MUTAGEN EVOLUTIONS & C4 EXPLOSIVES';
+      } else if (level.id === 'r1_s3_pinecrest_hoa' && !this.state.unlockedFeatures.firearms) {
         this.state.unlockedFeatures.firearms = true;
-        newlyUnlockedFeature = 'MUTAGEN BENCH & SUPPRESSED PISTOL UNLOCKED';
-      } else if (level.id === 'r1_s3_pinecrest_hoa' && !wasClearedBefore) {
-        newlyUnlockedFeature = 'SECTOR 2: MUNICIPAL CONTAINMENT UNLOCKED';
+        if (!this.state.unlockedWeapons.includes('pistol')) {
+          this.state.unlockedWeapons.push('pistol');
+          this.state.equippedWeapon = 'pistol';
+          newlyUnlockedWeapon = 'pistol';
+        }
+        newlyUnlockedFeature = 'SUPPRESSED .22 PISTOL & SECTOR 2';
       } else if (level.id === 'r2_s4_substation' && !wasClearedBefore) {
-        newlyUnlockedFeature = 'BREACH SHOTGUN BLUEPRINT UNLOCKED';
+        newlyUnlockedFeature = 'TRENCH PUMP SHOTGUN BLUEPRINT';
       }
     }
 
@@ -599,9 +633,8 @@ export class SaveStore {
 
     this.state.adaptation.activeCounters = computeActiveCounters(this.state.adaptation);
 
-    // Check newly unlocked firearm blueprint
-    let newlyUnlockedWeapon: WeaponId | undefined;
-    if (victory && !wasClearedBefore) {
+    // Check newly unlocked firearm blueprint (if not already directly awarded above)
+    if (victory && !wasClearedBefore && !newlyUnlockedWeapon) {
       const unlockedSpec = ALPHA_UPGRADES.find(
         (u) => u.requiresStrongholdId === level.id && u.unlocksWeapon
       );
@@ -610,8 +643,8 @@ export class SaveStore {
       }
     }
 
-    // Restock at least 1 C4 after victory so player always has tactical explosives ready
-    if (victory) {
+    // Only auto-restock C4 after victory once explosives are unlocked!
+    if (victory && this.state.unlockedFeatures.explosives) {
       const minC4 = this.state.upgrades.includes('c4_satchel') ? 3 : 1;
       if (this.state.c4Stock < minC4) {
         this.state.c4Stock = minC4;

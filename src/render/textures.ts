@@ -4,12 +4,14 @@ export interface WetAsphaltTextureSet {
   map: THREE.CanvasTexture;
   roughnessMap: THREE.CanvasTexture;
   bumpMap: THREE.CanvasTexture;
+  normalMap: THREE.CanvasTexture;
 }
 
 let cachedToonGradient: THREE.DataTexture | null = null;
 let cachedWetAsphalt: WetAsphaltTextureSet | null = null;
 let cachedWoodPlank: THREE.CanvasTexture | null = null;
 let cachedConcrete: THREE.CanvasTexture | null = null;
+let cachedConcreteNormal: THREE.CanvasTexture | null = null;
 let cachedChainlink: THREE.CanvasTexture | null = null;
 let cachedBlueprintGrid: THREE.CanvasTexture | null = null;
 let cachedClapboard: THREE.CanvasTexture | null = null;
@@ -127,6 +129,7 @@ export function createWetAsphaltTextures(): WetAsphaltTextureSet {
   const [colorCanvas, cCtx] = makeCanvas(size, size);
   const [roughCanvas, rCtx] = makeCanvas(size, size);
   const [bumpCanvas, bCtx] = makeCanvas(size, size);
+  const [normalCanvas, nCtx] = makeCanvas(size, size);
 
   const nLow = createPeriodicNoise(4, 101);
   const nMid = createPeriodicNoise(9, 207);
@@ -136,30 +139,34 @@ export function createWetAsphaltTextures(): WetAsphaltTextureSet {
   const cImg = cCtx.createImageData(size, size);
   const rImg = rCtx.createImageData(size, size);
   const bImg = bCtx.createImageData(size, size);
+  const nImg = nCtx.createImageData(size, size);
+  const heights = new Float32Array(size * size);
 
   for (let y = 0; y < size; y++) {
     const v = y / size;
     for (let x = 0; x < size; x++) {
       const u = x / size;
-      const idx = (y * size + x) * 4;
+      const pIdx = y * size + x;
+      const idx = pIdx * 4;
 
       const fbm = nLow(u, v) * 0.52 + nMid(u, v) * 0.30 + nHigh(u, v) * 0.14 + nFine(u, v) * 0.04;
       const grain = nFine(u * 2.0, v * 2.0) * 0.65 + (rng() - 0.5) * 0.35;
 
-      const wetness = Math.max(0, Math.min(1, (fbm - 0.42) * 2.5));
+      // Distinct damp troughs & glassy rain puddles (down to ~0.09 roughness) matching fable52-fps-repro
+      const wetness = Math.max(0, Math.min(1, (fbm - 0.40) * 2.65));
       const smoothWet = wetness * wetness * (3 - 2 * wetness);
+      const puddleMask = Math.max(0, Math.min(1, (smoothWet - 0.56) * 2.6));
+      const roughRaw = 0.78 - smoothWet * 0.44 - puddleMask * 0.25 + (grain - 0.5) * 0.08 * (1 - puddleMask);
+      const clampedR = Math.max(22, Math.min(210, Math.round(roughRaw * 255)));
 
-      const roughVal = Math.round((0.76 - smoothWet * 0.42 + (grain - 0.5) * 0.08) * 255);
-      const clampedR = Math.max(84, Math.min(204, roughVal));
+      // Lifted twilight slate-blue asphalt, slightly darker in mirror-smooth puddles
+      const baseR = 58 - smoothWet * 15 - puddleMask * 8 + (grain - 0.5) * 14 * (1 - puddleMask * 0.7);
+      const baseG = 72 - smoothWet * 14 - puddleMask * 7 + (grain - 0.5) * 14 * (1 - puddleMask * 0.7);
+      const baseB = 94 - smoothWet * 12 - puddleMask * 4 + (grain - 0.5) * 16 * (1 - puddleMask * 0.7);
 
-      // Lifted twilight slate-blue asphalt so grounds read clearly & vibrantly (never muddy black)
-      const baseR = 56 - smoothWet * 13 + (grain - 0.5) * 14;
-      const baseG = 69 - smoothWet * 12 + (grain - 0.5) * 14;
-      const baseB = 90 - smoothWet * 10 + (grain - 0.5) * 16;
-
-      cImg.data[idx] = Math.max(24, Math.min(118, Math.round(baseR)));
-      cImg.data[idx + 1] = Math.max(32, Math.min(134, Math.round(baseG)));
-      cImg.data[idx + 2] = Math.max(46, Math.min(162, Math.round(baseB)));
+      cImg.data[idx] = Math.max(20, Math.min(122, Math.round(baseR)));
+      cImg.data[idx + 1] = Math.max(28, Math.min(138, Math.round(baseG)));
+      cImg.data[idx + 2] = Math.max(42, Math.min(168, Math.round(baseB)));
       cImg.data[idx + 3] = 255;
 
       rImg.data[idx] = clampedR;
@@ -167,8 +174,9 @@ export function createWetAsphaltTextures(): WetAsphaltTextureSet {
       rImg.data[idx + 2] = clampedR;
       rImg.data[idx + 3] = 255;
 
-      const bumpHeight = 128 + (grain - 0.5) * 56 * (1 - smoothWet * 0.68);
-      const clampedB = Math.max(40, Math.min(220, Math.round(bumpHeight)));
+      const hNorm = 0.5 + (grain - 0.5) * 0.28 * (1 - puddleMask * 0.92) + (fbm - 0.5) * 0.14 * (1 - puddleMask);
+      heights[pIdx] = hNorm;
+      const clampedB = Math.max(40, Math.min(220, Math.round(hNorm * 255)));
       bImg.data[idx] = clampedB;
       bImg.data[idx + 1] = clampedB;
       bImg.data[idx + 2] = clampedB;
@@ -176,9 +184,29 @@ export function createWetAsphaltTextures(): WetAsphaltTextureSet {
     }
   }
 
+  // Sobel height-to-normal conversion (fable52-fps-repro style)
+  const k = 3.2;
+  for (let y = 0; y < size; y++) {
+    const yu = (y + size - 1) % size;
+    const yd = (y + 1) % size;
+    for (let x = 0; x < size; x++) {
+      const xl = (x + size - 1) % size;
+      const xr = (x + 1) % size;
+      const nx = -(heights[y * size + xr] - heights[y * size + xl]) * k;
+      const ny = (heights[yd * size + x] - heights[yu * size + x]) * k;
+      const invLen = 1 / Math.hypot(nx, ny, 1);
+      const idx = (y * size + x) * 4;
+      nImg.data[idx] = Math.round((nx * invLen * 0.5 + 0.5) * 255);
+      nImg.data[idx + 1] = Math.round((ny * invLen * 0.5 + 0.5) * 255);
+      nImg.data[idx + 2] = Math.round((invLen * 0.5 + 0.5) * 255);
+      nImg.data[idx + 3] = 255;
+    }
+  }
+
   cCtx.putImageData(cImg, 0, 0);
   rCtx.putImageData(rImg, 0, 0);
   bCtx.putImageData(bImg, 0, 0);
+  nCtx.putImageData(nImg, 0, 0);
 
   cCtx.strokeStyle = 'rgba(20, 30, 46, 0.42)';
   bCtx.strokeStyle = 'rgba(58, 58, 58, 0.65)';
@@ -207,8 +235,9 @@ export function createWetAsphaltTextures(): WetAsphaltTextureSet {
   const map = configureTiling(new THREE.CanvasTexture(colorCanvas), true);
   const roughnessMap = configureTiling(new THREE.CanvasTexture(roughCanvas), false);
   const bumpMap = configureTiling(new THREE.CanvasTexture(bumpCanvas), false);
+  const normalMap = configureTiling(new THREE.CanvasTexture(normalCanvas), false);
 
-  cachedWetAsphalt = { map, roughnessMap, bumpMap };
+  cachedWetAsphalt = { map, roughnessMap, bumpMap, normalMap };
   return cachedWetAsphalt;
 }
 
@@ -345,6 +374,56 @@ export function createConcreteTexture(): THREE.CanvasTexture {
 
   cachedConcrete = configureTiling(new THREE.CanvasTexture(canvas), true);
   return cachedConcrete;
+}
+
+/**
+ * Tangent-space concrete normal map (formwork joints, tie holes & aggregate pores)
+ * matching fable52-fps-repro surface relief.
+ */
+export function createConcreteNormalMap(): THREE.CanvasTexture {
+  if (cachedConcreteNormal) return cachedConcreteNormal;
+
+  const size = 256;
+  const rng = createRng(9137);
+  const nFine = createPeriodicNoise(28, 709);
+  const heights = new Float32Array(size * size);
+
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    const seamH = Math.min(v, 1 - v, Math.abs(v - 0.5)) < 0.012 ? 0.35 : 0;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const seamV = Math.min(u, 1 - u, Math.abs(u - 0.5)) < 0.01 ? 0.3 : 0;
+      const tx = ((u * 4 + 0.5) % 1) - 0.5;
+      const ty = ((v * 2 + 0.5) % 1) - 0.5;
+      const tieHole = Math.hypot(tx, ty * 2) < 0.055 ? 0.38 : 0;
+      const grain = (nFine(u, v) - 0.5) * 0.24 + (rng() - 0.5) * 0.08;
+      heights[y * size + x] = 0.5 + grain - seamH - seamV - tieHole;
+    }
+  }
+
+  const [canvas, ctx] = makeCanvas(size, size);
+  const img = ctx.createImageData(size, size);
+  const k = 2.6;
+  for (let y = 0; y < size; y++) {
+    const yu = (y + size - 1) % size;
+    const yd = (y + 1) % size;
+    for (let x = 0; x < size; x++) {
+      const xl = (x + size - 1) % size;
+      const xr = (x + 1) % size;
+      const nx = -(heights[y * size + xr] - heights[y * size + xl]) * k;
+      const ny = (heights[yd * size + x] - heights[yu * size + x]) * k;
+      const invLen = 1 / Math.hypot(nx, ny, 1);
+      const idx = (y * size + x) * 4;
+      img.data[idx] = Math.round((nx * invLen * 0.5 + 0.5) * 255);
+      img.data[idx + 1] = Math.round((ny * invLen * 0.5 + 0.5) * 255);
+      img.data[idx + 2] = Math.round((invLen * 0.5 + 0.5) * 255);
+      img.data[idx + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  cachedConcreteNormal = configureTiling(new THREE.CanvasTexture(canvas), false);
+  return cachedConcreteNormal;
 }
 
 /**

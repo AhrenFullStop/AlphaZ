@@ -303,6 +303,50 @@ function segmentIntersectsAABB(
   return tMax >= tMin && tMax >= 0 && tMin <= 1;
 }
 
+function segmentIntersectsAABB3D(
+  ax: number,
+  ay: number,
+  az: number,
+  bx: number,
+  by: number,
+  bz: number,
+  box: AABB,
+  maxY: number
+): boolean {
+  const dx = bx - ax;
+  const dz = bz - az;
+  let tMin = 0;
+  let tMax = 1;
+
+  if (Math.abs(dx) < 1e-6) {
+    if (ax < box.minX || ax > box.maxX) return false;
+  } else {
+    const invD = 1 / dx;
+    let t1 = (box.minX - ax) * invD;
+    let t2 = (box.maxX - ax) * invD;
+    if (t1 > t2) [t1, t2] = [t2, t1];
+    tMin = Math.max(tMin, t1);
+    tMax = Math.min(tMax, t2);
+    if (tMin > tMax) return false;
+  }
+
+  if (Math.abs(dz) < 1e-6) {
+    if (az < box.minZ || az > box.maxZ) return false;
+  } else {
+    const invD = 1 / dz;
+    let t1 = (box.minZ - az) * invD;
+    let t2 = (box.maxZ - az) * invD;
+    if (t1 > t2) [t1, t2] = [t2, t1];
+    tMin = Math.max(tMin, t1);
+    tMax = Math.min(tMax, t2);
+    if (tMin > tMax) return false;
+  }
+
+  const yEnter = ay + (by - ay) * tMin;
+  const yExit = ay + (by - ay) * tMax;
+  return Math.min(yEnter, yExit) < maxY;
+}
+
 function resolveCircleAABB(pos: THREE.Vector3, radius: number, box: AABB): boolean {
   const closestX = Math.max(box.minX, Math.min(pos.x, box.maxX));
   const closestZ = Math.max(box.minZ, Math.min(pos.z, box.maxZ));
@@ -502,15 +546,25 @@ export class LevelSession {
   private insideBuildingLabel: string | null = null;
   private globalSuspicion = 0;
 
-  // Upgrades, Weapons & C4
+  // Upgrades, Ability Gates, Weapons & C4
   private readonly hasQuietStride: boolean;
   private readonly hasRapidClotting: boolean;
   private readonly hasTacticalOptics: boolean;
+  private readonly weakSpeedMult: number;
+  private biteUnlocked: boolean;
+  private lureUnlocked: boolean;
+  private scanUnlocked: boolean;
+  private radarUnlocked: boolean;
+  private c4Unlocked: boolean;
   private readonly unlockedWeapons: WeaponId[];
   private equippedWeapon: WeaponId;
-  private ammoByWeapon: Record<'pistol' | 'shotgun', number> = { pistol: 8, shotgun: 5 };
-  private readonly maxAmmoByWeapon: Record<'pistol' | 'shotgun', number> = { pistol: 8, shotgun: 5 };
+  private ammoByWeapon: Record<'pistol' | 'shotgun', number> = { pistol: 12, shotgun: 8 };
+  private readonly maxAmmoByWeapon: Record<'pistol' | 'shotgun', number> = { pistol: 12, shotgun: 8 };
   private c4Available = 0;
+  private renderFrameCount = 0;
+  private escapeBeaconMesh: THREE.Mesh | null = null;
+  private escapeBeaconRing: THREE.Mesh | null = null;
+  private escapeTriggered = false;
 
   // Layer-2 adaptation flags
   private readonly activeCounters: string[];
@@ -568,12 +622,19 @@ export class LevelSession {
     this.callbacks = callbacks;
     this.stagedUnassigned = cloneHorde(this.deployedSquad);
 
-    // Upgrades & weapons
+    // Upgrades, Weak-Start Stats, Gradual Ability Gates & Weapons
     this.hasQuietStride = save.upgrades.includes('quiet_stride');
     this.hasRapidClotting = save.upgrades.includes('rapid_clotting');
     this.hasTacticalOptics = save.upgrades.includes('tactical_optics');
-    this.alphaMaxHp = this.hasRapidClotting ? 135 : 100;
+    this.weakSpeedMult = level.weakSpeedMult ?? 1.0;
+    this.alphaMaxHp = level.weakStartHp ?? (this.hasRapidClotting ? 135 : 100);
     this.alphaHp = this.alphaMaxHp;
+
+    this.biteUnlocked = Boolean(save.unlockedFeatures.bite);
+    this.lureUnlocked = Boolean(save.unlockedFeatures.lure);
+    this.scanUnlocked = Boolean(save.unlockedFeatures.scan);
+    this.radarUnlocked = Boolean(save.unlockedFeatures.radar);
+    this.c4Unlocked = Boolean(save.unlockedFeatures.explosives || (level.startingC4 ?? 0) > 0);
 
     this.unlockedWeapons =
       save.unlockedWeapons.length > 0 ? [...save.unlockedWeapons] : ['none'];
@@ -605,7 +666,7 @@ export class LevelSession {
         : 16 / 9;
     this.cameraRig = new CameraRig(aspect, level.mapWidth, level.mapDepth);
     this.fpsViewmodel = new FpsViewmodel(aspect);
-    this.fpsViewmodel.setWeapon(this.equippedWeapon);
+    this.fpsViewmodel.setWeapon(this.equippedWeapon, true);
     this.lighting = new DynamicLightingRig(this.scene, save.settings.quality);
     this.effects = new EffectsManager(this.scene);
     this.fogOfWar = new FogOfWarGrid(this.scene, level.mapWidth, level.mapDepth, 1.5);
@@ -631,28 +692,63 @@ export class LevelSession {
     const asphalt = createWetAsphaltTextures();
     const mapTex = asphalt.map.clone();
     const roughTex = asphalt.roughnessMap.clone();
-    const bumpTex = asphalt.bumpMap.clone();
+    const normalTex = asphalt.normalMap.clone();
     const repX = Math.max(2, mapWidth / 14);
     const repZ = Math.max(2, mapDepth / 14);
     mapTex.repeat.set(repX, repZ);
     roughTex.repeat.set(repX, repZ);
-    bumpTex.repeat.set(repX, repZ);
+    normalTex.repeat.set(repX, repZ);
     mapTex.needsUpdate = true;
     roughTex.needsUpdate = true;
-    bumpTex.needsUpdate = true;
+    normalTex.needsUpdate = true;
 
     const asphaltMat = new THREE.MeshStandardMaterial({
       map: mapTex,
       roughnessMap: roughTex,
-      bumpMap: bumpTex,
-      bumpScale: 0.045,
+      normalMap: normalTex,
+      normalScale: new THREE.Vector2(0.85, 0.85),
       roughness: 1.0,
-      metalness: 0.14,
+      metalness: 0.18,
+      envMapIntensity: 1.25,
     });
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(mapWidth + 2, mapDepth + 2), asphaltMat);
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
     this.envGroup.add(ground);
+
+    if (this.level.escapeZone) {
+      const ez = this.level.escapeZone;
+      const pillarMat = new THREE.MeshBasicMaterial({
+        color: 0x34d399,
+        transparent: true,
+        opacity: 0.24,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      this.escapeBeaconMesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(ez.radius * 0.42, ez.radius * 0.56, 12, 20, 1, true),
+        pillarMat
+      );
+      this.escapeBeaconMesh.position.set(ez.x, 6.0, ez.z);
+      this.envGroup.add(this.escapeBeaconMesh);
+
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: 0x4ade80,
+        transparent: true,
+        opacity: 0.86,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      this.escapeBeaconRing = new THREE.Mesh(
+        new THREE.RingGeometry(ez.radius * 0.82, ez.radius * 0.96, 36),
+        ringMat
+      );
+      this.escapeBeaconRing.rotation.x = -Math.PI / 2;
+      this.escapeBeaconRing.position.set(ez.x, 0.1, ez.z);
+      this.envGroup.add(this.escapeBeaconRing);
+    }
 
     // 2. Dark outer suburban lawn perimeter
     const lawnMat = new THREE.MeshStandardMaterial({
@@ -909,9 +1005,14 @@ export class LevelSession {
     this.commandBeaconPos = null;
     this.commandBeaconTimer = 0;
     this.aimAssistActive = false;
-    this.fpsViewmodel?.setWeapon(this.equippedWeapon);
+    this.fpsViewmodel?.setWeapon(this.equippedWeapon, true);
+    this.fpsViewmodel?.setAmmo(
+      this.equippedWeapon === 'none' ? 0 : this.ammoByWeapon[this.equippedWeapon],
+      this.equippedWeapon === 'none' ? 1 : this.maxAmmoByWeapon[this.equippedWeapon]
+    );
     this.risenRecruitsCount = 0;
     this.captureSaved = false;
+    this.escapeTriggered = false;
     this.ladderAutoCooldown = 0;
     this.cameraRig.setAimMode(false);
     this.climbState = null;
@@ -921,7 +1022,7 @@ export class LevelSession {
     this.activeBark = null;
     this.barkCooldown = 0;
     this.ammoByWeapon = { ...this.maxAmmoByWeapon };
-    this.c4Available = Math.max(this.level.startingC4 ?? 0, this.save.c4Stock);
+    this.c4Available = this.c4Unlocked ? Math.max(this.level.startingC4 ?? 0, this.save.c4Stock) : 0;
 
     if (resetFog) {
       this.scannedIds.clear();
@@ -1347,8 +1448,33 @@ export class LevelSession {
     this.lighting.setQuality(quality);
   }
 
+  /**
+   * Bakes procedural nocturnal PMREM environment reflections and pre-compiles all
+   * world, pooled FX, and viewmodel shaders before the first interactive frame.
+   */
+  public warmUp(renderer: THREE.WebGLRenderer): void {
+    if (this.disposed) return;
+    const envTex = this.lighting.bakeEnvironment(renderer);
+    this.fpsViewmodel.setEnvironment(envTex);
+
+    const warmHuman = this.humans[0];
+    if (warmHuman) warmHuman.rig.setHealthBar?.(0.5, true);
+    this.effects.setWarmUpVisible(true);
+    renderer.compile(this.scene, this.cameraRig.camera);
+    this.fpsViewmodel.warmUp(renderer);
+    this.effects.setWarmUpVisible(false);
+    if (warmHuman) warmHuman.rig.setHealthBar?.(1, false);
+
+    renderer.shadowMap.needsUpdate = true;
+    this.renderFrameCount = 0;
+  }
+
   public render(renderer: THREE.WebGLRenderer): void {
     if (this.disposed) return;
+    // Half-rate shadow updates eliminate unnecessary per-frame shadow stalls on mobile GPUs
+    if ((this.renderFrameCount++ & 1) === 0) {
+      renderer.shadowMap.needsUpdate = true;
+    }
     const isFp = this.cameraRig.isFirstPersonActive(this.phase);
     this.alphaRig.group.visible = !isFp;
     this.fpsViewmodel.setVisible(isFp);
@@ -1373,6 +1499,7 @@ export class LevelSession {
 
   public openBlueprint(): void {
     if (this.phase !== 'scout') return;
+    if (!this.save.unlockedFeatures.blueprintDrops && this.totalDeployedAtStart === 0) return;
     sound.playClick();
     this.phase = 'blueprint';
     this.scanHeld = false;
@@ -2312,6 +2439,7 @@ export class LevelSession {
   }
 
   public setScanHeld(held: boolean): void {
+    if (held && !this.scanUnlocked) return;
     if (held === this.scanHeld) return;
     this.scanHeld = held;
     this.fpsViewmodel.setScanning(held);
@@ -2329,13 +2457,17 @@ export class LevelSession {
     this.equippedWeapon = next;
     this.alphaRig.setWeapon?.(next);
     this.fpsViewmodel.setWeapon(next);
+    this.fpsViewmodel.setAmmo(
+      next === 'none' ? 0 : this.ammoByWeapon[next],
+      next === 'none' ? 1 : this.maxAmmoByWeapon[next]
+    );
     sound.playClick();
     this.emitHUD();
   }
 
   /**
    * Visceral Far Cry 3 Bite Takedown!
-   * - Snap-lunges toward target (including rooftop drop assassinations!), 75ms hitstop, FOV punch!
+   * - Snap-lunges toward target (including rooftop drop assassinations!), crisp 32ms hitstop, FOV punch!
    * - 1-hit instant silent conversion on ALL civilians, ALL unaware/flanked guards/snipers, & ALL blast-injured humans.
    * - Front-on alerted armored guard/shotgunner/Nemesis: 48 dmg + floating HP bar + stagger!
    */
@@ -2348,6 +2480,7 @@ export class LevelSession {
   }
 
   public actionBite(): void {
+    if (!this.biteUnlocked) return;
     if (this.phase !== 'scout' && this.phase !== 'raid' && this.phase !== 'captured') return;
     if (this.alphaAttackTimer > 0.05 || this.climbState) return;
 
@@ -2368,20 +2501,20 @@ export class LevelSession {
     }
     const wasDropAssassination = this.alphaPos.y > target.pos.y + 0.6;
     if (wasDropAssassination) {
-      // Drop assassination landing dust!
       this.alphaPos.y = target.pos.y;
       this.alphaVelY = 0;
       this.effects.spawnDiveDust(this.alphaPos);
     }
 
-    this.alphaAttackTimer = 0.42;
-    this.hitstopTimer = 0.075;
+    this.alphaAttackTimer = 0.4;
+    this.hitstopTimer = 0.032;
     this.hitMarkerTimer = 0.16;
     this.hitMarkerHeadshot = wasDropAssassination;
     this.fpsViewmodel.triggerBite();
     sound.playBite();
     this.cameraRig.addPunch(wasDropAssassination ? 0.85 : 0.6);
-    this.cameraRig.addShake(wasDropAssassination ? 0.3 : 0.22);
+    this.cameraRig.addShake(wasDropAssassination ? 0.28 : 0.2);
+    this.effects.spawnBloodDecal(target.pos, true);
 
     // Heal Alpha Z +35 HP on bite
     this.alphaHp = Math.min(this.alphaMaxHp, this.alphaHp + 35);
@@ -2534,15 +2667,22 @@ export class LevelSession {
           } else {
             this.damageHumanByGunfire(h, dmg);
           }
+          this.effects.spawnBloodDecal(h.pos, false);
           for (const other of this.humans) {
             if (!other.alive || other.id === h.id) continue;
             if (other.pos.distanceTo(h.pos) < 3.4) {
               this.injureHumanFromBlast(other);
+              this.effects.spawnBloodDecal(other.pos, false);
             }
           }
         } else {
           this.damageHumanByGunfire(h, dmg);
+          this.effects.spawnBloodDecal(h.pos, false);
         }
+        this.fpsViewmodel.setAmmo(
+          this.ammoByWeapon[this.equippedWeapon],
+          this.maxAmmoByWeapon[this.equippedWeapon]
+        );
       }
     }
 
@@ -2550,6 +2690,7 @@ export class LevelSession {
   }
 
   public actionLure(): void {
+    if (!this.lureUnlocked) return;
     if (this.phase !== 'scout' && this.phase !== 'raid' && this.phase !== 'captured') return;
     if (this.alphaLureCooldown > 0 || this.climbState) return;
     this.alphaLureCooldown = 1.6;
@@ -2640,22 +2781,43 @@ export class LevelSession {
     } else if (kind === 'armory' && !target.destroyed) {
       target.destroyed = true;
       target.handle.setDestroyed?.();
-      this.c4Available += 2;
       this.bonusSuppliesLooted += 15;
       this.hasLootedArmoryOnce = true;
       sound.playScan();
       this.effects.spawnBiteBurst(new THREE.Vector3(target.def.x, 0.7, target.def.z), false);
-      if (!this.unlockedWeapons.includes('pistol')) {
+      const canGrantC4 = this.c4Unlocked || this.save.unlockedFeatures.explosives || this.level.order >= 2;
+      if (canGrantC4) {
+        this.c4Unlocked = true;
+        this.c4Available += 2;
+      }
+      const canStealPistol =
+        !this.unlockedWeapons.includes('pistol') &&
+        (this.save.unlockedFeatures.firearms || this.level.order >= 3);
+      if (canStealPistol) {
         this.unlockedWeapons.push('pistol');
         this.maxAmmoByWeapon.pistol = 12;
         this.ammoByWeapon.pistol = 12;
         this.equippedWeapon = 'pistol';
         this.alphaRig.setWeapon?.('pistol');
+        this.fpsViewmodel.setWeapon('pistol', true);
+        this.fpsViewmodel.setAmmo(12, 12);
         this.callbacks.onWeaponStolen?.('pistol');
-        this.triggerBark('ALPHA Z', 'Stole Suppressed Pistol + 2 C4! Tap AIM to scope & auto-fire.', 'alpha', 4.0);
+        this.pushCallout('SUPPRESSED PISTOL EQUIPPED!', 'gold', 2.6);
+        this.triggerBark('ALPHA Z', 'Stole Suppressed .22 Pistol! Tap AIM to scope.', 'alpha', 4.0);
       } else {
         this.ammoByWeapon = { ...this.maxAmmoByWeapon };
-        this.triggerBark('ALPHA Z', 'Armory raided: +2 C4, ammo topped off, +15 Supplies.', 'alpha', 3.2);
+        if (this.equippedWeapon !== 'none') {
+          this.fpsViewmodel.setAmmo(
+            this.ammoByWeapon[this.equippedWeapon],
+            this.maxAmmoByWeapon[this.equippedWeapon]
+          );
+        }
+        this.triggerBark(
+          'ALPHA Z',
+          canGrantC4 ? 'Armory raided: +2 C4, ammo topped off, +15 Supplies.' : 'Armory raided: +15 Supplies.',
+          'alpha',
+          3.2
+        );
       }
     } else if (kind === 'cache' && !target.destroyed) {
       target.destroyed = true;
@@ -2885,6 +3047,14 @@ export class LevelSession {
     if (this.victoryDelayTimer > 0) {
       this.victoryDelayTimer -= rawDt;
       if (this.victoryDelayTimer <= 0 && !this.outpostCaptured) {
+        if (this.level.objectiveMode === 'escape') {
+          this.outpostCaptured = true;
+          this.captureSaved = true;
+          this.completed = true;
+          sound.setRainAmbience(false);
+          this.callbacks.onMissionComplete(this.buildResultPayload(true, false));
+          return;
+        }
         this.outpostCaptured = true;
         this.phase = 'captured';
         this.isAiming = false;
@@ -3036,8 +3206,48 @@ export class LevelSession {
       this.biteReticle.update(rawDt, this.alphaPos, false, false);
     }
 
-    // Check victory (all humans eliminated or escaped)
+    // Check organic Bite unlock in Block B Escape prologue when approaching the lone orderly
     if (
+      this.level.isPrologueEscape &&
+      !this.biteUnlocked &&
+      (this.phase === 'scout' || this.phase === 'raid')
+    ) {
+      for (const h of this.humans) {
+        if (!h.alive) continue;
+        if (Math.hypot(h.pos.x - this.alphaPos.x, h.pos.z - this.alphaPos.z) <= 6.5) {
+          this.biteUnlocked = true;
+          sound.playScan();
+          this.pushCallout('PREDATOR INSTINCT: BITE UNLOCKED [F]', 'gold', 2.8);
+          this.triggerBark('ALPHA Z', 'Hands steady again. Close in and bite to feed.', 'alpha', 3.4);
+          break;
+        }
+      }
+    }
+
+    // Pulse escape beacon & check Escape objective completion
+    if (this.level.objectiveMode === 'escape' && this.level.escapeZone) {
+      const ez = this.level.escapeZone;
+      if (this.escapeBeaconRing) {
+        const pulse = 1 + Math.sin(this.animTime * 3.6) * 0.08;
+        this.escapeBeaconRing.scale.setScalar(pulse);
+      }
+      if (
+        !this.escapeTriggered &&
+        (this.phase === 'scout' || this.phase === 'raid') &&
+        Math.hypot(this.alphaPos.x - ez.x, this.alphaPos.z - ez.z) <= ez.radius
+      ) {
+        this.escapeTriggered = true;
+        this.phase = 'victory';
+        this.victoryDelayTimer = 0.75;
+        this.pushCallout('ESCAPED BLOCK B!', 'emerald', 2.4);
+        sound.playVictory();
+        this.triggerBark('ALPHA Z', 'Clear of the fence. Heading for Haven Creek...', 'alpha', 2.8);
+      }
+    }
+
+    // Check victory (all humans eliminated or escaped — capture mode only!)
+    if (
+      this.level.objectiveMode !== 'escape' &&
       this.victoryDelayTimer < 0 &&
       (this.phase === 'raid' ||
         this.phase === 'scout' ||
@@ -3069,6 +3279,16 @@ export class LevelSession {
     if (this.cameraRig.isFirstPersonActive(this.phase)) {
       const camFwdYaw = this.cameraRig.getForwardYaw();
       this.alphaFacingYaw = Math.atan2(Math.sin(camFwdYaw), -Math.cos(camFwdYaw));
+    }
+    // Fail-safe weapon + diegetic ammo sync so viewmodel NEVER drifts invisible
+    if (this.fpsViewmodel.getTargetWeapon() !== this.equippedWeapon) {
+      this.fpsViewmodel.setWeapon(this.equippedWeapon, true);
+    }
+    if (this.equippedWeapon !== 'none') {
+      this.fpsViewmodel.setAmmo(
+        this.ammoByWeapon[this.equippedWeapon],
+        this.maxAmmoByWeapon[this.equippedWeapon]
+      );
     }
     this.fpsViewmodel.setStealthState(
       this.globalSuspicion,
@@ -3246,9 +3466,9 @@ export class LevelSession {
       moveX /= mag;
       moveZ /= mag;
 
-      const crouchSpeed = this.hasQuietStride ? 5.0 : 4.4;
-      const jogSpeed = 5.6;
-      const sprintSpeed = 7.6;
+      const crouchSpeed = (this.hasQuietStride ? 5.0 : 4.4) * this.weakSpeedMult;
+      const jogSpeed = 5.6 * this.weakSpeedMult;
+      const sprintSpeed = 7.6 * this.weakSpeedMult;
       const maxSpeed = this.isCrouching ? crouchSpeed : this.isSprinting ? sprintSpeed : jogSpeed;
       speed = maxSpeed * clampedMag;
 
@@ -5070,7 +5290,7 @@ export class LevelSession {
         continue;
       }
 
-      if (segmentIntersectsAABB(from.x, from.z, to.x, to.z, obs.aabb)) {
+      if (segmentIntersectsAABB3D(from.x, fromY, from.z, to.x, toY, to.z, obs.aabb, obs.def.h)) {
         return false;
       }
     }
@@ -5311,13 +5531,14 @@ export class LevelSession {
       } else if (obs.def.kind === 'gate' && !obs.isOpen && d < Math.max(3.0, reach)) {
         offer(obs, 'gate', 'OPEN GATE', 5, d);
       } else if (
+        this.c4Unlocked &&
         this.c4Available > 0 &&
         (obs.def.kind === 'wall_wood_weak' || obs.def.kind === 'crate') &&
         d < Math.max(2.8, reach)
       ) {
         offer(obs, 'plant_c4', 'PLANT C4', 6, d);
       } else if (obs.def.kind === 'propane' && obs.fuseTimer <= 0 && d < 2.75) {
-        if (this.c4Available > 0) {
+        if (this.c4Unlocked && this.c4Available > 0) {
           offer(obs, 'plant_c4', 'PLANT C4', 7, d);
         } else {
           offer(obs, 'propane', 'CRACK TANK', 7, d);
@@ -5669,6 +5890,11 @@ export class LevelSession {
 
   private computeTutorialHint(alarmsRemaining: number, _humansRemaining: number): string | null {
     if (this.phase === 'victory' || this.phase === 'defeat') return null;
+    if (this.level.objectiveMode === 'escape') {
+      if (!this.biteUnlocked) return 'STAY LOW • SLIP OUT OF CELL B';
+      if (this.countInfectedDowned() === 0) return 'SNEAK UP & BITE [F] — OR HEAD NORTH';
+      return 'REACH THE NORTH ESCAPE FENCE';
+    }
     if (this.phase === 'captured') {
       const lootLeft = this.countRemainingLoot();
       return lootLeft > 0
@@ -5678,13 +5904,13 @@ export class LevelSession {
     if (this.level.id !== 'r1_s1_oakridge') return null;
 
     if (this.countInfectedDowned() + this.humansBitten === 0) {
-      return 'BITE A CAMPFIRE CIVILIAN';
+      return this.lureUnlocked ? 'LURE [Q] & BITE A CAMPFIRE CIVILIAN' : 'BITE A CAMPFIRE CIVILIAN';
     }
     if (alarmsRemaining > 0 && !this.alarmTriggered) {
       return 'CUT THE RED ALARM POST';
     }
     if (!this.hasLootedArmoryOnce) {
-      return 'RAID WATCH HOUSE ARMORY (PISTOL + C4)';
+      return 'LOOT WATCH HOUSE RECON STASH';
     }
     return 'CLEAR REMAINING DEFENDERS';
   }
@@ -5826,10 +6052,28 @@ export class LevelSession {
       awarenessAngle: this.awarenessAngle,
       awarenessLevel: this.awarenessLevel,
       callout: this.activeCallout ? { ...this.activeCallout } : null,
-      radarData: this.cameraRig.isFirstPersonActive(this.phase) ? this.buildRadarSnapshot() : null,
+      radarData:
+        this.radarUnlocked && this.cameraRig.isFirstPersonActive(this.phase)
+          ? this.buildRadarSnapshot()
+          : null,
       isFirstPerson: this.cameraRig.isFirstPersonActive(this.phase),
       pointerLocked: typeof document !== 'undefined' && Boolean(document.pointerLockElement),
       aimAssistActive: this.aimAssistActive,
+      biteUnlocked: this.biteUnlocked,
+      lureUnlocked: this.lureUnlocked,
+      scanUnlocked: this.scanUnlocked,
+      radarUnlocked: this.radarUnlocked,
+      c4Unlocked: this.c4Unlocked,
+      objectiveMode: this.level.objectiveMode ?? 'capture',
+      escapeDistanceM: this.level.escapeZone
+        ? Math.max(
+            0,
+            Math.hypot(
+              this.alphaPos.x - this.level.escapeZone.x,
+              this.alphaPos.z - this.level.escapeZone.z
+            )
+          )
+        : undefined,
     };
   }
 

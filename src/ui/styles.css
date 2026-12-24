@@ -3051,4 +3051,21 @@ body {
   }
 }
 
+.az-rank-pill {
+  border-color: rgba(251, 191, 36, 0.55);
+  background: rgba(34, 24, 8, 0.72);
+  color: #fde68a;
+  letter-spacing: 0.08em;
+}
+
+.az-mission-fade {
+  position: fixed;
+  inset: 0;
+  background: #04070d;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 40;
+  will-change: opacity;
+}
+
 

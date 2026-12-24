@@ -68,6 +68,7 @@ export class StoryUI {
   private readonly roleEl: HTMLSpanElement;
   private readonly textEl: HTMLParagraphElement;
   private readonly nextLabelEl: HTMLSpanElement;
+  private readonly copyEl: HTMLDivElement;
 
   private beats: StoryBeat[] = [];
   private index = 0;
@@ -130,6 +131,7 @@ export class StoryUI {
     this.roleEl = this.q<HTMLSpanElement>('[data-el="role"]');
     this.textEl = this.q<HTMLParagraphElement>('[data-el="text"]');
     this.nextLabelEl = this.q<HTMLSpanElement>('[data-el="next-lbl"]');
+    this.copyEl = this.q<HTMLDivElement>('.az-story-copy');
 
     this.root.addEventListener('click', this.handleSurfaceClick);
     window.addEventListener('keydown', this.handleKeyDown);
@@ -254,6 +256,15 @@ export class StoryUI {
     this.roleEl.textContent = beat.roleTag;
     this.textEl.textContent = beat.text;
     this.nextLabelEl.textContent = isLast ? 'BEGIN' : 'NEXT';
+    if (typeof this.copyEl.animate === 'function') {
+      this.copyEl.animate(
+        [
+          { opacity: 0.35, transform: 'translateY(4px)' },
+          { opacity: 1, transform: 'translateY(0px)' },
+        ],
+        { duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+      );
+    }
 
     if (beat.portrait !== this.activePortraitKey) {
       this.activePortraitKey = beat.portrait;

@@ -7,10 +7,31 @@ const CLASS_HEX: Record<ZombieClass, number> = {
   brute: 0xf97316,
 };
 
-interface ParticleItem {
-  mesh: THREE.Mesh;
+interface ParticleSlot {
+  active: boolean;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  r: number;
+  g: number;
+  b: number;
+  age: number;
+  maxAge: number;
+  gravity: number;
+  drag: number;
+  bounceFloor: boolean;
+}
+
+interface DebrisSlot {
+  active: boolean;
+  pos: THREE.Vector3;
   vel: THREE.Vector3;
+  rot: THREE.Euler;
   rotVel: THREE.Vector3;
+  size: THREE.Vector3;
   age: number;
   maxAge: number;
   gravity: number;
@@ -20,9 +41,10 @@ interface ParticleItem {
   bounceFloor: boolean;
 }
 
-interface ExpandingRingItem {
+interface RingSlot {
   mesh: THREE.Mesh;
   mat: THREE.MeshBasicMaterial;
+  active: boolean;
   age: number;
   maxAge: number;
   startScale: number;
@@ -31,18 +53,24 @@ interface ExpandingRingItem {
   riseSpeed: number;
 }
 
-interface FlashLightItem {
+interface FlashLightSlot {
   light: THREE.PointLight;
   age: number;
   maxAge: number;
   peakIntensity: number;
 }
 
-interface TracerItem {
-  line: THREE.Line;
-  mat: THREE.LineBasicMaterial;
+interface TracerSlot {
+  mesh: THREE.Mesh;
+  mat: THREE.MeshBasicMaterial;
   age: number;
   maxAge: number;
+  baseOpacity: number;
+}
+
+interface DecalSlot {
+  mesh: THREE.Mesh;
+  mat: THREE.MeshBasicMaterial;
 }
 
 interface BlueprintAnimatedMarker {
@@ -53,20 +81,118 @@ interface BlueprintAnimatedMarker {
   alignTangent: boolean;
 }
 
+const FLASH_POOL_SIZE = 6;
+const PARTICLE_POOL_SIZE = 192;
+const DEBRIS_POOL_SIZE = 96;
+const FLAT_RING_POOL_SIZE = 9;
+const TORUS_RING_POOL_SIZE = 9;
+const TRACER_POOL_SIZE = 12;
+const DECAL_POOL_SIZE = 48;
+
+function makeGlowSpriteTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    const g = ctx.createRadialGradient(32, 32, 1, 32, 32, 30);
+    g.addColorStop(0, 'rgba(255,255,255,1)');
+    g.addColorStop(0.32, 'rgba(255,255,255,0.85)');
+    g.addColorStop(0.7, 'rgba(255,255,255,0.2)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 64, 64);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function makeSplatterTexture(isScorch: boolean): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    if (isScorch) {
+      const g = ctx.createRadialGradient(64, 64, 6, 64, 64, 60);
+      g.addColorStop(0, 'rgba(12,12,14,0.92)');
+      g.addColorStop(0.45, 'rgba(24,20,18,0.68)');
+      g.addColorStop(0.78, 'rgba(34,26,20,0.25)');
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 128, 128);
+    } else {
+      ctx.translate(64, 64);
+      const g = ctx.createRadialGradient(0, 0, 4, 0, 0, 40);
+      g.addColorStop(0, 'rgba(255,255,255,0.9)');
+      g.addColorStop(0.65, 'rgba(220,220,220,0.55)');
+      g.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(0, 0, 40, 0, Math.PI * 2);
+      ctx.fill();
+      for (let i = 0; i < 14; i++) {
+        const a = (i / 14) * Math.PI * 2 + (i % 3) * 0.21;
+        const r = 20 + ((i * 19) % 34);
+        const sz = 4 + (i % 5) * 2.2;
+        ctx.fillStyle = 'rgba(255,255,255,0.72)';
+        ctx.beginPath();
+        ctx.ellipse(Math.cos(a) * r, Math.sin(a) * r, sz, sz * 0.72, a, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 /**
- * Manages transient 3D gameplay VFX (wood shatter, explosions, bite bursts,
- * muzzle tracers, pebble lure ripples, MGSV dive dust) and Clash-of-Clans
- * direct-drop Blueprint map visuals (pulsing drop-point rings + curved dotted arrows).
+ * Zero-allocation pooled 3D gameplay VFX manager (inspired by fable52-fps-repro & ethanplusai/zombies):
+ * - Pre-allocated PointLight flash pool (NEVER adds/removes lights at runtime -> ZERO shader recompiles!)
+ * - Pre-allocated GPU Points particle buffer (sparks, spores, embers, mist)
+ * - Pre-allocated InstancedMesh solid debris pool (wood splinters, rubble, lure pebble)
+ * - Pre-allocated Ring / Torus shockwaves, volumetric additive tracers, and ground decals
  */
 export class EffectsManager {
   private readonly scene: THREE.Scene;
   private readonly fxGroup = new THREE.Group();
   private readonly blueprintGroup = new THREE.Group();
 
-  private readonly particles: ParticleItem[] = [];
-  private readonly rings: ExpandingRingItem[] = [];
-  private readonly lights: FlashLightItem[] = [];
-  private readonly tracers: TracerItem[] = [];
+  private readonly flashPool: FlashLightSlot[] = [];
+  private readonly particles: ParticleSlot[] = [];
+  private readonly particlePos: Float32Array;
+  private readonly particleCol: Float32Array;
+  private readonly particlePoints: THREE.Points;
+  private readonly particleMat: THREE.PointsMaterial;
+  private readonly glowTex: THREE.CanvasTexture;
+  private particleCursor = 0;
+  private particlesDirty = false;
+
+  private readonly debrisSlots: DebrisSlot[] = [];
+  private readonly debrisMesh: THREE.InstancedMesh;
+  private readonly debrisMat: THREE.MeshStandardMaterial;
+  private readonly debrisDummy = new THREE.Object3D();
+  private readonly debrisColor = new THREE.Color();
+  private debrisCursor = 0;
+  private debrisDirty = false;
+
+  private readonly flatRings: RingSlot[] = [];
+  private readonly torusRings: RingSlot[] = [];
+  private flatRingCursor = 0;
+  private torusRingCursor = 0;
+
+  private readonly tracers: TracerSlot[] = [];
+  private tracerCursor = 0;
+
+  private readonly decals: DecalSlot[] = [];
+  private readonly bloodTex: THREE.CanvasTexture;
+  private readonly scorchTex: THREE.CanvasTexture;
+  private decalCursor = 0;
+
   private readonly blueprintMarkers: BlueprintAnimatedMarker[] = [];
   private readonly blueprintPulses: Array<{ mesh: THREE.Mesh; baseScale: number; phase: number }> = [];
 
@@ -78,67 +204,266 @@ export class EffectsManager {
   private readonly torusGeo = new THREE.TorusGeometry(1.0, 0.068, 8, 36);
   private readonly arrowGeo = new THREE.ConeGeometry(0.46, 1.05, 4);
   private readonly beaconGeo = new THREE.CylinderGeometry(0.22, 0.62, 2.2, 16, 1, true);
+  private readonly tracerGeo = new THREE.BoxGeometry(0.018, 0.018, 1.0);
+  private readonly decalGeo = new THREE.PlaneGeometry(1, 1);
 
+  private readonly tmpColor = new THREE.Color();
+  private readonly tmpPos = new THREE.Vector3();
+  private readonly tmpTan = new THREE.Vector3();
   private elapsed = 0;
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
+    this.tracerGeo.translate(0, 0, 0.5);
+    this.decalGeo.rotateX(-Math.PI / 2);
+
     this.scene.add(this.fxGroup);
     this.scene.add(this.blueprintGroup);
+
+    // 1. Pre-allocated PointLight flash pool (added ONCE — zero runtime shader recompiles!)
+    for (let i = 0; i < FLASH_POOL_SIZE; i++) {
+      const light = new THREE.PointLight(0xffffff, 0, 14, 1.8);
+      light.castShadow = false;
+      this.fxGroup.add(light);
+      this.flashPool.push({ light, age: 1, maxAge: 1, peakIntensity: 0 });
+    }
+
+    // 2. Pre-allocated GPU Points particle pool
+    this.glowTex = makeGlowSpriteTexture();
+    this.particlePos = new Float32Array(PARTICLE_POOL_SIZE * 3);
+    this.particleCol = new Float32Array(PARTICLE_POOL_SIZE * 3);
+    for (let i = 0; i < PARTICLE_POOL_SIZE; i++) {
+      this.particlePos[i * 3 + 1] = -999;
+      this.particles.push({
+        active: false,
+        x: 0,
+        y: -999,
+        z: 0,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        r: 1,
+        g: 1,
+        b: 1,
+        age: 1,
+        maxAge: 1,
+        gravity: -10,
+        drag: 0.96,
+        bounceFloor: false,
+      });
+    }
+    const pGeo = new THREE.BufferGeometry();
+    pGeo.setAttribute('position', new THREE.BufferAttribute(this.particlePos, 3));
+    pGeo.setAttribute('color', new THREE.BufferAttribute(this.particleCol, 3));
+    this.particleMat = new THREE.PointsMaterial({
+      size: 0.42,
+      map: this.glowTex,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.95,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      sizeAttenuation: true,
+    });
+    this.particlePoints = new THREE.Points(pGeo, this.particleMat);
+    this.particlePoints.frustumCulled = false;
+    this.fxGroup.add(this.particlePoints);
+
+    // 3. Pre-allocated InstancedMesh solid debris pool
+    this.debrisMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.78,
+      metalness: 0.08,
+    });
+    this.debrisMesh = new THREE.InstancedMesh(this.boxGeo, this.debrisMat, DEBRIS_POOL_SIZE);
+    this.debrisMesh.frustumCulled = false;
+    this.debrisDummy.scale.set(0, 0, 0);
+    this.debrisDummy.updateMatrix();
+    for (let i = 0; i < DEBRIS_POOL_SIZE; i++) {
+      this.debrisMesh.setMatrixAt(i, this.debrisDummy.matrix);
+      this.debrisMesh.setColorAt(i, this.debrisColor.setHex(0xffffff));
+      this.debrisSlots.push({
+        active: false,
+        pos: new THREE.Vector3(0, -999, 0),
+        vel: new THREE.Vector3(),
+        rot: new THREE.Euler(),
+        rotVel: new THREE.Vector3(),
+        size: new THREE.Vector3(0.1, 0.1, 0.1),
+        age: 1,
+        maxAge: 1,
+        gravity: -14,
+        drag: 0.97,
+        startScale: 1,
+        endScale: 0.25,
+        bounceFloor: true,
+      });
+    }
+    this.debrisMesh.instanceMatrix.needsUpdate = true;
+    if (this.debrisMesh.instanceColor) this.debrisMesh.instanceColor.needsUpdate = true;
+    this.fxGroup.add(this.debrisMesh);
+
+    // 4. Pre-allocated Expanding Rings (flat & torus)
+    const createRingSlot = (torus: boolean): RingSlot => {
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(torus ? this.torusGeo : this.ringGeo, mat);
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.visible = false;
+      this.fxGroup.add(mesh);
+      return {
+        mesh,
+        mat,
+        active: false,
+        age: 1,
+        maxAge: 1,
+        startScale: 0.5,
+        endScale: 2,
+        baseOpacity: 0.85,
+        riseSpeed: 0,
+      };
+    };
+    for (let i = 0; i < FLAT_RING_POOL_SIZE; i++) this.flatRings.push(createRingSlot(false));
+    for (let i = 0; i < TORUS_RING_POOL_SIZE; i++) this.torusRings.push(createRingSlot(true));
+
+    // 5. Pre-allocated Volumetric Additive Bullet Tracers
+    for (let i = 0; i < TRACER_POOL_SIZE; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0xfde047,
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(this.tracerGeo, mat);
+      mesh.visible = false;
+      this.fxGroup.add(mesh);
+      this.tracers.push({ mesh, mat, age: 1, maxAge: 0.1, baseOpacity: 0.85 });
+    }
+
+    // 6. Pre-allocated Ground Decals (blood / emerald ichor / blast scorch)
+    this.bloodTex = makeSplatterTexture(false);
+    this.scorchTex = makeSplatterTexture(true);
+    for (let i = 0; i < DECAL_POOL_SIZE; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        map: this.bloodTex,
+        color: 0x5c0f14,
+        transparent: true,
+        opacity: 0.78,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -3,
+        polygonOffsetUnits: -3,
+      });
+      const mesh = new THREE.Mesh(this.decalGeo, mat);
+      mesh.visible = false;
+      mesh.renderOrder = 2;
+      this.fxGroup.add(mesh);
+      this.decals.push({ mesh, mat });
+    }
   }
 
-  private addParticle(opts: {
+  /** Temporarily exposes one slot of each pooled FX primitive during renderer.compile() warm-up. */
+  public setWarmUpVisible(on: boolean): void {
+    if (this.flatRings[0]) this.flatRings[0].mesh.visible = on;
+    if (this.torusRings[0]) this.torusRings[0].mesh.visible = on;
+    if (this.tracers[0]) this.tracers[0].mesh.visible = on;
+    if (this.decals[0]) this.decals[0].mesh.visible = on;
+    if (this.decals[1]) {
+      this.decals[1].mat.map = this.scorchTex;
+      this.decals[1].mesh.visible = on;
+    }
+    if (on) {
+      this.particlePos[0] = 0;
+      this.particlePos[1] = 1;
+      this.particlePos[2] = 0;
+      (this.particlePoints.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+      this.debrisDummy.position.set(0, 1, 0);
+      this.debrisDummy.scale.setScalar(0.1);
+      this.debrisDummy.updateMatrix();
+      this.debrisMesh.setMatrixAt(0, this.debrisDummy.matrix);
+      this.debrisMesh.instanceMatrix.needsUpdate = true;
+    } else {
+      this.particlePos[1] = -999;
+      (this.particlePoints.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+      this.debrisDummy.position.set(0, -999, 0);
+      this.debrisDummy.scale.set(0, 0, 0);
+      this.debrisDummy.updateMatrix();
+      this.debrisMesh.setMatrixAt(0, this.debrisDummy.matrix);
+      this.debrisMesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+
+  private addGlowParticle(opts: {
     pos: THREE.Vector3;
     vel: THREE.Vector3;
     color: number;
-    emissive?: boolean;
+    maxAge: number;
+    gravity?: number;
+    drag?: number;
+    bounceFloor?: boolean;
+  }): void {
+    const slot = this.particles[this.particleCursor];
+    this.particleCursor = (this.particleCursor + 1) % PARTICLE_POOL_SIZE;
+    this.tmpColor.setHex(opts.color);
+    slot.active = true;
+    slot.x = opts.pos.x;
+    slot.y = opts.pos.y;
+    slot.z = opts.pos.z;
+    slot.vx = opts.vel.x;
+    slot.vy = opts.vel.y;
+    slot.vz = opts.vel.z;
+    slot.r = this.tmpColor.r;
+    slot.g = this.tmpColor.g;
+    slot.b = this.tmpColor.b;
+    slot.age = 0;
+    slot.maxAge = opts.maxAge;
+    slot.gravity = opts.gravity ?? -10;
+    slot.drag = opts.drag ?? 0.96;
+    slot.bounceFloor = opts.bounceFloor ?? false;
+    this.particlesDirty = true;
+  }
+
+  private addDebrisParticle(opts: {
+    pos: THREE.Vector3;
+    vel: THREE.Vector3;
+    color: number;
     size: THREE.Vector3;
     maxAge: number;
     gravity?: number;
     drag?: number;
     startScale?: number;
     endScale?: number;
-    sphere?: boolean;
     bounceFloor?: boolean;
   }): void {
-    const mat = opts.emissive
-      ? new THREE.MeshBasicMaterial({
-          color: opts.color,
-          transparent: true,
-          opacity: 1,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-        })
-      : new THREE.MeshStandardMaterial({
-          color: opts.color,
-          roughness: 0.85,
-          metalness: 0.05,
-          transparent: true,
-          opacity: 1,
-        });
-
-    const mesh = new THREE.Mesh(opts.sphere ? this.sphereGeo : this.boxGeo, mat);
-    mesh.position.copy(opts.pos);
-    mesh.scale.copy(opts.size).multiplyScalar(opts.startScale ?? 1);
-    mesh.rotation.set(Math.random() * 6.28, Math.random() * 6.28, Math.random() * 6.28);
-    this.fxGroup.add(mesh);
-
-    this.particles.push({
-      mesh,
-      vel: opts.vel.clone(),
-      rotVel: new THREE.Vector3(
-        (Math.random() - 0.5) * 9,
-        (Math.random() - 0.5) * 9,
-        (Math.random() - 0.5) * 9
-      ),
-      age: 0,
-      maxAge: opts.maxAge,
-      gravity: opts.gravity ?? -14,
-      drag: opts.drag ?? 0.97,
-      startScale: opts.startScale ?? 1,
-      endScale: opts.endScale ?? 0.25,
-      bounceFloor: opts.bounceFloor ?? true,
-    });
+    const idx = this.debrisCursor;
+    this.debrisCursor = (this.debrisCursor + 1) % DEBRIS_POOL_SIZE;
+    const slot = this.debrisSlots[idx];
+    slot.active = true;
+    slot.pos.copy(opts.pos);
+    slot.vel.copy(opts.vel);
+    slot.rot.set(Math.random() * 6.28, Math.random() * 6.28, Math.random() * 6.28);
+    slot.rotVel.set(
+      (Math.random() - 0.5) * 9,
+      (Math.random() - 0.5) * 9,
+      (Math.random() - 0.5) * 9
+    );
+    slot.size.copy(opts.size);
+    slot.age = 0;
+    slot.maxAge = opts.maxAge;
+    slot.gravity = opts.gravity ?? -14;
+    slot.drag = opts.drag ?? 0.97;
+    slot.startScale = opts.startScale ?? 1;
+    slot.endScale = opts.endScale ?? 0.25;
+    slot.bounceFloor = opts.bounceFloor ?? true;
+    this.debrisMesh.setColorAt(idx, this.debrisColor.setHex(opts.color));
+    if (this.debrisMesh.instanceColor) this.debrisMesh.instanceColor.needsUpdate = true;
+    this.debrisDirty = true;
   }
 
   private addRing(opts: {
@@ -151,30 +476,22 @@ export class EffectsManager {
     torus?: boolean;
     riseSpeed?: number;
   }): void {
-    const mat = new THREE.MeshBasicMaterial({
-      color: opts.color,
-      transparent: true,
-      opacity: opts.opacity ?? 0.9,
-      side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    const mesh = new THREE.Mesh(opts.torus ? this.torusGeo : this.ringGeo, mat);
-    mesh.rotation.x = -Math.PI / 2;
-    mesh.position.copy(opts.pos);
-    mesh.scale.setScalar(opts.startScale);
-    this.fxGroup.add(mesh);
-
-    this.rings.push({
-      mesh,
-      mat,
-      age: 0,
-      maxAge: opts.maxAge,
-      startScale: opts.startScale,
-      endScale: opts.endScale,
-      baseOpacity: opts.opacity ?? 0.9,
-      riseSpeed: opts.riseSpeed ?? 0,
-    });
+    const pool = opts.torus ? this.torusRings : this.flatRings;
+    const slot = opts.torus
+      ? pool[this.torusRingCursor++ % pool.length]
+      : pool[this.flatRingCursor++ % pool.length];
+    slot.active = true;
+    slot.age = 0;
+    slot.maxAge = opts.maxAge;
+    slot.startScale = opts.startScale;
+    slot.endScale = opts.endScale;
+    slot.baseOpacity = opts.opacity ?? 0.9;
+    slot.riseSpeed = opts.riseSpeed ?? 0;
+    slot.mat.color.setHex(opts.color);
+    slot.mat.opacity = slot.baseOpacity;
+    slot.mesh.position.copy(opts.pos);
+    slot.mesh.scale.setScalar(opts.startScale);
+    slot.mesh.visible = true;
   }
 
   private addFlashLight(
@@ -184,10 +501,50 @@ export class EffectsManager {
     distance: number,
     maxAge: number
   ): void {
-    const light = new THREE.PointLight(color, intensity, distance, 1.5);
-    light.position.copy(pos);
-    this.fxGroup.add(light);
-    this.lights.push({ light, age: 0, maxAge, peakIntensity: intensity });
+    // Reuse idle slot or slot closest to expiring (ZERO scene light add/remove!)
+    let best = this.flashPool[0];
+    let bestRem = Math.max(0, best.maxAge - best.age);
+    for (let i = 1; i < this.flashPool.length; i++) {
+      const slot = this.flashPool[i];
+      const rem = Math.max(0, slot.maxAge - slot.age);
+      if (rem < bestRem) {
+        best = slot;
+        bestRem = rem;
+      }
+    }
+    best.light.position.copy(pos);
+    best.light.color.setHex(color);
+    best.light.distance = distance;
+    best.light.intensity = intensity;
+    best.peakIntensity = intensity;
+    best.age = 0;
+    best.maxAge = maxAge;
+  }
+
+  /** Pooled blood or emerald infection ichor decal on the ground. */
+  public spawnBloodDecal(pos: THREE.Vector3, infected: boolean): void {
+    const slot = this.decals[this.decalCursor];
+    this.decalCursor = (this.decalCursor + 1) % DECAL_POOL_SIZE;
+    slot.mat.map = this.bloodTex;
+    slot.mat.color.setHex(infected ? 0x16a34a : 0x6b1014);
+    slot.mat.opacity = infected ? 0.62 : 0.72;
+    slot.mesh.position.set(pos.x, Math.max(0.03, pos.y + 0.03), pos.z);
+    slot.mesh.rotation.y = Math.random() * Math.PI * 2;
+    slot.mesh.scale.setScalar(0.9 + Math.random() * 0.65);
+    slot.mesh.visible = true;
+  }
+
+  /** Pooled scorch mark decal left by C4 or propane blasts. */
+  public spawnScorchDecal(pos: THREE.Vector3, size = 3.2): void {
+    const slot = this.decals[this.decalCursor];
+    this.decalCursor = (this.decalCursor + 1) % DECAL_POOL_SIZE;
+    slot.mat.map = this.scorchTex;
+    slot.mat.color.setHex(0x141414);
+    slot.mat.opacity = 0.85;
+    slot.mesh.position.set(pos.x, Math.max(0.04, pos.y + 0.04), pos.z);
+    slot.mesh.rotation.y = Math.random() * Math.PI * 2;
+    slot.mesh.scale.setScalar(size);
+    slot.mesh.visible = true;
   }
 
   /** Crisp ground dust & wet splash burst when Alpha Z executes an MGSV Dolphin Crouch-Dive! */
@@ -196,23 +553,17 @@ export class EffectsManager {
     for (let i = 0; i < 12; i++) {
       const ang = (i / 12) * Math.PI * 2 + Math.random() * 0.35;
       const spd = 1.6 + Math.random() * 2.8;
-      this.addParticle({
-        pos: new THREE.Vector3(
+      this.addGlowParticle({
+        pos: this.tmpPos.set(
           pos.x + Math.cos(ang) * 0.25,
           pos.y + 0.14,
           pos.z + Math.sin(ang) * 0.25
         ),
         vel: new THREE.Vector3(Math.cos(ang) * spd, 0.9 + Math.random() * 1.4, Math.sin(ang) * spd),
         color: dustColors[i % dustColors.length],
-        emissive: true,
-        sphere: true,
-        size: new THREE.Vector3(0.28, 0.22, 0.28),
-        startScale: 0.65,
-        endScale: 1.8,
         maxAge: 0.38 + Math.random() * 0.2,
         gravity: -2.5,
         drag: 0.92,
-        bounceFloor: false,
       });
     }
 
@@ -229,21 +580,16 @@ export class EffectsManager {
   /** Tumbling wood splinters & impact ring when a Brute smashes a weak wooden wall. */
   public spawnWoodShatter(pos: THREE.Vector3): void {
     const woodColors = [0xa87848, 0x825a32, 0xc49562, 0x624428];
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < 18; i++) {
       const ang = Math.random() * Math.PI * 2;
       const spd = 2.4 + Math.random() * 5.2;
-      const vel = new THREE.Vector3(
-        Math.cos(ang) * spd,
-        2.6 + Math.random() * 4.4,
-        Math.sin(ang) * spd
-      );
-      this.addParticle({
+      this.addDebrisParticle({
         pos: new THREE.Vector3(
           pos.x + (Math.random() - 0.5) * 1.1,
           Math.max(0.3, pos.y + Math.random() * 1.3),
           pos.z + (Math.random() - 0.5) * 1.1
         ),
-        vel,
+        vel: new THREE.Vector3(Math.cos(ang) * spd, 2.6 + Math.random() * 4.4, Math.sin(ang) * spd),
         color: woodColors[i % woodColors.length],
         size: new THREE.Vector3(0.08 + Math.random() * 0.14, 0.05, 0.35 + Math.random() * 0.45),
         maxAge: 0.75 + Math.random() * 0.55,
@@ -262,59 +608,35 @@ export class EffectsManager {
     });
   }
 
-  /** Fiery expanding blast sphere + sparks + temporary orange PointLight flash. */
+  /** Fiery expanding blast sparks + debris + pooled orange PointLight flash + scorch decal. */
   public spawnExplosion(pos: THREE.Vector3): void {
     const origin = new THREE.Vector3(pos.x, Math.max(0.55, pos.y), pos.z);
+    this.spawnScorchDecal(new THREE.Vector3(pos.x, 0, pos.z), 3.6);
 
-    this.addParticle({
-      pos: origin,
-      vel: new THREE.Vector3(0, 0.9, 0),
-      color: 0xfef08a,
-      emissive: true,
-      sphere: true,
-      size: new THREE.Vector3(1.15, 1.15, 1.15),
-      startScale: 0.6,
-      endScale: 3.6,
-      maxAge: 0.34,
-      gravity: 0,
-      drag: 0.92,
-      bounceFloor: false,
-    });
-
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 12; i++) {
       const ang = Math.random() * Math.PI * 2;
-      const spd = 1.2 + Math.random() * 3.0;
-      const isFlame = i < 6;
-      this.addParticle({
-        pos: origin.clone().add(
-          new THREE.Vector3((Math.random() - 0.5) * 0.6, Math.random() * 0.4, (Math.random() - 0.5) * 0.6)
-        ),
-        vel: new THREE.Vector3(Math.cos(ang) * spd, 2.2 + Math.random() * 3.4, Math.sin(ang) * spd),
-        color: isFlame ? (i % 2 === 0 ? 0xf97316 : 0xef4444) : 0x2a3446,
-        emissive: isFlame,
-        sphere: true,
-        size: new THREE.Vector3(0.75, 0.75, 0.75),
-        startScale: 0.5,
-        endScale: isFlame ? 2.2 : 2.8,
-        maxAge: isFlame ? 0.52 + Math.random() * 0.25 : 0.95 + Math.random() * 0.45,
-        gravity: isFlame ? 1.5 : 2.2,
+      const spd = 1.4 + Math.random() * 3.4;
+      this.addGlowParticle({
+        pos: origin,
+        vel: new THREE.Vector3(Math.cos(ang) * spd, 2.0 + Math.random() * 3.6, Math.sin(ang) * spd),
+        color: i < 4 ? 0xfef08a : i % 2 === 0 ? 0xf97316 : 0xef4444,
+        maxAge: 0.45 + Math.random() * 0.25,
+        gravity: 1.4,
         drag: 0.93,
-        bounceFloor: false,
       });
     }
 
-    for (let i = 0; i < 24; i++) {
+    for (let i = 0; i < 22; i++) {
       const ang = Math.random() * Math.PI * 2;
       const spd = 5.0 + Math.random() * 8.5;
-      this.addParticle({
+      this.addDebrisParticle({
         pos: origin,
         vel: new THREE.Vector3(Math.cos(ang) * spd, 2.8 + Math.random() * 6.5, Math.sin(ang) * spd),
-        color: i % 3 === 0 ? 0xfef08a : 0xf97316,
-        emissive: true,
-        size: new THREE.Vector3(0.07, 0.07, 0.24),
-        maxAge: 0.45 + Math.random() * 0.45,
+        color: i % 3 === 0 ? 0xfef08a : 0x3b332e,
+        size: new THREE.Vector3(0.11, 0.08, 0.24),
+        maxAge: 0.5 + Math.random() * 0.45,
         gravity: -16,
-        endScale: 0.1,
+        endScale: 0.15,
       });
     }
 
@@ -328,7 +650,7 @@ export class EffectsManager {
       torus: true,
     });
 
-    this.addFlashLight(new THREE.Vector3(pos.x, 1.8, pos.z), 0xff8a30, 15.0, 22.0, 0.55);
+    this.addFlashLight(new THREE.Vector3(pos.x, 1.8, pos.z), 0xff8a30, 15.0, 22.0, 0.52);
   }
 
   /** Expanding shockwave ring for alarm/loud pulses. */
@@ -349,28 +671,22 @@ export class EffectsManager {
     this.addFlashLight(new THREE.Vector3(pos.x, 1.5, pos.z), 0xef4444, 5.0, 10, 0.42);
   }
 
-  /** Emerald (or cyan-emerald for legless Crawler) particle pop on bite conversion or cache loot. */
+  /** Zero-stall emerald (or cyan for legless Crawler) burst on bite conversion or cache loot. */
   public spawnBiteBurst(pos: THREE.Vector3, isCrawler = false): void {
     const primary = isCrawler ? 0x38bdf8 : 0x4ade80;
     const secondary = isCrawler ? 0x4ade80 : 0x22c55e;
     const origin = new THREE.Vector3(pos.x, Math.max(0.45, pos.y + 0.45), pos.z);
 
-    for (let i = 0; i < 16; i++) {
-      const ang = (i / 16) * Math.PI * 2 + Math.random() * 0.3;
+    for (let i = 0; i < 14; i++) {
+      const ang = (i / 14) * Math.PI * 2 + Math.random() * 0.3;
       const spd = 1.6 + Math.random() * 3.0;
-      this.addParticle({
+      this.addGlowParticle({
         pos: origin,
-        vel: new THREE.Vector3(Math.cos(ang) * spd, 2.2 + Math.random() * 3.2, Math.sin(ang) * spd),
+        vel: new THREE.Vector3(Math.cos(ang) * spd, 2.0 + Math.random() * 3.2, Math.sin(ang) * spd),
         color: i % 2 === 0 ? primary : secondary,
-        emissive: true,
-        sphere: true,
-        size: new THREE.Vector3(0.14, 0.14, 0.14),
-        startScale: 1.0,
-        endScale: 0.1,
-        maxAge: 0.55 + Math.random() * 0.3,
+        maxAge: 0.48 + Math.random() * 0.25,
         gravity: -4.5,
         drag: 0.95,
-        bounceFloor: false,
       });
     }
 
@@ -379,64 +695,61 @@ export class EffectsManager {
       color: primary,
       startScale: 0.25,
       endScale: 2.5,
-      maxAge: 0.46,
-      opacity: 0.9,
+      maxAge: 0.44,
+      opacity: 0.88,
       torus: true,
     });
 
-    this.addFlashLight(origin, primary, 4.8, 9.0, 0.34);
+    this.addFlashLight(origin, primary, 4.8, 9.0, 0.32);
   }
 
-  /** Bullet tracer line + impact sparks + brief muzzle PointLight. */
+  /** Pooled volumetric additive bullet tracer + sparks + pooled muzzle PointLight flash. */
   public spawnMuzzleFlash(from: THREE.Vector3, to: THREE.Vector3, loud: boolean): void {
-    const geo = new THREE.BufferGeometry().setFromPoints([from.clone(), to.clone()]);
-    const mat = new THREE.LineBasicMaterial({
-      color: loud ? 0xfde047 : 0xbae6fd,
-      transparent: true,
-      opacity: loud ? 0.95 : 0.65,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    const line = new THREE.Line(geo, mat);
-    this.fxGroup.add(line);
-    this.tracers.push({ line, mat, age: 0, maxAge: loud ? 0.14 : 0.09 });
+    const dist = from.distanceTo(to);
+    if (dist > 0.3) {
+      const slot = this.tracers[this.tracerCursor];
+      this.tracerCursor = (this.tracerCursor + 1) % TRACER_POOL_SIZE;
+      slot.mesh.position.copy(from);
+      slot.mesh.lookAt(to);
+      slot.mesh.scale.set(loud ? 1.8 : 1.0, loud ? 1.8 : 1.0, dist);
+      slot.mat.color.setHex(loud ? 0xfde047 : 0xbae6fd);
+      slot.baseOpacity = loud ? 0.9 : 0.62;
+      slot.mat.opacity = slot.baseOpacity;
+      slot.age = 0;
+      slot.maxAge = loud ? 0.085 : 0.065;
+      slot.mesh.visible = true;
+    }
 
-    this.addParticle({
+    this.addGlowParticle({
       pos: from,
-      vel: new THREE.Vector3(0, 0.2, 0),
+      vel: new THREE.Vector3(0, 0.15, 0),
       color: loud ? 0xfde047 : 0x7dd3fc,
-      emissive: true,
-      sphere: true,
-      size: new THREE.Vector3(loud ? 0.45 : 0.18, loud ? 0.45 : 0.18, loud ? 0.45 : 0.18),
-      startScale: 1.0,
-      endScale: 0.15,
-      maxAge: loud ? 0.11 : 0.07,
+      maxAge: loud ? 0.09 : 0.06,
       gravity: 0,
-      bounceFloor: false,
+      drag: 0.95,
     });
 
     this.addFlashLight(
       from,
       loud ? 0xffbe55 : 0x93c5fd,
-      loud ? 10.0 : 2.4,
+      loud ? 9.5 : 2.6,
       loud ? 14 : 5.5,
-      loud ? 0.14 : 0.08
+      loud ? 0.12 : 0.07
     );
 
-    const sparkCount = loud ? 7 : 3;
+    const sparkCount = loud ? 8 : 4;
     for (let i = 0; i < sparkCount; i++) {
-      this.addParticle({
+      this.addGlowParticle({
         pos: to,
         vel: new THREE.Vector3(
-          (Math.random() - 0.5) * 4.5,
+          (Math.random() - 0.5) * 4.8,
           1.2 + Math.random() * 2.8,
-          (Math.random() - 0.5) * 4.5
+          (Math.random() - 0.5) * 4.8
         ),
         color: 0xfde047,
-        emissive: true,
-        size: new THREE.Vector3(0.06, 0.06, 0.14),
-        maxAge: 0.26 + Math.random() * 0.18,
+        maxAge: 0.24 + Math.random() * 0.18,
         gravity: -12,
+        bounceFloor: true,
       });
     }
   }
@@ -461,24 +774,22 @@ export class EffectsManager {
     });
   }
 
-  /** Visible parabolic pebble toss arc from Cole's hand to the landing ripple */
+  /** Visible parabolic pebble toss arc from Cole's hand to the landing ripple. */
   public spawnLureThrow(from: THREE.Vector3, to: THREE.Vector3): void {
     const flightTime = 0.36;
     const dx = to.x - from.x;
     const dz = to.z - from.z;
-    const dy = (to.y + 0.08) - from.y;
+    const dy = to.y + 0.08 - from.y;
     const g = -14;
     const vy = (dy - 0.5 * g * flightTime * flightTime) / flightTime;
-    this.addParticle({
-      pos: from.clone(),
+    this.addDebrisParticle({
+      pos: from,
       vel: new THREE.Vector3(dx / flightTime, vy, dz / flightTime),
       color: 0xbae6fd,
-      emissive: true,
-      sphere: true,
       size: new THREE.Vector3(0.14, 0.14, 0.14),
       startScale: 1.0,
       endScale: 0.7,
-      maxAge: flightTime + 0.08,
+      maxAge: flightTime + 0.1,
       gravity: g,
       drag: 1.0,
       bounceFloor: true,
@@ -486,7 +797,7 @@ export class EffectsManager {
     this.spawnLureRipple(to);
   }
 
-  /** Pulsing 3D tactical command beacon where Alpha Z pings the horde to CHARGE in First-Person */
+  /** Pulsing 3D tactical command beacon where Alpha Z pings the horde to CHARGE in First-Person. */
   public spawnCommandBeacon(pos: THREE.Vector3, colorHex = 0x34d399): void {
     this.addRing({
       pos: new THREE.Vector3(pos.x, pos.y + 0.12, pos.z),
@@ -509,30 +820,20 @@ export class EffectsManager {
     });
     for (let i = 0; i < 8; i++) {
       const ang = (i / 8) * Math.PI * 2;
-      this.addParticle({
+      this.addGlowParticle({
         pos: new THREE.Vector3(pos.x + Math.cos(ang) * 0.4, pos.y + 0.25, pos.z + Math.sin(ang) * 0.4),
         vel: new THREE.Vector3(Math.cos(ang) * 0.6, 2.4 + Math.random() * 1.4, Math.sin(ang) * 0.6),
         color: colorHex,
-        emissive: true,
-        sphere: true,
-        size: new THREE.Vector3(0.11, 0.11, 0.11),
-        startScale: 1.0,
-        endScale: 0.15,
         maxAge: 0.55 + Math.random() * 0.25,
         gravity: -1.5,
         drag: 0.95,
-        bounceFloor: false,
       });
     }
-    this.addFlashLight(new THREE.Vector3(pos.x, pos.y + 1.2, pos.z), colorHex, 6.5, 9, 0.45);
+    this.addFlashLight(new THREE.Vector3(pos.x, pos.y + 1.2, pos.z), colorHex, 6.5, 9, 0.42);
   }
 
   /**
-   * Clash-of-Clans Direct-Drop Blueprint Visuals:
-   * Uses `order.dropPos` directly (no staging zones!) to draw:
-   * 1) Glowing pulsing Drop-Point Ring + translucent drop beacon at `order.dropPos`
-   * 2) Curved glowing dotted (`normie`/`crawler`) or dashed (`brute`) trajectory from `dropPos` -> `targetPos`
-   * 3) Sharp glowing arrowhead & pulsing target reticle at `order.targetPos`
+   * Clash-of-Clans Direct-Drop Blueprint Visuals.
    */
   public setBlueprintArrows(orders: BlueprintOrder[]): void {
     this.clearBlueprintArrows();
@@ -557,7 +858,6 @@ export class EffectsManager {
         depthWrite: false,
       });
 
-      // 1) Pulsing Drop-Point Ring + subtle glowing drop beacon pillar at order.dropPos
       const dropRing = new THREE.Mesh(this.torusGeo, glowMat);
       dropRing.rotation.x = -Math.PI / 2;
       dropRing.position.set(order.dropPos.x, 0.24, order.dropPos.z);
@@ -571,7 +871,6 @@ export class EffectsManager {
       dropBeacon.renderOrder = 9;
       this.blueprintGroup.add(dropBeacon);
 
-      // 2) Curved glowing dotted/dashed trajectory arrow from dropPos -> targetPos
       const start = new THREE.Vector3(order.dropPos.x, 1.35, order.dropPos.z);
       const end = new THREE.Vector3(order.targetPos.x, 1.35, order.targetPos.z);
       const dir = new THREE.Vector3().subVectors(end, start);
@@ -606,7 +905,6 @@ export class EffectsManager {
           });
         }
 
-        // Sharp glowing arrowhead at destination
         const tangent = curve.getTangent(0.97).normalize();
         const arrow = new THREE.Mesh(this.arrowGeo, glowMat);
         arrow.position.copy(end);
@@ -616,7 +914,6 @@ export class EffectsManager {
         this.blueprintGroup.add(arrow);
       }
 
-      // 3) Pulsing Target Reticle Ring at order.targetPos
       const reticle = new THREE.Mesh(this.torusGeo, glowMat);
       reticle.rotation.x = -Math.PI / 2;
       reticle.position.set(end.x, 0.22, end.z);
@@ -645,6 +942,8 @@ export class EffectsManager {
       this.torusGeo,
       this.arrowGeo,
       this.beaconGeo,
+      this.tracerGeo,
+      this.decalGeo,
     ]);
     const disposedMats = new Set<THREE.Material>();
 
@@ -670,96 +969,144 @@ export class EffectsManager {
     const step = Math.min(dt, 0.1);
     this.elapsed += step;
 
-    for (let i = this.particles.length - 1; i >= 0; i--) {
+    // 1. Pooled Flash PointLights
+    for (let i = 0; i < this.flashPool.length; i++) {
+      const item = this.flashPool[i];
+      if (item.age >= item.maxAge) {
+        if (item.light.intensity !== 0) item.light.intensity = 0;
+        continue;
+      }
+      item.age += step;
+      const t = Math.min(1, item.age / item.maxAge);
+      item.light.intensity = item.peakIntensity * Math.pow(1 - t, 1.8);
+    }
+
+    // 2. Pooled GPU Points Particles
+    let anyParticle = false;
+    for (let i = 0; i < PARTICLE_POOL_SIZE; i++) {
       const p = this.particles[i];
+      if (!p.active) continue;
+      anyParticle = true;
       p.age += step;
       const t = p.age / p.maxAge;
+      const j = i * 3;
       if (t >= 1) {
-        this.fxGroup.remove(p.mesh);
-        if (p.mesh.material instanceof THREE.Material) p.mesh.material.dispose();
-        this.particles.splice(i, 1);
+        p.active = false;
+        this.particlePos[j + 1] = -999;
         continue;
       }
-
-      p.vel.y += p.gravity * step;
-      p.vel.multiplyScalar(Math.pow(p.drag, step * 60));
-      p.mesh.position.addScaledVector(p.vel, step);
-      p.mesh.rotation.x += p.rotVel.x * step;
-      p.mesh.rotation.y += p.rotVel.y * step;
-      p.mesh.rotation.z += p.rotVel.z * step;
-
-      if (p.bounceFloor && p.mesh.position.y < 0.06) {
-        p.mesh.position.y = 0.06;
-        p.vel.y = Math.abs(p.vel.y) * 0.35;
-        p.vel.x *= 0.65;
-        p.vel.z *= 0.65;
+      const dragPow = Math.pow(p.drag, step * 60);
+      p.vy += p.gravity * step;
+      p.vx *= dragPow;
+      p.vy *= dragPow;
+      p.vz *= dragPow;
+      p.x += p.vx * step;
+      p.y += p.vy * step;
+      p.z += p.vz * step;
+      if (p.bounceFloor && p.y < 0.05) {
+        p.y = 0.05;
+        p.vy = Math.abs(p.vy) * 0.36;
+        p.vx *= 0.62;
+        p.vz *= 0.62;
       }
-
-      const prevT = Math.max(0, t - step / p.maxAge);
-      const scaleFactor = THREE.MathUtils.lerp(p.startScale, p.endScale, t);
-      const prevScale = Math.max(0.001, THREE.MathUtils.lerp(p.startScale, p.endScale, prevT));
-      p.mesh.scale.multiplyScalar(scaleFactor / prevScale);
-
-      const mat = p.mesh.material;
-      if (mat instanceof THREE.MeshBasicMaterial || mat instanceof THREE.MeshStandardMaterial) {
-        mat.opacity = 1 - t * t;
-      }
+      const fade = 1 - t * t;
+      this.particlePos[j] = p.x;
+      this.particlePos[j + 1] = p.y;
+      this.particlePos[j + 2] = p.z;
+      this.particleCol[j] = p.r * fade;
+      this.particleCol[j + 1] = p.g * fade;
+      this.particleCol[j + 2] = p.b * fade;
+    }
+    if (anyParticle || this.particlesDirty) {
+      this.particlesDirty = false;
+      (this.particlePoints.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+      (this.particlePoints.geometry.getAttribute('color') as THREE.BufferAttribute).needsUpdate = true;
     }
 
-    for (let i = this.rings.length - 1; i >= 0; i--) {
-      const r = this.rings[i];
-      r.age += step;
-      const t = r.age / r.maxAge;
+    // 3. Pooled InstancedMesh Debris
+    let anyDebris = false;
+    for (let i = 0; i < DEBRIS_POOL_SIZE; i++) {
+      const d = this.debrisSlots[i];
+      if (!d.active) continue;
+      anyDebris = true;
+      d.age += step;
+      const t = d.age / d.maxAge;
       if (t >= 1) {
-        this.fxGroup.remove(r.mesh);
-        r.mat.dispose();
-        this.rings.splice(i, 1);
+        d.active = false;
+        this.debrisDummy.position.set(0, -999, 0);
+        this.debrisDummy.scale.set(0, 0, 0);
+        this.debrisDummy.updateMatrix();
+        this.debrisMesh.setMatrixAt(i, this.debrisDummy.matrix);
         continue;
       }
-      const eased = 1 - Math.pow(1 - t, 2.2);
-      const sc = THREE.MathUtils.lerp(r.startScale, r.endScale, eased);
-      r.mesh.scale.setScalar(sc);
-      r.mesh.position.y += r.riseSpeed * step;
-      r.mat.opacity = r.baseOpacity * (1 - t);
-    }
-
-    for (let i = this.lights.length - 1; i >= 0; i--) {
-      const item = this.lights[i];
-      item.age += step;
-      const t = item.age / item.maxAge;
-      if (t >= 1) {
-        this.fxGroup.remove(item.light);
-        item.light.dispose();
-        this.lights.splice(i, 1);
-        continue;
+      const dragPow = Math.pow(d.drag, step * 60);
+      d.vel.y += d.gravity * step;
+      d.vel.multiplyScalar(dragPow);
+      d.pos.addScaledVector(d.vel, step);
+      d.rot.x += d.rotVel.x * step;
+      d.rot.y += d.rotVel.y * step;
+      d.rot.z += d.rotVel.z * step;
+      if (d.bounceFloor && d.pos.y < 0.06) {
+        d.pos.y = 0.06;
+        d.vel.y = Math.abs(d.vel.y) * 0.35;
+        d.vel.x *= 0.65;
+        d.vel.z *= 0.65;
       }
-      item.light.intensity = item.peakIntensity * Math.pow(1 - t, 2);
+      const sc = THREE.MathUtils.lerp(d.startScale, d.endScale, t);
+      this.debrisDummy.position.copy(d.pos);
+      this.debrisDummy.rotation.copy(d.rot);
+      this.debrisDummy.scale.set(d.size.x * sc, d.size.y * sc, d.size.z * sc);
+      this.debrisDummy.updateMatrix();
+      this.debrisMesh.setMatrixAt(i, this.debrisDummy.matrix);
+    }
+    if (anyDebris || this.debrisDirty) {
+      this.debrisDirty = false;
+      this.debrisMesh.instanceMatrix.needsUpdate = true;
     }
 
-    for (let i = this.tracers.length - 1; i >= 0; i--) {
+    // 4. Pooled Rings
+    const updateRingPool = (pool: RingSlot[]) => {
+      for (let i = 0; i < pool.length; i++) {
+        const r = pool[i];
+        if (!r.active) continue;
+        r.age += step;
+        const t = r.age / r.maxAge;
+        if (t >= 1) {
+          r.active = false;
+          r.mesh.visible = false;
+          continue;
+        }
+        const eased = 1 - Math.pow(1 - t, 2.2);
+        r.mesh.scale.setScalar(THREE.MathUtils.lerp(r.startScale, r.endScale, eased));
+        r.mesh.position.y += r.riseSpeed * step;
+        r.mat.opacity = r.baseOpacity * (1 - t);
+      }
+    };
+    updateRingPool(this.flatRings);
+    updateRingPool(this.torusRings);
+
+    // 5. Pooled Volumetric Tracers
+    for (let i = 0; i < this.tracers.length; i++) {
       const tr = this.tracers[i];
+      if (!tr.mesh.visible) continue;
       tr.age += step;
       const t = tr.age / tr.maxAge;
       if (t >= 1) {
-        this.fxGroup.remove(tr.line);
-        tr.line.geometry.dispose();
-        tr.mat.dispose();
-        this.tracers.splice(i, 1);
+        tr.mesh.visible = false;
         continue;
       }
-      tr.mat.opacity = (1 - t) * 0.9;
+      tr.mat.opacity = (1 - t) * tr.baseOpacity;
     }
 
-    const tmpPos = new THREE.Vector3();
-    const tmpTan = new THREE.Vector3();
+    // 6. Blueprint markers & pulses
     for (let i = 0; i < this.blueprintMarkers.length; i++) {
       const m = this.blueprintMarkers[i];
       const u = (m.offset + this.elapsed * m.speed) % 0.94;
-      m.curve.getPoint(u, tmpPos);
-      m.mesh.position.copy(tmpPos);
+      m.curve.getPoint(u, this.tmpPos);
+      m.mesh.position.copy(this.tmpPos);
       if (m.alignTangent) {
-        m.curve.getTangent(u, tmpTan);
-        m.mesh.lookAt(tmpPos.x + tmpTan.x, tmpPos.y + tmpTan.y, tmpPos.z + tmpTan.z);
+        m.curve.getTangent(u, this.tmpTan);
+        m.mesh.lookAt(this.tmpPos.x + this.tmpTan.x, this.tmpPos.y + this.tmpTan.y, this.tmpPos.z + this.tmpTan.z);
       }
     }
 
@@ -773,30 +1120,25 @@ export class EffectsManager {
   public dispose(): void {
     this.clearBlueprintArrows();
 
-    for (const p of this.particles) {
-      this.fxGroup.remove(p.mesh);
-      if (p.mesh.material instanceof THREE.Material) p.mesh.material.dispose();
+    for (const slot of this.flashPool) {
+      this.fxGroup.remove(slot.light);
+      slot.light.dispose();
     }
-    this.particles.length = 0;
+    this.flashPool.length = 0;
 
-    for (const r of this.rings) {
-      this.fxGroup.remove(r.mesh);
-      r.mat.dispose();
-    }
-    this.rings.length = 0;
+    this.particlePoints.geometry.dispose();
+    this.particleMat.dispose();
+    this.glowTex.dispose();
 
-    for (const l of this.lights) {
-      this.fxGroup.remove(l.light);
-      l.light.dispose();
-    }
-    this.lights.length = 0;
+    this.debrisMat.dispose();
+    this.debrisMesh.dispose();
 
-    for (const tr of this.tracers) {
-      this.fxGroup.remove(tr.line);
-      tr.line.geometry.dispose();
-      tr.mat.dispose();
-    }
-    this.tracers.length = 0;
+    for (const r of this.flatRings) r.mat.dispose();
+    for (const r of this.torusRings) r.mat.dispose();
+    for (const tr of this.tracers) tr.mat.dispose();
+    for (const d of this.decals) d.mat.dispose();
+    this.bloodTex.dispose();
+    this.scorchTex.dispose();
 
     this.boxGeo.dispose();
     this.sphereGeo.dispose();
@@ -806,6 +1148,8 @@ export class EffectsManager {
     this.torusGeo.dispose();
     this.arrowGeo.dispose();
     this.beaconGeo.dispose();
+    this.tracerGeo.dispose();
+    this.decalGeo.dispose();
 
     this.scene.remove(this.fxGroup);
     this.scene.remove(this.blueprintGroup);

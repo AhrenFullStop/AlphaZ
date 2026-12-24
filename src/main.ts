@@ -37,15 +37,47 @@ const renderer = new THREE.WebGLRenderer({
 });
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate = false;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.12;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 
+const isSoftwareRenderer = ((): boolean => {
+  try {
+    const gl = renderer.getContext();
+    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+    if (!dbg) return false;
+    const gpu = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) ?? '');
+    return /swiftshader|llvmpipe|software/i.test(gpu);
+  } catch {
+    return false;
+  }
+})();
+
+let targetMaxPr = 1.5;
+let currentPr = 1;
+
 function applyRendererQuality(quality: GraphicsQuality): void {
   const dpr = window.devicePixelRatio || 1;
-  const maxPr = quality === 'low' ? 1 : quality === 'medium' ? 1.5 : Math.min(dpr, 2);
-  renderer.setPixelRatio(Math.min(dpr, maxPr));
+  targetMaxPr = quality === 'low' ? 1 : quality === 'medium' ? 1.5 : Math.min(dpr, 2);
+  currentPr = Math.min(dpr, targetMaxPr);
+  renderer.setPixelRatio(currentPr);
   renderer.shadowMap.enabled = quality !== 'low';
+  renderer.shadowMap.needsUpdate = true;
+}
+
+const missionFadeEl = document.createElement('div');
+missionFadeEl.className = 'az-mission-fade';
+missionFadeEl.setAttribute('aria-hidden', 'true');
+uiLayer.appendChild(missionFadeEl);
+
+function triggerMissionFadeIn(): void {
+  if (typeof missionFadeEl.animate === 'function') {
+    missionFadeEl.animate([{ opacity: 1 }, { opacity: 0 }], {
+      duration: 520,
+      easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+    });
+  }
 }
 
 preloadCharacterModels();
@@ -442,7 +474,7 @@ function enterLairHub(tab: LairTab = 'war_table', preselectLevelId?: string): vo
   lairHubUI.show(save, ALL_LEVELS, zombieSpecs, ALPHA_UPGRADES, currentLairTab, preselectLevelId);
 }
 
-const FIRST_MISSION_ID = 'r1_s1_oakridge';
+const FIRST_MISSION_ID = 'r0_escape_pen';
 const EMPTY_SQUAD: HordeCounts = { normie: 0, crawler: 0, brute: 0 };
 
 /** Progressive flow: story intro → solo Mission 1 → Lair only once it has been earned. */
@@ -571,6 +603,8 @@ function startMission(level: LevelDef, squad: HordeCounts): void {
     },
   });
   activeSession.resize(window.innerWidth, window.innerHeight);
+  activeSession.warmUp(renderer);
+  triggerMissionFadeIn();
 
   inputController.setActive(true);
   inputController.setBlueprintMode(false);
@@ -590,12 +624,31 @@ function handleResize(): void {
 window.addEventListener('resize', handleResize);
 handleResize();
 
+let frameCount = 0;
+let ftAvg = 16.7;
+let avgFrameMs = 16.7;
+let maxCombatFrameMs = 0;
+
 // QA-only inspection hook (strictly inactive unless URL contains ?qa=1)
 if (typeof window !== 'undefined' && window.location.search.includes('qa=1')) {
   (window as unknown as Record<string, unknown>).__az = {
     getSession: () => activeSession,
     getScreen: () => currentScreen,
     getSave: () => saveStore.getState(),
+    getPerf: () => ({
+      avgFrameMs,
+      maxCombatFrameMs,
+      programs: renderer.info.programs?.length ?? 0,
+      pixelRatio: currentPr,
+    }),
+    getRendererInfo: () => ({
+      programs: renderer.info.programs?.length ?? 0,
+      calls: renderer.info.render.calls,
+      triangles: renderer.info.render.triangles,
+    }),
+    resetCombatPerf: () => {
+      maxCombatFrameMs = 0;
+    },
   };
 }
 
@@ -606,13 +659,32 @@ enterMainMenu();
 let lastTime = performance.now();
 function tick(now: number): void {
   requestAnimationFrame(tick);
-  const dt = Math.min((now - lastTime) / 1000, 0.05);
+  const rawMs = now - lastTime;
+  const dt = Math.min(rawMs / 1000, 0.05);
   lastTime = now;
+
+  if (rawMs > 0 && rawMs < 250) {
+    ftAvg = ftAvg * 0.92 + rawMs * 0.08;
+    avgFrameMs = ftAvg;
+    if (currentScreen === 'mission' && rawMs > maxCombatFrameMs) {
+      maxCombatFrameMs = rawMs;
+    }
+    frameCount++;
+    if (!isSoftwareRenderer && currentScreen === 'mission' && frameCount > 120 && frameCount % 60 === 0) {
+      if (ftAvg > 28 && currentPr > 0.75) {
+        currentPr = Math.max(0.75, Math.round((currentPr - 0.15) * 100) / 100);
+        renderer.setPixelRatio(currentPr);
+        handleResize();
+      }
+    }
+  }
 
   if (currentScreen === 'mission' && activeSession) {
     const input = inputController.getInputState();
     activeSession.update(dt, input);
     activeSession.render(renderer);
+  } else if (currentScreen === 'story_intro') {
+    // Pause background 3D rendering behind opaque full-screen story cutscenes
   } else {
     lairScene.update(dt);
     lairScene.render(renderer);

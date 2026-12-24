@@ -156,8 +156,17 @@ export interface LevelDef {
   name: string;
   shortName: string;
   isStragglerHunt?: boolean;
-  /** Mission 1 forces solo start (0 zombies) so player bites civilians/guards to build first horde */
+  /** Mission 1 / Escape forces solo start (0 zombies) */
   forceSoloStart?: boolean;
+  /** Prologue escape mission where Cole wakes weak and escapes Quarantine Block B */
+  isPrologueEscape?: boolean;
+  /** Mission completion mode: reach escapeZone or capture outpost */
+  objectiveMode?: 'escape' | 'capture';
+  escapeZone?: { x: number; z: number; radius: number };
+  /** Starting max HP override for weakened prologue state */
+  weakStartHp?: number;
+  /** Movement speed multiplier for weakened prologue state */
+  weakSpeedMult?: number;
   soloFriendly: boolean;
   mapWidth: number;
   mapDepth: number;
@@ -211,6 +220,10 @@ export interface GameSettings {
 }
 
 export interface UnlockedFeatures {
+  bite: boolean;
+  lure: boolean;
+  scan: boolean;
+  radar: boolean;
   lairHub: boolean;
   blueprintDrops: boolean;
   mutagenBench: boolean;
@@ -422,6 +435,14 @@ export interface MissionHUDState {
   isFirstPerson?: boolean;
   pointerLocked?: boolean;
   aimAssistActive?: boolean;
+  biteUnlocked?: boolean;
+  lureUnlocked?: boolean;
+  scanUnlocked?: boolean;
+  radarUnlocked?: boolean;
+  c4Unlocked?: boolean;
+  objectiveMode?: 'escape' | 'capture';
+  escapeDistanceM?: number;
+  playerRank?: number;
 }
 
 export interface InputState {

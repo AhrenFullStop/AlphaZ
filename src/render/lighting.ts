@@ -168,6 +168,7 @@ export class DynamicLightingRig {
   private readonly rainMaterial: THREE.PointsMaterial;
 
   private readonly coneMaterials: THREE.ShaderMaterial[] = [];
+  private envRenderTarget: THREE.WebGLRenderTarget | null = null;
   private elapsed = 0;
 
   private readonly rainBoxHalf = 36;
@@ -211,7 +212,6 @@ export class DynamicLightingRig {
     // Pre-allocate pooled SpotLights
     for (let i = 0; i < MAX_SPOTLIGHT_POOL; i++) {
       const spot = new THREE.SpotLight(0xffbe55, 0, 22, Math.PI / 5, 0.62, 1.3);
-      spot.visible = false;
       spot.castShadow = false;
       scene.add(spot);
       scene.add(spot.target);
@@ -221,7 +221,6 @@ export class DynamicLightingRig {
     // Pre-allocate pooled warm PointLights (campfires + sodium lamp poles)
     for (let i = 0; i < MAX_CAMPFIRE_POOL; i++) {
       const fire = new THREE.PointLight(0xff9b40, 0, 18, 1.35);
-      fire.visible = false;
       scene.add(fire);
       this.campfirePool.push(fire);
     }
@@ -281,15 +280,15 @@ export class DynamicLightingRig {
     }
 
     const spotBudget = SPOT_BUDGET_BY_QUALITY[quality];
-    for (let i = spotBudget; i < this.spotPool.length; i++) {
-      this.spotPool[i].visible = false;
-      this.spotPool[i].intensity = 0;
+    for (let i = 0; i < this.spotPool.length; i++) {
+      this.spotPool[i].visible = i < spotBudget;
+      if (i >= spotBudget) this.spotPool[i].intensity = 0;
     }
 
     const fireBudget = CAMPFIRE_BUDGET_BY_QUALITY[quality];
-    for (let i = fireBudget; i < this.campfirePool.length; i++) {
-      this.campfirePool[i].visible = false;
-      this.campfirePool[i].intensity = 0;
+    for (let i = 0; i < this.campfirePool.length; i++) {
+      this.campfirePool[i].visible = i < fireBudget;
+      if (i >= fireBudget) this.campfirePool[i].intensity = 0;
     }
 
     this.buildRain(RAIN_COUNT_BY_QUALITY[quality]);
@@ -422,7 +421,6 @@ export class DynamicLightingRig {
       const spot = this.spotPool[i];
       if (i < activeCount) {
         const src = ranked[i].s;
-        spot.visible = true;
         spot.position.copy(src.pos);
         spot.target.position.copy(src.target);
         spot.target.updateMatrixWorld();
@@ -432,7 +430,6 @@ export class DynamicLightingRig {
         spot.distance = src.distance;
         spot.penumbra = 0.62;
       } else {
-        spot.visible = false;
         spot.intensity = 0;
       }
     }
@@ -464,7 +461,6 @@ export class DynamicLightingRig {
             0.11 * Math.sin(this.elapsed * 9.5 + idx * 2.1) +
             0.07 * Math.sin(this.elapsed * 17.3 + idx * 4.7)
           : 0.96 + 0.04 * Math.sin(this.elapsed * 2.4 + idx * 1.7);
-        fire.visible = true;
         fire.position.set(
           s.pos.x + (useFlicker ? Math.sin(this.elapsed * 6.2 + idx) * 0.06 : 0),
           useFlicker ? Math.max(0.85, s.pos.y + 0.85) : s.pos.y,
@@ -474,7 +470,6 @@ export class DynamicLightingRig {
         fire.intensity = (s.intensity ?? 9.5) * flicker;
         fire.distance = s.distance ?? 12.5;
       } else {
-        fire.visible = false;
         fire.intensity = 0;
       }
     }
@@ -531,6 +526,67 @@ export class DynamicLightingRig {
     }
   }
 
+  /**
+   * Bakes a crisp procedural nocturnal environment map (cool twilight zenith + moon halo +
+   * warm sodium horizon light pools + dark damp ground bounce) via PMREMGenerator so wet
+   * puddles, concrete barriers, and weapon metals reflect the night sky cleanly without WebGL stalls.
+   */
+  public bakeEnvironment(renderer: THREE.WebGLRenderer): THREE.Texture | null {
+    if (this.envRenderTarget) {
+      return this.envRenderTarget.texture;
+    }
+    try {
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      const envScene = new THREE.Scene();
+      envScene.background = new THREE.Color(0x0f1a2a);
+
+      // Twilight sky dome gradient
+      const skyGeo = new THREE.SphereGeometry(20, 16, 12);
+      const skyMat = new THREE.ShaderMaterial({
+        side: THREE.BackSide,
+        vertexShader: `
+          varying vec3 vDir;
+          void main() {
+            vDir = normalize(position);
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: `
+          varying vec3 vDir;
+          void main() {
+            float h = clamp(vDir.y, -1.0, 1.0);
+            vec3 ground = vec3(0.05, 0.08, 0.12);
+            vec3 horizon = vec3(0.20, 0.28, 0.42);
+            vec3 zenith = vec3(0.08, 0.16, 0.30);
+            vec3 col = h >= 0.0 ? mix(horizon, zenith, pow(h, 0.6)) : mix(horizon * 0.55, ground, pow(-h, 0.5));
+            // Subtle cool moon highlight
+            float moon = pow(max(dot(vDir, normalize(vec3(-0.45, 0.68, -0.55))), 0.0), 48.0);
+            col += vec3(0.85, 0.95, 1.15) * moon * 2.4;
+            // Warm sodium streetlamp horizon glows
+            float lamp1 = pow(max(dot(vDir, normalize(vec3(0.7, 0.12, -0.6))), 0.0), 14.0);
+            float lamp2 = pow(max(dot(vDir, normalize(vec3(-0.6, 0.10, 0.7))), 0.0), 14.0);
+            col += vec3(1.0, 0.62, 0.22) * (lamp1 + lamp2) * 1.45;
+            gl_FragColor = vec4(col, 1.0);
+          }
+        `,
+      });
+      const skyMesh = new THREE.Mesh(skyGeo, skyMat);
+      envScene.add(skyMesh);
+
+      const rt = pmrem.fromScene(envScene, 0.04);
+      this.envRenderTarget = rt;
+      this.scene.environment = rt.texture;
+      this.scene.environmentIntensity = 1.1;
+
+      skyGeo.dispose();
+      skyMat.dispose();
+      pmrem.dispose();
+      return rt.texture;
+    } catch {
+      return null;
+    }
+  }
+
   public dispose(): void {
     this.skyDome.dispose();
     this.scene.remove(this.hemiLight);
@@ -563,5 +619,13 @@ export class DynamicLightingRig {
       mat.dispose();
     }
     this.coneMaterials.length = 0;
+
+    if (this.envRenderTarget) {
+      if (this.scene.environment === this.envRenderTarget.texture) {
+        this.scene.environment = null;
+      }
+      this.envRenderTarget.dispose();
+      this.envRenderTarget = null;
+    }
   }
 }

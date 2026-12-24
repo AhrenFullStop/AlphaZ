@@ -163,6 +163,8 @@ export class LairDioramaScene {
 
   private elapsed = 0;
   private lastRosterKey = '';
+  private shadowDirty = true;
+  private shadowFrame = 0;
   private readonly ownedTextures: THREE.Texture[] = [];
 
   constructor() {
@@ -735,6 +737,7 @@ export class LairDioramaScene {
 
   public setView(view: LairCameraView): void {
     this.currentView = view;
+    this.shadowDirty = true;
   }
 
   /**
@@ -748,6 +751,7 @@ export class LairDioramaScene {
     const key = `${roster.normie}|${roster.crawler}|${roster.brute}`;
     if (key === this.lastRosterKey) return;
     this.lastRosterKey = key;
+    this.shadowDirty = true;
 
     while (this.rosterGroup.children.length > 0) {
       this.rosterGroup.remove(this.rosterGroup.children[0]);
@@ -840,6 +844,10 @@ export class LairDioramaScene {
   }
 
   public render(renderer: THREE.WebGLRenderer): void {
+    if (this.shadowDirty || (this.shadowFrame++ % 6) === 0) {
+      renderer.shadowMap.needsUpdate = true;
+      this.shadowDirty = false;
+    }
     renderer.render(this.scene, this.camera);
   }
 

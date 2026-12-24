@@ -9,6 +9,7 @@ import type {
 import {
   createChainlinkTexture,
   createClapboardSidingTexture,
+  createConcreteNormalMap,
   createConcreteTexture,
   createCorrugatedRoofTexture,
   createFoliageTexture,
@@ -1891,6 +1892,8 @@ export function createBuildingInteriorMesh(def: BuildingInteriorDef): BuildingIn
     const parapetMat = registerRoofMat(
       new THREE.MeshStandardMaterial({
         map: createConcreteTexture(),
+        normalMap: createConcreteNormalMap(),
+        normalScale: new THREE.Vector2(0.75, 0.75),
         color: 0x7b8ca0,
         roughness: 0.84,
       })
@@ -1971,8 +1974,15 @@ export function createObstacleMesh(def: ObstacleDef): ObstacleMeshHandle {
       tex.repeat.set(Math.max(1, Math.max(w, d) / 2.6), Math.max(1, h / 2.4));
       tex.needsUpdate = true;
 
+      const normTex = isInterior ? null : createConcreteNormalMap().clone();
+      if (normTex) {
+        normTex.repeat.copy(tex.repeat);
+        normTex.needsUpdate = true;
+      }
+
       const wallMat = new THREE.MeshStandardMaterial({
         map: tex,
+        ...(normTex ? { normalMap: normTex, normalScale: new THREE.Vector2(0.75, 0.75) } : {}),
         color: isInterior ? 0x9fb3c8 : 0xb8c6d6,
         roughness: 0.80,
         metalness: 0.06,
@@ -2163,6 +2173,8 @@ export function createObstacleMesh(def: ObstacleDef): ObstacleMeshHandle {
       const barMat = makeToonMat(0x647a94);
       const boothMat = new THREE.MeshStandardMaterial({
         map: createConcreteTexture(),
+        normalMap: createConcreteNormalMap(),
+        normalScale: new THREE.Vector2(0.75, 0.75),
         color: 0x556b84,
         roughness: 0.72,
       });
@@ -3064,6 +3076,8 @@ export function createObstacleMesh(def: ObstacleDef): ObstacleMeshHandle {
       // Authentic tapered highway concrete Jersey barrier with corner amber reflectors
       const concMat = new THREE.MeshStandardMaterial({
         map: createConcreteTexture(),
+        normalMap: createConcreteNormalMap(),
+        normalScale: new THREE.Vector2(0.75, 0.75),
         color: 0x9aa6b4,
         roughness: 0.88,
         metalness: 0.04,

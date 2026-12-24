@@ -402,9 +402,210 @@ const CANAL_BUILDINGS: BuildingInteriorDef[] = [
 ];
 
 // =========================================================================
-// 6 HANDCRAFTED LIVING OUTPOSTS (FAR CRY 3 VERTICALITY + CLASH 360° DROPS)
+const ESCAPE_BUILDINGS: BuildingInteriorDef[] = [
+  {
+    id: 'esc_bldg_cell',
+    label: 'Holding Cell B',
+    x: -12,
+    z: 16,
+    w: 11,
+    d: 9,
+    wallHeight: 3.4,
+    roofStyle: 'flat_industrial',
+    rooftopWalkable: false,
+    lampOffset: { x: 0, z: 0 },
+  },
+  {
+    id: 'esc_bldg_shed',
+    label: 'Power Shed',
+    x: -16,
+    z: -4,
+    w: 10,
+    d: 8.5,
+    wallHeight: 3.2,
+    roofStyle: 'flat_industrial',
+    rooftopWalkable: false,
+    lampOffset: { x: 0, z: 0 },
+  },
+];
+
+// =========================================================================
+// 7 HANDCRAFTED MISSIONS (PROLOGUE ESCAPE + 6 LIVING OUTPOSTS)
 // =========================================================================
 export const CAMPAIGN_LEVELS: LevelDef[] = [
+  // -----------------------------------------------------------------------
+  // MISSION 0: BLOCK B: QUARANTINE ESCAPE (WEAK PRISONER PROLOGUE)
+  // -----------------------------------------------------------------------
+  {
+    id: 'r0_escape_pen',
+    region: 1,
+    regionName: 'Sector 1 • Block B Holding',
+    order: 0,
+    name: 'Block B: Quarantine Escape',
+    shortName: 'Block B',
+    isPrologueEscape: true,
+    objectiveMode: 'escape',
+    escapeZone: { x: 0, z: -23.5, radius: 5.0 },
+    forceSoloStart: true,
+    weakStartHp: 60,
+    weakSpeedMult: 0.88,
+    soloFriendly: true,
+    mapWidth: 68,
+    mapDepth: 64,
+    mapPin: { x: 11, y: 86 },
+    recommendedClasses: ['normie'],
+    rewardSupplies: 35,
+    rewardMutagen: 15,
+    startingC4: 0,
+    unlocksWeaponNote: 'Unlocks Haven Creek Lair, Bite & Throw Stone (Lure).',
+    briefingLine: 'Weak, sedated, zero gear. Sneak out of Holding Cell B and reach the north treeline.',
+    introBeats: [
+      {
+        id: 'm0_intro_1',
+        speaker: 'Sgt. Cole Mercer',
+        roleTag: 'HOLDING CELL B • 60 HP',
+        portrait: 'cole',
+        broll: 'evac_gate',
+        text: "Still woozy from Vance's sedatives—no weapon, no horde, cell door unlatched during shift change. Stay low and get to that north treeline.",
+      },
+    ],
+    victoryBeats: [
+      {
+        id: 'm0_win_1',
+        speaker: 'Haven Shopkeeper',
+        roleTag: 'HAVEN CREEK • SAFE ZONE',
+        portrait: 'shopkeeper',
+        broll: 'valley_outpost',
+        text: "Easy, soldier—you made it through the brush. Catch your breath. I'll stitch you back to full strength and show you how to pull patrols off-post with loose gravel.",
+      },
+      {
+        id: 'm0_win_2',
+        speaker: 'Sgt. Cole Mercer',
+        roleTag: 'RECOVERY • RANK 1',
+        portrait: 'cole',
+        broll: 'horde_rising',
+        text: "Feeling the strength coming back already. Time to hit Outpost Zero—bite a crew, steal their ledger, and build my way back to Elena.",
+      },
+    ],
+    radioAftermath: 'HAVEN CREEK: Cole escaped Block B. Strength restored & Lure stone learned.',
+    playerSpawn: { x: -12, z: 16 },
+    compoundBounds: { minX: -24, maxX: 24, minZ: -14, maxZ: 22 },
+    buildings: ESCAPE_BUILDINGS,
+    obstacles: [
+      // North quarantine perimeter fence with unlockable central gate
+      { id: 'esc_fence_nw', kind: 'fence_chainlink', x: -14, z: -14, w: 20, d: 0.6, h: 2.6 },
+      {
+        id: 'esc_gate_n',
+        kind: 'gate',
+        x: 0,
+        z: -14,
+        w: 8.0,
+        d: 0.6,
+        h: 2.6,
+        locked: false,
+        tagLabel: 'Escape Gate',
+      },
+      { id: 'esc_fence_ne', kind: 'fence_chainlink', x: 14, z: -14, w: 20, d: 0.6, h: 2.6 },
+      { id: 'esc_fence_w', kind: 'fence_chainlink', x: -24, z: 4, w: 0.6, d: 36, h: 2.6 },
+      { id: 'esc_fence_e', kind: 'fence_chainlink', x: 24, z: 4, w: 0.6, d: 36, h: 2.6 },
+      { id: 'esc_wall_s', kind: 'wall_concrete', x: 0, z: 22, w: 48, d: 0.8, h: 2.8 },
+
+      // Enterable Holding Cell B & Power Shed
+      ...buildRoomWalls(ESCAPE_BUILDINGS[0], {
+        east: { kind: 'door', width: 3.0, offset: 0 },
+        north: { kind: 'door', width: 2.8, offset: 0 },
+      }),
+      ...buildRoomWalls(ESCAPE_BUILDINGS[1], {
+        east: { kind: 'door', width: 2.8, offset: 0 },
+        south: { kind: 'door', width: 2.8, offset: 0 },
+      }),
+
+      // Power Shed breaker disabling the north watchtower searchlight
+      {
+        id: 'esc_gen_1',
+        kind: 'generator',
+        x: -18,
+        z: -5,
+        w: 2.0,
+        d: 1.5,
+        h: 1.4,
+        powersIds: ['esc_tower_1'],
+        interiorOfBuildingId: 'esc_bldg_shed',
+        tagLabel: 'Lamp Breaker',
+      },
+
+      // Watchtower sweeping north gate yard
+      {
+        id: 'esc_tower_1',
+        kind: 'watchtower',
+        x: 13.5,
+        z: -8,
+        w: 3.2,
+        d: 3.2,
+        h: 4.0,
+        tagLabel: 'Guard Tower',
+      },
+
+      // Cell furniture & outdoor stealth cover
+      {
+        id: 'esc_cell_desk',
+        kind: 'desk',
+        x: -15.5,
+        z: 18.2,
+        w: 2.2,
+        d: 1.1,
+        h: 0.9,
+        interiorOfBuildingId: 'esc_bldg_cell',
+      },
+      { id: 'esc_bar_1', kind: 'barrier', x: -3.5, z: 12, w: 4.0, d: 0.8, h: 1.1 },
+      { id: 'esc_bar_2', kind: 'barrier', x: 7.0, z: 4, w: 4.2, d: 0.8, h: 1.1 },
+      { id: 'esc_crate_1', kind: 'crate', x: 2.5, z: 8, w: 2.2, d: 1.8, h: 1.3 },
+      { id: 'esc_crate_2', kind: 'crate', x: -7.5, z: 2, w: 2.0, d: 1.8, h: 1.3 },
+      { id: 'esc_bar_3', kind: 'barrier', x: -4.5, z: -6.5, w: 4.0, d: 0.8, h: 1.1 },
+      { id: 'esc_dump_1', kind: 'dumpster', x: 15.5, z: 13, w: 3.0, d: 1.7, h: 1.5 },
+      { id: 'esc_fire_e', kind: 'campfire', x: 10.5, z: 13.5, w: 1.8, d: 1.8, h: 0.5, tagLabel: 'Burn Barrel' },
+      { id: 'esc_lamp_1', kind: 'lamp_pole', x: 1.5, z: 14, w: 0.5, d: 0.5, h: 5.5 },
+      { id: 'esc_lamp_2', kind: 'lamp_pole', x: -1.5, z: -10.5, w: 0.5, d: 0.5, h: 5.5 },
+    ],
+    guards: [
+      // Lone distracted lab orderly near cell exit — approaching organically unlocks BITE!
+      {
+        id: 'esc_orderly_1',
+        archetype: 'civilian',
+        name: 'Lab Orderly',
+        patrol: [{ x: 2.0, z: 14.5 }],
+        visionRange: 5.5,
+        visionHalfAngleDeg: 35,
+      },
+      // Two light patrols with wide flanking lanes
+      {
+        id: 'esc_guard_w',
+        archetype: 'guard',
+        name: 'Fence Patrol',
+        patrol: [
+          { x: -10, z: -10 },
+          { x: 4, z: -10 },
+          { x: 4, z: -1.5 },
+          { x: -10, z: -1.5 },
+        ],
+        visionRange: 11.5,
+        visionHalfAngleDeg: 32,
+      },
+      {
+        id: 'esc_guard_e',
+        archetype: 'guard',
+        name: 'Yard Guard',
+        patrol: [
+          { x: 11.5, z: 8.5 },
+          { x: 11.5, z: -1.5 },
+          { x: 16.5, z: 2.5 },
+        ],
+        visionRange: 11.5,
+        visionHalfAngleDeg: 32,
+      },
+    ],
+  },
+
   // -----------------------------------------------------------------------
   // MISSION 1: OUTPOST ZERO: HIGHWAY CHECK (SOLO START — BUILD FIRST HORDE!)
   // -----------------------------------------------------------------------
@@ -419,26 +620,27 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
     soloFriendly: true,
     mapWidth: 92,
     mapDepth: 74,
-    mapPin: { x: 16, y: 76 },
+    mapPin: { x: 26, y: 66 },
     recommendedClasses: ['normie'],
     rewardSupplies: 45,
     rewardMutagen: 25,
-    startingC4: 1,
-    briefingLine: 'Go solo. Bite civilians by the campfires, cut the alarm, climb the roof.',
+    startingC4: 0,
+    unlocksWeaponNote: 'Unlocks Tactical Scan, Mini-Radar & 360° Horde Blueprint.',
+    briefingLine: 'Throw stones (Lure) to split patrols, bite civilians by the campfires, cut the alarm.',
     introBeats: [
       {
         id: 'm1_intro_1',
         speaker: 'Sgt. Cole Mercer',
         roleTag: 'ALPHA Z • SOLO INFILTRATION',
         portrait: 'cole',
-        text: "Vance's highway roadblock. Unarmed work crews warming up by the campfires, three guards, one sniper on the tower. Easy start.",
+        text: "Back on my feet at Outpost Zero. Unarmed crews by the campfires, three guards, one tower sniper. I'll toss gravel to peel them off-post and build my first squad.",
       },
       {
         id: 'm1_intro_2',
         speaker: 'Sgt. Cole Mercer',
         roleTag: 'TACTICAL NOTE',
         portrait: 'cole',
-        text: "Slip past the guards, bite the civilians to turn my first squad, and disable that red alarm box before anyone calls reinforcements.",
+        text: "Disable that red alarm box before anyone calls reinforcements—then clear the yard so every bitten recruit rises under my command.",
       },
     ],
     victoryBeats: [
@@ -447,7 +649,7 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         speaker: 'Sgt. Cole Mercer',
         roleTag: 'MANIFEST RECOVERED',
         portrait: 'cole',
-        text: "Got Vance's supply ledger. He moved the evacuation paperwork up to Millbrook Depot—and left my freshly turned volunteers without a supervisor.",
+        text: "Got Vance's supply ledger and a working recon visor. Now I can scan compounds, read radar, and drop my new crew onto Millbrook from any fence.",
       },
       {
         id: 'm1_win_2',
@@ -542,14 +744,14 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
       },
       {
         id: 'oak_armory_1',
-        kind: 'armory',
+        kind: 'supply_cache',
         x: -7,
         z: -16.5,
         w: 2.2,
         d: 1.4,
         h: 2.0,
         interiorOfBuildingId: 'oak_bldg_house',
-        tagLabel: 'Outpost Armory (C4)',
+        tagLabel: 'Recon Visor & Stash',
       },
       {
         id: 'oak_cache_1',
@@ -744,7 +946,7 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
   },
 
   // -----------------------------------------------------------------------
-  // MISSION 2: MILLBROOK SUPPLY DEPOT (UNLOOOKS MUTAGEN BENCH + PISTOL!)
+  // MISSION 2: MILLBROOK SUPPLY DEPOT (UNLOCKS MUTAGEN EVOLUTIONS + C4!)
   // -----------------------------------------------------------------------
   {
     id: 'r1_s2_strip_mall',
@@ -756,13 +958,13 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
     soloFriendly: true,
     mapWidth: 96,
     mapDepth: 76,
-    mapPin: { x: 31, y: 52 },
+    mapPin: { x: 33, y: 44 },
     recommendedClasses: ['normie', 'crawler'],
     rewardSupplies: 60,
     rewardMutagen: 35,
-    startingC4: 1,
-    unlocksWeaponNote: 'Unlocks Mutagen Bench & Suppressed .22 Pistol.',
-    briefingLine: 'Drop your first horde from any perimeter side. Raid the armory for Elena’s transfer log.',
+    startingC4: 0,
+    unlocksWeaponNote: 'Unlocks Mutagen Evolutions (Crawler/Brute) & C4 Explosives.',
+    briefingLine: 'Drop your first horde from any perimeter side. Scan the weak walls and secure the depot.',
     introBeats: [
       {
         id: 'm2_intro_1',
@@ -776,7 +978,7 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         speaker: 'Capt. Dale Vance',
         roleTag: 'INTERCEPTED RADIO',
         portrait: 'dale',
-        text: "Millbrook, keep the security office bolted! If Mercer gets my suppressed sidearm out of the armory, I am docking everyone's coffee ration.",
+        text: "Millbrook, keep the demolition locker bolted! If Mercer gets his hands on our C4 charges and mutagen vats, I am docking everyone's coffee ration.",
       },
     ],
     victoryBeats: [
@@ -785,7 +987,7 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         speaker: 'Sgt. Cole Mercer',
         roleTag: 'ARMORY RECOVERED',
         portrait: 'cole',
-        text: "Suppressed .22 schematic and a crate of Halcyon mutagen jars. Plus a shipping slip: Vance ran back to Pinecrest with Elena's evacuation folder.",
+        text: "Breaching C4 charges and a crate of Halcyon mutagen jars. Plus a shipping slip: Vance ran back to Pinecrest with Elena's evacuation folder and his suppressed sidearm.",
       },
       {
         id: 'm2_win_2',
@@ -1082,11 +1284,12 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
     soloFriendly: false,
     mapWidth: 102,
     mapDepth: 80,
-    mapPin: { x: 21, y: 24 },
+    mapPin: { x: 21, y: 23 },
     recommendedClasses: ['brute', 'crawler', 'normie'],
     rewardSupplies: 75,
     rewardMutagen: 45,
     startingC4: 2,
+    unlocksWeaponNote: 'Unlocks Suppressed .22 Pistol & Sector 2.',
     nemesisId: 'dale',
     briefingLine: 'Capt. Dale Vance holds Elena’s transfer folder inside the Clubhouse.',
     introBeats: [
@@ -1102,7 +1305,7 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         speaker: 'Sgt. Cole Mercer',
         roleTag: 'ALPHA Z • 4TH RECON',
         portrait: 'cole',
-        text: "Two alarms, one sniper tower, and Dale hiding behind his own supply clerks. Cut the alarms or blow the cedar fence with C4.",
+        text: "Two alarms, one sniper tower, and Dale's suppressed .22 locked in the clubhouse armory. Blow the cedar fence with C4 or slip inside and take his sidearm.",
       },
     ],
     victoryBeats: [
@@ -1111,7 +1314,7 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         speaker: 'Sgt. Cole Mercer',
         roleTag: 'EVAC FOLDER RECOVERED',
         portrait: 'cole',
-        text: "Found Elena's transfer orders. Major Kess moved her straight into Sector 2—past Substation 4's power fence.",
+        text: "Found Elena's transfer orders—and Dale's suppressed .22 pistol. Major Kess moved her straight into Sector 2, past Substation 4's power fence.",
       },
       {
         id: 'm3_win_2',

@@ -129,7 +129,7 @@ export class LairHubUI {
 
   private sanitizeTab(tab: LairTab): LairTab {
     if (!this.save) return 'war_table';
-    if (tab === 'mutagen_bench' && !this.save.unlockedFeatures.mutagenBench) {
+    if (tab === 'mutagen_bench' && !this.save.unlockedFeatures.lairHub) {
       return 'war_table';
     }
     if (tab === 'roster' && this.totalOf(this.save.roster) <= 0) {
@@ -139,15 +139,15 @@ export class LairHubUI {
   }
 
   /**
-   * Organic valley progression: show only cleared strongholds + the next frontier stronghold,
-   * and show Straggler Hunts once Mission 1 is cleared.
+   * Organic valley progression: show cleared nodes + the next frontier node,
+   * and show Straggler Hunts once Mission 1 (Outpost Zero) is cleared.
    */
   private getVisibleLevels(): LevelDef[] {
     if (!this.save) return [];
     const records = this.save.records;
     const strongholds = this.levels.filter((l) => !l.isStragglerHunt);
 
-    let maxClearedOrder = 0;
+    let maxClearedOrder = -1;
     for (const lvl of strongholds) {
       if (records[lvl.id]?.cleared && lvl.order > maxClearedOrder) {
         maxClearedOrder = lvl.order;
@@ -204,9 +204,11 @@ export class LairHubUI {
     const totalHorde = this.totalOf(this.save.roster);
     const totalUpkeep = this.upkeepOf(this.save.roster);
     const overCap = totalUpkeep > this.save.supplies;
-    const benchUnlocked = this.save.unlockedFeatures.mutagenBench;
+    const benchUnlocked = this.save.unlockedFeatures.lairHub || this.save.unlockedFeatures.mutagenBench;
     const showHordeTab = totalHorde > 0;
     const showC4 = this.save.unlockedFeatures.explosives || this.save.c4Stock > 0;
+    const clearedCount = Object.values(this.save.records).filter((r) => r?.cleared).length;
+    const playerRank = clearedCount === 0 ? 0 : Math.min(6, clearedCount + Math.floor(this.save.upgrades.length / 2));
 
     this.root.innerHTML = `
       <header class="az-plate az-lair-topbar">
@@ -214,6 +216,9 @@ export class LairHubUI {
           <button type="button" class="az-btn az-btn-sm az-btn-ghost" data-action="back-menu" aria-label="Menu" style="padding:0;width:36px;">
             ${iconSvg('menu', 17)}
           </button>
+          <div class="az-res-pill az-rank-pill" title="Strain Rank">
+            <span class="az-mono">RANK ${playerRank}</span>
+          </div>
           <div class="az-res-pill" title="Supplies">
             <span style="color:var(--az-brass);display:flex;">${iconSvg('crate', 15)}</span>
             <span class="az-mono">${this.save.supplies}</span>
@@ -443,7 +448,7 @@ export class LairHubUI {
         <div class="az-region-stamp" style="left:10px;top:7px;">SEC-1 // QUARANTINE</div>
         <div class="az-region-stamp" style="right:10px;top:7px;color:rgba(249,115,22,0.62);">SEC-2 // CONTAINMENT</div>
 
-        <div class="az-haven-badge" style="left:33%;top:88%;">
+        <div class="az-haven-badge" style="left:38%;top:89%;">
           <span class="az-haven-dot"></span>
           <span>HAVEN CREEK</span>
         </div>
@@ -682,18 +687,25 @@ export class LairHubUI {
       })
       .join('');
 
+    const evoUnlocked = this.save.unlockedFeatures.mutagenBench;
+    const c4Unlocked = this.save.unlockedFeatures.explosives;
+
     return `
       <div class="az-bench-layout">
         <section class="az-plate az-bench-pane">
           <div class="az-pane-hdr">
             <span>EVOLVE</span>
-            <span class="az-mono" style="display:inline-flex;align-items:center;gap:5px;color:var(--az-emerald);">
-              ${classIcon('normie', 14)} ${normies}
+            <span class="az-mono" style="display:inline-flex;align-items:center;gap:5px;color:${evoUnlocked ? 'var(--az-emerald)' : 'var(--az-ink-muted)'};">
+              ${evoUnlocked ? `${classIcon('normie', 14)} ${normies}` : 'CLEAR MILLBROOK'}
             </span>
           </div>
-          <div class="az-evo-grid">
-            ${evoTiles}
-          </div>
+          ${
+            evoUnlocked
+              ? `<div class="az-evo-grid">${evoTiles}</div>`
+              : `<div style="display:flex;flex:1;align-items:center;justify-content:center;padding:12px;color:var(--az-ink-muted);font-size:11px;font-weight:800;letter-spacing:0.1em;text-align:center;">
+                  MUTAGEN LAB LOCKED<br/>CLEAR MILLBROOK DEPOT
+                </div>`
+          }
         </section>
 
         <section class="az-plate az-bench-pane">
@@ -702,9 +714,13 @@ export class LairHubUI {
               <img src="./art/portrait_shopkeeper.jpg" alt="Mags" style="width:24px;height:24px;border-radius:6px;object-fit:cover;border:1.5px solid #f59e0b;" />
               <span>HAVEN CREEK MARKET</span>
             </span>
-            <button type="button" class="az-btn az-btn-sm ${canBuyC4 ? 'az-btn-brass' : 'az-btn-ghost'}" data-buy-c4 ${canBuyC4 ? '' : 'disabled'} style="min-height:24px;padding:0 8px;font-size:10px;">
-              +1 C4 &bull; 15
-            </button>
+            ${
+              c4Unlocked
+                ? `<button type="button" class="az-btn az-btn-sm ${canBuyC4 ? 'az-btn-brass' : 'az-btn-ghost'}" data-buy-c4 ${canBuyC4 ? '' : 'disabled'} style="min-height:24px;padding:0 8px;font-size:10px;">
+                    +1 C4 &bull; 15
+                  </button>`
+                : ''
+            }
           </div>
           ${showFirearms ? `<div class="az-weapon-row">${weaponBtns}</div>` : ''}
           <div class="az-upg-grid">
