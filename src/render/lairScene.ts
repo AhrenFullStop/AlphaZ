@@ -43,11 +43,11 @@ interface LoiterSlot {
 }
 
 const LOITER_SLOTS: LoiterSlot[] = [
-  { x: 1.52, z: -1.65, rotY: 0.24, preferred: 'normie' }, // standing awkwardly in cool moonlight spill
-  { x: -1.32, z: -3.22, rotY: 0.42, preferred: 'normie' }, // slumped near shelving & tires
-  { x: 2.75, z: -2.45, rotY: -0.62, preferred: 'brute' }, // towering Brute in back-right bay
-  { x: 2.25, z: 1.85, rotY: -1.15, preferred: 'crawler' }, // legless Crawler near mutagen workbench
-  { x: -0.22, z: -3.12, rotY: -0.18, preferred: 'normie' }, // slouching by stacked tires
+  { x: 1.52, z: -1.65, rotY: 0.24, preferred: 'normie' }, // Hound standing in moonlight spill
+  { x: 2.25, z: 1.85, rotY: -1.15, preferred: 'crawler' }, // Vent (legless Crawler) near workbench
+  { x: -1.32, z: -3.22, rotY: 0.42, preferred: 'skittish' }, // Twitch crouched near shelving & tires
+  { x: 2.75, z: -2.45, rotY: -0.62, preferred: 'brute' }, // Bruce towering in back-right bay
+  { x: -0.22, z: -3.12, rotY: -0.18, preferred: 'kamikaze' }, // Boomer glowing near stacked tires
   { x: 0.62, z: -2.55, rotY: 0.14 },
   { x: -3.75, z: -2.45, rotY: 0.82 },
   { x: 2.45, z: -0.45, rotY: -0.82 },
@@ -253,8 +253,8 @@ export class LairDioramaScene {
     this.alphaRig.group.rotation.y = 1.02;
     this.dioramaRoot.add(this.alphaRig.group);
 
-    // Default 3-class preview roster until syncRoster is called
-    this.syncRoster({ normie: 3, crawler: 1, brute: 0 }, []);
+    // Default 5-Hero preview roster until syncRoster is called
+    this.syncRoster({ normie: 1, crawler: 1, skittish: 0, brute: 0, kamikaze: 0 }, []);
   }
 
   private buildGarageStructure(): void {
@@ -748,7 +748,7 @@ export class LairDioramaScene {
     this.benchPistol.visible = unlockedWeapons.includes('pistol');
     this.benchShotgun.visible = unlockedWeapons.includes('shotgun');
 
-    const key = `${roster.normie}|${roster.crawler}|${roster.brute}`;
+    const key = `${roster.normie}|${roster.crawler}|${roster.skittish}|${roster.brute}|${roster.kamikaze}`;
     if (key === this.lastRosterKey) return;
     this.lastRosterKey = key;
     this.shadowDirty = true;
@@ -758,7 +758,7 @@ export class LairDioramaScene {
     }
     this.hordeRigs.length = 0;
 
-    const classes: ZombieClass[] = ['brute', 'crawler', 'normie'];
+    const classes: ZombieClass[] = ['brute', 'kamikaze', 'skittish', 'crawler', 'normie'];
     const remaining: HordeCounts = { ...roster };
     const spawnList: ZombieClass[] = [];
 

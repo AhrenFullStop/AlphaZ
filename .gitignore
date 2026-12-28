@@ -1,4 +1,6 @@
 node_modules/
 dist/
+src/game/
+src/purr.generated.d.ts
 .DS_Store
 *.log

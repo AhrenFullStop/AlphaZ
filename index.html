@@ -10,6 +10,15 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <title>ALPHA Z — Stealth Heist &amp; Horde Tactics</title>
+  <script>
+    if (!window.crossOriginIsolated && window.isSecureContext && 'serviceWorker' in navigator && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
+      navigator.serviceWorker.register('./coi-serviceworker.js').then(function(r){
+        var reload = function(){ if (!window.crossOriginIsolated && !sessionStorage.getItem('az_coi')) { sessionStorage.setItem('az_coi','1'); location.reload(); } };
+        if (r.active && !navigator.serviceWorker.controller) reload();
+        r.addEventListener('updatefound', function(){ var w = r.installing; if (w) w.addEventListener('statechange', function(){ if (w.state === 'activated') reload(); }); });
+      }).catch(function(){});
+    }
+  </script>
 </head>
 <body>
   <div id="game-root">

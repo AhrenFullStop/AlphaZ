@@ -4,6 +4,7 @@ import './ui/styles.css';
 import { ALPHA_UPGRADES, ZOMBIE_CLASSES, ZOMBIE_CLASS_ORDER } from './data/classes';
 import { ALL_LEVELS, getLevelById } from './data/levels';
 import { LevelSession, type MissionResultPayload } from './engine/LevelSession';
+import { CoopManager } from './net/CoopManager';
 import { preloadCharacterModels } from './render/gltfRig';
 import { sound } from './render/audio';
 import { LairDioramaScene } from './render/lairScene';
@@ -20,6 +21,7 @@ import type {
   MissionPhase,
 } from './types';
 import { BlueprintHUD } from './ui/BlueprintHUD';
+import { CoopLobbyUI } from './ui/CoopLobbyUI';
 import { DebriefUI } from './ui/DebriefUI';
 import { LairHubUI } from './ui/LairHubUI';
 import { MainMenuUI } from './ui/MainMenuUI';
@@ -101,18 +103,113 @@ window.addEventListener('keydown', unlockAudioOnce);
 const lairScene = new LairDioramaScene();
 lairScene.syncRoster(initialSave.roster, initialSave.unlockedWeapons);
 
+const ZERO_SQUAD: HordeCounts = { normie: 0, crawler: 0, skittish: 0, brute: 0, kamikaze: 0 };
+
 // Core App State
 let currentScreen: AppScreen = 'main_menu';
 let currentLairTab: LairTab = 'war_table';
 let activeSession: LevelSession | null = null;
 let activeLevel: LevelDef | null = null;
-let lastDeployedSquad: HordeCounts = { normie: 0, crawler: 0, brute: 0 };
+let lastDeployedSquad: HordeCounts = { ...ZERO_SQUAD };
 let lastPhase: MissionPhase | null = null;
 let lastHudCrouch: boolean | null = null;
+let activeCoopRaid = false;
 
 // Input Controller (mounted first so HUD buttons always sit cleanly above the touch layer)
 const inputController = new InputController(uiLayer);
 inputController.setInvertCameraX(initialSave.settings.invertCameraX);
+
+// PurrNet Cheetah 2-Player Co-Op Manager + Built-In WebRTC Squad Radio
+const coopManager = new CoopManager({
+  onLobbyChange: (lobbyState) => {
+    coopLobbyUI.update(saveStore.getState(), lobbyState);
+    if (activeSession && activeCoopRaid) {
+      activeSession.setCoopHUDInfo(coopManager.getHUDInfo());
+    }
+  },
+  onRaidLaunched: (levelId, combinedSquad, isHost, partnerCallsign) => {
+    coopLobbyUI.hide();
+    const level = getLevelById(levelId) ?? ALL_LEVELS[1] ?? ALL_LEVELS[0];
+    if (!level) return;
+    activeCoopRaid = true;
+    startMission(level, combinedSquad, { isHost, partnerCallsign });
+  },
+  onPartnerPose: (partner) => {
+    if (!activeSession || !activeCoopRaid) return;
+    activeSession.updatePartnerState({
+      x: partner.x,
+      y: partner.y,
+      z: partner.z,
+      yaw: partner.yaw,
+      hp: partner.hp,
+      maxHp: partner.maxHp,
+      downed: partner.downed,
+      downedTimer: partner.downedTimer,
+      crouching: partner.crouching,
+      sprinting: partner.sprinting,
+      connected: true,
+      callsign: partner.callsign,
+    });
+    activeSession.setCoopHUDInfo(coopManager.getHUDInfo());
+  },
+  onRemotePing: (kind, x, y, z, senderCallsign) => {
+    activeSession?.spawnCoopPing(kind, x, y, z, senderCallsign);
+  },
+  onRemoteAction: (action) => {
+    activeSession?.applyCoopAction(action.kind, action.targetId, action.x, action.y, action.z);
+  },
+  onWorldSnapshot: (payload) => {
+    activeSession?.applyWorldSyncSnapshot(payload);
+  },
+});
+
+const coopLobbyUI = new CoopLobbyUI(uiLayer, {
+  onClose: () => {
+    sound.playClick();
+    coopLobbyUI.hide();
+  },
+  onHostRoom: (levelId, heroClass, callsign) => {
+    sound.playClick();
+    void coopManager.hostRoom(saveStore.getState(), levelId, heroClass, callsign);
+  },
+  onJoinRoom: (code, heroClass, callsign) => {
+    sound.playClick();
+    void coopManager.joinRoom(code, saveStore.getState(), heroClass, callsign);
+  },
+  onLeaveRoom: () => {
+    sound.playClick();
+    activeCoopRaid = false;
+    coopManager.leaveRoom();
+  },
+  onSelectHostLevel: (levelId) => {
+    sound.playClick();
+    coopManager.setHostLevel(levelId);
+  },
+  onSelectLocalHero: (heroClass) => {
+    sound.playClick();
+    coopManager.setLocalHero(saveStore.getState(), heroClass);
+  },
+  onToggleReady: () => {
+    sound.playClick();
+    coopManager.toggleReady();
+  },
+  onLaunchDuo: () => {
+    sound.playGoCode();
+    coopManager.launchDuoRaid();
+  },
+  onSetVoiceMode: (mode) => {
+    sound.playClick();
+    coopManager.setVoiceMode(mode);
+  },
+  onTestMic: () => {
+    sound.playClick();
+    void coopManager.testMicrophone();
+  },
+});
+
+function openCoopLobby(prefillCode?: string): void {
+  coopLobbyUI.show(saveStore.getState(), ALL_LEVELS, coopManager.getLobbyState(), prefillCode);
+}
 
 // UI Modules
 const mainMenuUI = new MainMenuUI(uiLayer, {
@@ -142,6 +239,10 @@ const mainMenuUI = new MainMenuUI(uiLayer, {
     }
     handleResize();
   },
+  onOpenCoop: () => {
+    sound.playClick();
+    openCoopLobby();
+  },
 });
 
 const lairHubUI = new LairHubUI(uiLayer, {
@@ -158,11 +259,41 @@ const lairHubUI = new LairHubUI(uiLayer, {
     sound.playClick();
     const level = getLevelById(levelId);
     if (!level) return;
+    activeCoopRaid = false;
     startMission(level, squad);
   },
-  onEvolveZombie: (targetClass) => {
-    if (saveStore.evolveNormie(targetClass)) {
+  onToggleHero: (zClass) => {
+    sound.playClick();
+    saveStore.toggleSelectedHero(zClass);
+  },
+  onClearSelectedHeroes: () => {
+    sound.playClick();
+    saveStore.setSelectedHeroes([]);
+  },
+  onFeedHero: (zClass) => {
+    if (saveStore.feedHero(zClass)) {
       sound.playScan();
+    } else {
+      sound.playClick();
+    }
+  },
+  onStarveHero: (zClass) => {
+    if (saveStore.starveHero(zClass)) {
+      sound.playAlert();
+    } else {
+      sound.playClick();
+    }
+  },
+  onUpgradeHero: (zClass) => {
+    if (saveStore.upgradeHero(zClass)) {
+      sound.playVictory();
+    } else {
+      sound.playClick();
+    }
+  },
+  onUnlockRavenous: (zClass) => {
+    if (saveStore.unlockHeroRavenous(zClass)) {
+      sound.playGoCode();
     } else {
       sound.playClick();
     }
@@ -178,10 +309,6 @@ const lairHubUI = new LairHubUI(uiLayer, {
     sound.playClick();
     saveStore.equipWeapon(weaponId);
   },
-  onDismissZombie: (zClass) => {
-    sound.playClick();
-    saveStore.dismissZombie(zClass);
-  },
   onBuyC4: () => {
     const st = saveStore.getState();
     if (st.supplies >= 15 && st.c4Stock < 9) {
@@ -191,6 +318,10 @@ const lairHubUI = new LairHubUI(uiLayer, {
     } else {
       sound.playClick();
     }
+  },
+  onOpenCoop: () => {
+    sound.playClick();
+    openCoopLobby();
   },
 });
 
@@ -277,9 +408,11 @@ const raidHUD = new RaidHUD(uiLayer, {
   },
   onGoA: () => {
     activeSession?.triggerGoA();
+    if (activeCoopRaid) coopManager.sendAction('go_a', '', 0, 0, 0);
   },
   onGoB: () => {
     activeSession?.triggerGoB();
+    if (activeCoopRaid) coopManager.sendAction('go_b', '', 0, 0, 0);
   },
   onToggleCrouch: () => {
     sound.playClick();
@@ -298,10 +431,27 @@ const raidHUD = new RaidHUD(uiLayer, {
   },
   onRetreatToLair: () => {
     sound.playClick();
+    if (activeCoopRaid) coopManager.endDuoRaid();
     activeSession?.retreatToLair();
   },
   onLookDelta: (dx, dy) => {
     inputController.feedExternalLookDelta(dx, dy);
+  },
+  onCycleVoiceMode: () => {
+    sound.playClick();
+    coopManager.cycleVoiceMode();
+    if (activeSession && activeCoopRaid) {
+      activeSession.setCoopHUDInfo(coopManager.getHUDInfo());
+    }
+  },
+  onPttChange: (active) => {
+    coopManager.setPttActive(active);
+    if (activeSession && activeCoopRaid) {
+      activeSession.setCoopHUDInfo(coopManager.getHUDInfo());
+    }
+  },
+  onCoopPing: (kind) => {
+    activeSession?.triggerLocalPing(kind);
   },
 });
 
@@ -316,12 +466,13 @@ const debriefUI = new DebriefUI(uiLayer, {
       enterLairHub('war_table');
       return;
     }
-    // Clamp previous deployed squad to current available roster
     const roster = saveStore.getState().roster;
     const clamped: HordeCounts = {
       normie: Math.min(lastDeployedSquad.normie, roster.normie),
       crawler: Math.min(lastDeployedSquad.crawler, roster.crawler),
+      skittish: Math.min(lastDeployedSquad.skittish, roster.skittish),
       brute: Math.min(lastDeployedSquad.brute, roster.brute),
+      kamikaze: Math.min(lastDeployedSquad.kamikaze, roster.kamikaze),
     };
     startMission(activeLevel, clamped);
   },
@@ -354,7 +505,6 @@ inputController.setBlueprintCallbacks({
 
 // Wire desktop keyboard action shortcuts
 inputController.onKeyAction((action) => {
-
   if (currentScreen !== 'mission' || !activeSession) return;
   const hud = activeSession.getHUDState();
 
@@ -425,6 +575,9 @@ saveStore.subscribe((save) => {
   if (currentScreen === 'lair_hub') {
     lairHubUI.refresh(save);
   }
+  if (coopLobbyUI.isVisible()) {
+    coopLobbyUI.update(save, coopManager.getLobbyState());
+  }
 });
 
 function disposeActiveSession(): void {
@@ -443,6 +596,7 @@ function hideAllUI(): void {
   raidHUD.hide();
   blueprintHUD.hide();
   debriefUI.hide();
+  coopLobbyUI.hide();
 }
 
 function enterMainMenu(): void {
@@ -475,9 +629,8 @@ function enterLairHub(tab: LairTab = 'war_table', preselectLevelId?: string): vo
 }
 
 const FIRST_MISSION_ID = 'r0_escape_pen';
-const EMPTY_SQUAD: HordeCounts = { normie: 0, crawler: 0, brute: 0 };
 
-/** Progressive flow: story intro → solo Mission 1 → Lair only once it has been earned. */
+/** Progressive flow: story intro → solo Block B Escape → Lair once earned. */
 function continueCampaign(): void {
   const save = saveStore.getState();
   if (!save.introSeen) {
@@ -496,7 +649,7 @@ function continueCampaign(): void {
 
 function launchFirstMission(): void {
   const level = getLevelById(FIRST_MISSION_ID) ?? ALL_LEVELS[0];
-  if (level) startMission(level, EMPTY_SQUAD);
+  if (level) startMission(level, { ...ZERO_SQUAD });
 }
 
 function playStoryThen(beats: LevelDef['introBeats'], onDone: () => void): void {
@@ -545,6 +698,10 @@ function handleMissionHUDUpdate(hud: MissionHUDState): void {
 }
 
 function handleMissionComplete(result: MissionResultPayload): void {
+  if (activeCoopRaid) {
+    coopManager.endDuoRaid();
+    activeCoopRaid = false;
+  }
   const summary = saveStore.applyRaidResult(result);
   if (summary.victory) {
     sound.playVictory();
@@ -576,9 +733,19 @@ function handleMissionComplete(result: MissionResultPayload): void {
 
 const introPlayedFor = new Set<string>();
 
-function startMission(level: LevelDef, squad: HordeCounts): void {
+function startMission(
+  level: LevelDef,
+  squad: HordeCounts,
+  coopOpts?: { isHost: boolean; partnerCallsign: string }
+): void {
   const record = saveStore.getState().records[level.id];
-  if (level.introBeats && level.introBeats.length > 0 && !record?.cleared && !introPlayedFor.has(level.id)) {
+  if (
+    !coopOpts &&
+    level.introBeats &&
+    level.introBeats.length > 0 &&
+    !record?.cleared &&
+    !introPlayedFor.has(level.id)
+  ) {
     introPlayedFor.add(level.id);
     playStoryThen(level.introBeats, () => startMission(level, squad));
     return;
@@ -594,14 +761,27 @@ function startMission(level: LevelDef, squad: HordeCounts): void {
   activeSession = new LevelSession(level, squad, save, {
     onHUDUpdate: handleMissionHUDUpdate,
     onMissionComplete: handleMissionComplete,
-    onOutpostCaptured: () => {
-      // Bank raid result once inside finishCapturedOutpost() -> handleMissionComplete()
-      // so post-capture looting is included and upkeep is never double-charged.
-    },
+    onOutpostCaptured: () => {},
     onWeaponStolen: (weapon) => {
       saveStore.unlockWeapon(weapon);
     },
+    onCoopAction: (kind, targetId, x, y, z, extra) => {
+      if (activeCoopRaid) {
+        coopManager.sendAction(kind, targetId, x, y, z, extra ?? 0);
+      }
+    },
+    onCoopPing: (kind, x, y, z) => {
+      if (activeCoopRaid) {
+        coopManager.sendPing(kind, x, y, z);
+      }
+    },
   });
+
+  if (coopOpts) {
+    activeSession.enableCoop(coopOpts.isHost, coopOpts.partnerCallsign);
+    activeSession.setCoopHUDInfo(coopManager.getHUDInfo());
+  }
+
   activeSession.resize(window.innerWidth, window.innerHeight);
   activeSession.warmUp(renderer);
   triggerMissionFadeIn();
@@ -635,6 +815,12 @@ if (typeof window !== 'undefined' && window.location.search.includes('qa=1')) {
     getSession: () => activeSession,
     getScreen: () => currentScreen,
     getSave: () => saveStore.getState(),
+    saveStore,
+    coopManager,
+    openCoopLobby,
+    enterLairHub,
+    startMission,
+    getLevelById,
     getPerf: () => ({
       avgFrameMs,
       maxCombatFrameMs,
@@ -652,8 +838,15 @@ if (typeof window !== 'undefined' && window.location.search.includes('qa=1')) {
   };
 }
 
-// Kick off on Live 3D Lair Main Menu
+// Kick off on Live 3D Lair Main Menu (auto-open Co-Op modal if ?room=CODE is present!)
 enterMainMenu();
+if (typeof window !== 'undefined') {
+  const params = new URLSearchParams(window.location.search);
+  const inviteRoom = params.get('room');
+  if (inviteRoom) {
+    openCoopLobby(inviteRoom);
+  }
+}
 
 // Main 60fps loop
 let lastTime = performance.now();
@@ -670,13 +863,27 @@ function tick(now: number): void {
       maxCombatFrameMs = rawMs;
     }
     frameCount++;
-    if (!isSoftwareRenderer && currentScreen === 'mission' && frameCount > 120 && frameCount % 60 === 0) {
+    if (
+      !isSoftwareRenderer &&
+      currentScreen === 'mission' &&
+      frameCount > 120 &&
+      frameCount % 60 === 0
+    ) {
       if (ftAvg > 28 && currentPr > 0.75) {
         currentPr = Math.max(0.75, Math.round((currentPr - 0.15) * 100) / 100);
         renderer.setPixelRatio(currentPr);
         handleResize();
       }
     }
+  }
+
+  if (coopManager.isActive()) {
+    const pose = activeSession && activeCoopRaid ? activeSession.getLocalCoopPose() : undefined;
+    coopManager.tick(
+      dt,
+      pose,
+      activeSession && activeCoopRaid ? () => activeSession!.getWorldSyncSnapshot() : undefined
+    );
   }
 
   if (currentScreen === 'mission' && activeSession) {

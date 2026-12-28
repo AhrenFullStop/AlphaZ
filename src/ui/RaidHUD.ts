@@ -1,4 +1,4 @@
-import type { InteractKind, MissionHUDState, RadarSnapshot, ZombieClass } from '../types';
+import type { CoopPingKind, InteractKind, MissionHUDState, RadarSnapshot, ZombieClass } from '../types';
 import { CLASS_COLOR, iconSvg, type IconName } from './icons';
 
 export interface RaidHUDCallbacks {
@@ -24,9 +24,12 @@ export interface RaidHUDCallbacks {
   onRetryScout: () => void;
   onRetreatToLair: () => void;
   onLookDelta?: (dx: number, dy: number) => void;
+  onCycleVoiceMode?: () => void;
+  onPttChange?: (active: boolean) => void;
+  onCoopPing?: (kind: CoopPingKind) => void;
 }
 
-const THREE_CLASSES: ZombieClass[] = ['normie', 'crawler', 'brute'];
+const FIVE_CLASSES: ZombieClass[] = ['normie', 'crawler', 'skittish', 'brute', 'kamikaze'];
 const RING_RADIUS = 14;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
@@ -35,6 +38,8 @@ function interactMeta(
   fallbackLabel: string
 ): { icon: IconName; label: string } {
   switch (kind) {
+    case 'revive_partner':
+      return { icon: 'revive', label: (fallbackLabel || 'REVIVE').toUpperCase() };
     case 'gate':
       return { icon: 'door_open', label: 'GATE' };
     case 'alarm':
@@ -136,6 +141,13 @@ export class RaidHUD {
   private readonly pausePill: HTMLDivElement;
   private readonly defeatBackdrop: HTMLDivElement;
   private readonly defeatRetryBpBtn: HTMLButtonElement;
+  private readonly heroStripEl: HTMLDivElement;
+  private readonly coopBarEl: HTMLDivElement;
+  private readonly coopPartnerEl: HTMLSpanElement;
+  private readonly coopVoiceBtn: HTMLButtonElement;
+  private readonly coopPttBtn: HTMLButtonElement;
+  private readonly coopPingBtn: HTMLButtonElement;
+  private readonly downedBannerEl: HTMLDivElement;
 
   private visible = false;
   private menuOpen = false;
@@ -146,6 +158,8 @@ export class RaidHUD {
   // Frame-diff keys for silky 60fps updates
   private lastAlarmKey = '';
   private lastHordeKey = '';
+  private lastHeroStripKey = '';
+  private lastCoopKey = '';
   private lastBarkKey = '';
   private lastTopModeKey = '';
   private lastInteractKey = '';
@@ -244,6 +258,13 @@ export class RaidHUD {
     this.pausePill = this.q<HTMLDivElement>('[data-el="pause-pill"]');
     this.defeatBackdrop = this.q<HTMLDivElement>('[data-el="defeat-backdrop"]');
     this.defeatRetryBpBtn = this.q<HTMLButtonElement>('[data-defeat-act="retry-bp"]');
+    this.heroStripEl = this.q<HTMLDivElement>('[data-el="hero-strip"]');
+    this.coopBarEl = this.q<HTMLDivElement>('[data-el="coop-bar"]');
+    this.coopPartnerEl = this.q<HTMLSpanElement>('[data-el="coop-partner"]');
+    this.coopVoiceBtn = this.q<HTMLButtonElement>('[data-btn="coop-voice"]');
+    this.coopPttBtn = this.q<HTMLButtonElement>('[data-btn="coop-ptt"]');
+    this.coopPingBtn = this.q<HTMLButtonElement>('[data-btn="coop-ping"]');
+    this.downedBannerEl = this.q<HTMLDivElement>('[data-el="downed-banner"]');
 
     this.suspicionArc.style.strokeDasharray = `${RING_CIRCUMFERENCE.toFixed(2)}`;
     this.suspicionArc.style.strokeDashoffset = `${RING_CIRCUMFERENCE.toFixed(2)}`;
@@ -408,19 +429,93 @@ export class RaidHUD {
         this.infectedGroup.classList.add('az-hidden');
       }
 
-      const hordeKey = `${state.totalHordeAlive}:${state.hordeAlive.normie},${state.hordeAlive.crawler},${state.hordeAlive.brute}`;
+      const hordeKey = `${state.totalHordeAlive}:${state.hordeAlive.normie},${state.hordeAlive.crawler},${state.hordeAlive.skittish},${state.hordeAlive.brute},${state.hordeAlive.kamikaze}`;
       if (hordeKey !== this.lastHordeKey) {
         this.lastHordeKey = hordeKey;
         if (state.totalHordeAlive === 0) {
           this.hordeGroup.innerHTML = `<span style="color:var(--az-cyan);display:flex;">${iconSvg('solo', 14)}</span>`;
         } else {
-          this.hordeGroup.innerHTML = THREE_CLASSES.map((cls) => {
-            const n = state.hordeAlive[cls];
+          this.hordeGroup.innerHTML = FIVE_CLASSES.map((cls) => {
+            const n = state.hordeAlive[cls] ?? 0;
             if (n <= 0) return '';
             return `<span class="az-count-group az-mono"><span class="az-dot" style="background:${CLASS_COLOR[cls]};"></span>${n}</span>`;
           }).join('');
         }
       }
+    }
+
+    // Deployed Hero Status Strip (2 compact chips under top-left HP)
+    const heroes = state.deployedHeroes ?? [];
+    if (heroes.length > 0 && !isEscapeMode) {
+      const hKey = heroes
+        .map((h) => `${h.id}:${h.hp}/${h.maxHp}:${h.mood}:${h.alive}:${h.state}`)
+        .join('|');
+      if (hKey !== this.lastHeroStripKey) {
+        this.lastHeroStripKey = hKey;
+        this.heroStripEl.innerHTML = heroes
+          .map((h) => {
+            const pct = Math.max(0, Math.min(100, Math.round((h.hp / Math.max(1, h.maxHp)) * 100)));
+            const color = CLASS_COLOR[h.id];
+            const isRav = h.mood === 'ravenous';
+            const badge = !h.alive
+              ? 'KO'
+              : h.state === 'FLEE'
+                ? 'FLEE'
+                : isRav
+                  ? 'RAV'
+                  : `${h.hunger}%`;
+            return `
+              <div class="az-hero-hud-chip ${!h.alive ? 'az-ko' : ''} ${isRav ? 'az-rav' : ''}" style="border-left:2px solid ${color};">
+                <div class="az-hhc-row">
+                  <span class="az-hhc-name" style="color:${color};">${h.callsign}</span>
+                  <span class="az-hhc-tag az-mono" style="color:${!h.alive ? '#f87171' : isRav ? '#ef4444' : '#cbd5e1'};">${badge}</span>
+                </div>
+                <div class="az-hhc-bar"><div class="az-hhc-fill" style="width:${pct}%;background:${!h.alive ? '#64748b' : color};"></div></div>
+              </div>
+            `;
+          })
+          .join('');
+      }
+      this.heroStripEl.classList.remove('az-hidden');
+    } else {
+      this.heroStripEl.classList.add('az-hidden');
+    }
+
+    // Co-Op Partner + Voice Comms + Ping Strip (only shown when Co-Op is active!)
+    const coop = state.coop;
+    if (coop && coop.active) {
+      this.coopBarEl.classList.remove('az-hidden');
+      const pttOn = Boolean(coop.pttActive);
+      const cKey = `${coop.partnerConnected}:${coop.partnerCallsign}:${coop.partnerHp}:${coop.partnerDowned}:${coop.partnerDownedTimer}:${coop.voiceMode}:${coop.localSpeaking}:${coop.partnerSpeaking}:${pttOn}`;
+      if (cKey !== this.lastCoopKey) {
+        this.lastCoopKey = cKey;
+        const pStatus = !coop.partnerConnected
+          ? 'WAITING'
+          : coop.partnerDowned
+            ? `DOWN ${coop.partnerDownedTimer}s`
+            : `${coop.partnerHp} HP`;
+        this.coopPartnerEl.innerHTML = `
+          <span class="az-coop-dot ${coop.partnerSpeaking ? 'az-talk' : ''} ${coop.partnerDowned ? 'az-down' : ''}"></span>
+          <span class="az-mono" style="font-size:10px;font-weight:900;">${coop.partnerCallsign}</span>
+          <span class="az-mono" style="font-size:9px;color:${coop.partnerDowned ? '#f87171' : '#38bdf8'};">${pStatus}</span>
+        `;
+        const vLabel =
+          coop.voiceMode === 'open' ? 'OPEN' : coop.voiceMode === 'ptt' ? 'PTT' : 'MUTE';
+        this.coopVoiceBtn.innerHTML = `${iconSvg(coop.voiceMode === 'muted' ? 'mic_off' : 'mic', 13)}<span>${vLabel}</span>`;
+        this.coopVoiceBtn.classList.toggle('az-talk', coop.localSpeaking);
+        this.coopPttBtn.classList.toggle('az-hidden', coop.voiceMode !== 'ptt');
+        this.coopPttBtn.classList.toggle('az-on', pttOn);
+      }
+
+      if (coop.localDowned) {
+        this.downedBannerEl.classList.remove('az-hidden');
+        this.downedBannerEl.textContent = `DOWNED (${coop.localDownedTimer}s) • WAIT FOR ${coop.partnerCallsign} TO REVIVE`;
+      } else {
+        this.downedBannerEl.classList.add('az-hidden');
+      }
+    } else {
+      this.coopBarEl.classList.add('az-hidden');
+      this.downedBannerEl.classList.add('az-hidden');
     }
 
     this.tutorialPill.classList.toggle('az-captured', isCaptured);
@@ -758,9 +853,21 @@ export class RaidHUD {
       } else if (blip.kind === 'crawler') {
         color = '#38bdf8';
         rad = 2.4;
+      } else if (blip.kind === 'skittish') {
+        color = '#a78bfa';
+        rad = 2.6;
       } else if (blip.kind === 'brute') {
         color = '#f97316';
         rad = 3.0;
+      } else if (blip.kind === 'kamikaze') {
+        color = '#ef4444';
+        rad = 2.9;
+      } else if (blip.kind === 'partner') {
+        color = blip.alerted ? '#ef4444' : '#38bdf8';
+        rad = 3.8;
+      } else if (blip.kind === 'ping') {
+        color = '#facc15';
+        rad = 4.6;
       } else if (blip.kind === 'alarm') {
         color = '#fbbf24';
         rad = 2.8;
@@ -772,12 +879,20 @@ export class RaidHUD {
         rad = 4.0;
       }
 
-      if (blip.kind === 'beacon') {
+      if (blip.kind === 'beacon' || blip.kind === 'ping') {
         ctx.strokeStyle = color;
-        ctx.lineWidth = 1.6;
+        ctx.lineWidth = 1.8;
         ctx.beginPath();
-        ctx.arc(rx, ry, 5.2, 0, Math.PI * 2);
+        ctx.arc(rx, ry, blip.kind === 'ping' ? 5.8 : 5.2, 0, Math.PI * 2);
         ctx.stroke();
+      } else if (blip.kind === 'partner') {
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.moveTo(rx, ry - 4.4);
+        ctx.lineTo(rx - 3.6, ry + 3.2);
+        ctx.lineTo(rx + 3.6, ry + 3.2);
+        ctx.closePath();
+        ctx.fill();
       } else {
         ctx.fillStyle = color;
         ctx.beginPath();
@@ -924,6 +1039,19 @@ export class RaidHUD {
                 <span data-el="building-label"></span>
               </div>
             </div>
+            <div class="az-hero-hud-strip az-hidden" data-el="hero-strip"></div>
+            <div class="az-coop-hud-bar az-hidden" data-el="coop-bar">
+              <span class="az-coop-partner-pill" data-el="coop-partner"></span>
+              <button type="button" class="az-coop-hud-btn" data-btn="coop-voice" title="Cycle Voice Mode (OPEN / PTT / MUTE)">
+                ${iconSvg('mic', 13)}<span>PTT</span>
+              </button>
+              <button type="button" class="az-coop-hud-btn az-coop-ptt" data-btn="coop-ptt" title="Hold to Talk">
+                HOLD TALK
+              </button>
+              <button type="button" class="az-coop-hud-btn az-coop-ping" data-btn="coop-ping" title="3D Tactical Ping">
+                ${iconSvg('ping', 13)}<span>PING</span>
+              </button>
+            </div>
           </div>
 
           <!-- TOP-CENTER: Humans/Civilians/Infected/Horde Pill + Tutorial Hint + Bark -->
@@ -944,6 +1072,7 @@ export class RaidHUD {
               <span class="az-count-div"></span>
               <div class="az-count-group" data-el="horde-group" style="gap:8px;"></div>
             </div>
+            <div class="az-downed-banner az-hidden" data-el="downed-banner"></div>
             <div class="az-tutorial-pill az-hidden" data-el="tutorial-pill"></div>
             <div class="az-bark-line az-hidden" data-el="bark-line"></div>
           </div>
@@ -1190,6 +1319,27 @@ export class RaidHUD {
     bindMultiTouch(this.swapBtn, () => this.callbacks.onSwapWeapon());
     bindLookDragButton(this.shootBtn, () => this.callbacks.onToggleAim());
     this.mapBtn.addEventListener('click', () => this.callbacks.onOpenWorldMap?.());
+    this.coopVoiceBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.callbacks.onCycleVoiceMode?.();
+    });
+    this.coopPttBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.callbacks.onPttChange?.(true);
+    });
+    const endPtt = (e: Event) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.callbacks.onPttChange?.(false);
+    };
+    this.coopPttBtn.addEventListener('pointerup', endPtt);
+    this.coopPttBtn.addEventListener('pointercancel', endPtt);
+    this.coopPttBtn.addEventListener('pointerleave', endPtt);
+    this.coopPingBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.callbacks.onCoopPing?.('spot');
+    });
     this.cinematicOverlay.addEventListener('click', () => this.callbacks.onSkipCinematic());
 
     this.q<HTMLButtonElement>('[data-btn="resume-pause"]').addEventListener('click', () => {

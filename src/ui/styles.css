@@ -3069,3 +3069,648 @@ body {
 }
 
 
+
+/* ==========================================================================
+   ALPHA Z 6.0 — 5-Hero Pack, 2-Slot Deployment, Hunger/Ravenous & 2P Co-Op
+   ========================================================================== */
+
+.az-btn-coop {
+  border-color: rgba(56, 189, 248, 0.55);
+  background: linear-gradient(135deg, rgba(12, 74, 110, 0.72), rgba(15, 23, 42, 0.88));
+  color: #bae6fd;
+}
+.az-btn-coop:hover:not(:disabled) {
+  border-color: rgba(56, 189, 248, 0.9);
+  box-shadow: 0 0 18px rgba(56, 189, 248, 0.28);
+}
+
+.az-tab-coop {
+  border-color: rgba(56, 189, 248, 0.5);
+  color: #7dd3fc;
+  background: rgba(12, 74, 110, 0.34);
+}
+.az-tab-coop:hover {
+  border-color: rgba(56, 189, 248, 0.85);
+  background: rgba(12, 74, 110, 0.52);
+}
+
+/* War Table 2-Slot Hero Deployment Picker — fits all 5 Heroes cleanly in 2 rows! */
+.az-hero-pick-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.az-hero-pick-chip {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 5px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.78);
+  border: 1.5px solid rgba(148, 163, 184, 0.22);
+  color: var(--az-ink);
+  cursor: pointer;
+  text-align: left;
+  min-width: 0;
+  transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease;
+}
+.az-hero-pick-chip:hover {
+  background: rgba(30, 41, 59, 0.9);
+}
+.az-hero-pick-chip.az-picked {
+  background: rgba(20, 40, 56, 0.92);
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.18);
+}
+.az-hero-pick-chip.az-ravenous {
+  box-shadow: 0 0 12px rgba(239, 68, 68, 0.28);
+}
+.az-hpc-top {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.az-hpc-name {
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.az-hpc-slot {
+  font-size: 8.5px;
+  font-weight: 900;
+  padding: 0 3px;
+  border-radius: 4px;
+  background: rgba(74, 222, 128, 0.24);
+  color: var(--az-emerald);
+}
+.az-hpc-lv {
+  font-size: 8.5px;
+  color: var(--az-ink-muted);
+}
+.az-hpc-bar {
+  width: 100%;
+  height: 3px;
+  border-radius: 99px;
+  background: rgba(148, 163, 184, 0.18);
+  overflow: hidden;
+}
+.az-hpc-fill {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+}
+.az-hpc-mood {
+  font-size: 7.5px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Lair PACK Tab — 5 Specialist Hero Cards (Zero Scrollbars on 844x390 & 667x375) */
+.az-pack-pane {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 8px 10px;
+  overflow: hidden;
+}
+
+.az-pack-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+}
+
+.az-pack-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 7px;
+  overflow: hidden;
+}
+
+.az-pack-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 7px 8px;
+  border-radius: 9px;
+  background: rgba(9, 14, 24, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-top-width: 3px;
+  min-height: 0;
+  overflow: hidden;
+}
+.az-pack-card.az-pack-active {
+  background: rgba(13, 27, 38, 0.94);
+  box-shadow: inset 0 0 0 1px rgba(74, 222, 128, 0.28);
+}
+.az-pack-card.az-pack-ravenous {
+  box-shadow: inset 0 0 0 1px rgba(239, 68, 68, 0.55), 0 0 14px rgba(239, 68, 68, 0.18);
+}
+.az-pack-card.az-pack-locked {
+  opacity: 0.68;
+  align-items: center;
+  text-align: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.az-pack-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  width: 100%;
+}
+
+.az-pack-slot-btn {
+  padding: 2px 6px;
+  border-radius: 5px;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  background: rgba(15, 23, 42, 0.7);
+  color: var(--az-ink-dim);
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+.az-pack-slot-btn.az-on {
+  background: rgba(20, 83, 45, 0.35);
+}
+
+.az-pack-lv {
+  font-size: 10px;
+  font-weight: 900;
+  color: var(--az-lamp);
+}
+
+.az-pack-identity {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.az-pack-title {
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.az-pack-role {
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.az-pack-unlock {
+  font-size: 9.5px;
+  font-weight: 800;
+  color: var(--az-lamp);
+  padding: 3px 6px;
+  border-radius: 5px;
+  background: rgba(120, 53, 15, 0.32);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+}
+
+.az-pack-traits {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-size: 8.5px;
+  font-weight: 800;
+  line-height: 1.22;
+}
+.az-trait-pro {
+  color: #6ee7b7;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.az-trait-con {
+  color: #fca5a5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.az-pack-hunger {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.az-pack-hunger-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.az-pack-stats {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 8.5px;
+  color: var(--az-ink-dim);
+}
+
+.az-pack-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.az-pack-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 24px;
+  padding: 0 4px;
+  border-radius: 5px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(30, 41, 59, 0.78);
+  color: var(--az-ink);
+  font-size: 8.5px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.az-pack-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+.az-pack-feed {
+  border-color: rgba(74, 222, 128, 0.48);
+  color: #86efac;
+  background: rgba(20, 83, 45, 0.42);
+}
+.az-pack-starve {
+  border-color: rgba(239, 68, 68, 0.45);
+  color: #fca5a5;
+  background: rgba(127, 29, 29, 0.34);
+}
+.az-pack-upg {
+  border-color: rgba(245, 158, 11, 0.5);
+  color: #fde68a;
+  background: rgba(120, 53, 15, 0.4);
+}
+.az-pack-rav {
+  border-color: rgba(239, 68, 68, 0.6);
+  color: #fecaca;
+  background: rgba(153, 27, 27, 0.45);
+}
+.az-pack-max,
+.az-pack-rav-on {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  border-radius: 5px;
+  font-size: 8.5px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+}
+.az-pack-max {
+  color: var(--az-emerald);
+  border: 1px solid rgba(74, 222, 128, 0.35);
+  background: rgba(20, 83, 45, 0.22);
+}
+.az-pack-rav-on {
+  color: #fca5a5;
+  border: 1px solid rgba(239, 68, 68, 0.55);
+  background: rgba(153, 27, 27, 0.35);
+}
+
+/* 2-Player Co-Op Lobby Modal */
+.az-coop-modal {
+  width: min(680px, 96vw);
+  max-height: 94vh;
+  overflow: hidden;
+}
+
+.az-coop-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.az-coop-col {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+
+.az-coop-sec-title {
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  color: var(--az-ink-muted);
+}
+
+.az-coop-input,
+.az-coop-select {
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(148, 163, 184, 0.32);
+  background: rgba(2, 6, 23, 0.8);
+  color: var(--az-ink);
+  font-size: 12px;
+  font-weight: 800;
+  outline: none;
+}
+.az-coop-input:focus,
+.az-coop-select:focus {
+  border-color: var(--az-cyan);
+}
+
+.az-coop-hero-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.az-coop-hero-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  border: 1.5px solid rgba(148, 163, 184, 0.26);
+  background: rgba(15, 23, 42, 0.72);
+  color: var(--az-ink);
+  cursor: pointer;
+}
+
+.az-coop-voice-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: rgba(2, 6, 23, 0.64);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+}
+
+.az-coop-vgroup {
+  display: inline-flex;
+  gap: 4px;
+  flex: 1;
+}
+
+.az-coop-vbtn {
+  flex: 1;
+  height: 24px;
+  border-radius: 5px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(15, 23, 42, 0.7);
+  color: var(--az-ink-dim);
+  font-size: 9.5px;
+  font-weight: 900;
+  cursor: pointer;
+}
+.az-coop-vbtn.az-on {
+  border-color: var(--az-cyan);
+  color: #e0f2fe;
+  background: rgba(12, 74, 110, 0.65);
+}
+
+.az-coop-slots {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.az-coop-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.75);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+}
+.az-coop-slot.az-waiting {
+  border-style: dashed;
+  opacity: 0.78;
+}
+
+.az-coop-err {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #fca5a5;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: rgba(127, 29, 29, 0.35);
+  border: 1px solid rgba(239, 68, 68, 0.45);
+}
+
+.az-coop-hint {
+  font-size: 10px;
+  color: var(--az-ink-dim);
+  line-height: 1.3;
+}
+
+.az-speaking-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 99px;
+  background: #4ade80;
+  box-shadow: 0 0 8px #4ade80;
+}
+
+/* In-Raid Deployed Hero Status Strip & Co-Op Radio Bar (offset right of circular radar!) */
+.az-hero-hud-strip {
+  display: flex;
+  gap: 5px;
+  margin-top: 4px;
+  margin-left: 74px;
+}
+
+.az-hero-hud-chip {
+  min-width: 74px;
+  padding: 3px 6px;
+  border-radius: 6px;
+  background: rgba(7, 12, 22, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  backdrop-filter: blur(6px);
+}
+.az-hero-hud-chip.az-ko {
+  opacity: 0.55;
+}
+.az-hero-hud-chip.az-rav {
+  border-color: rgba(239, 68, 68, 0.75);
+  box-shadow: 0 0 10px rgba(239, 68, 68, 0.3);
+}
+.az-hhc-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  font-size: 9px;
+  font-weight: 900;
+}
+.az-hhc-bar {
+  width: 100%;
+  height: 3px;
+  margin-top: 2px;
+  border-radius: 99px;
+  background: rgba(148, 163, 184, 0.2);
+  overflow: hidden;
+}
+.az-hhc-fill {
+  height: 100%;
+  border-radius: 99px;
+}
+
+.az-coop-hud-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 4px;
+  margin-left: 74px;
+  padding: 3px 6px;
+  border-radius: 8px;
+  background: rgba(7, 15, 28, 0.84);
+  border: 1px solid rgba(56, 189, 248, 0.42);
+  pointer-events: auto;
+}
+
+.az-coop-partner-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding-right: 4px;
+}
+
+.az-coop-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 99px;
+  background: #38bdf8;
+}
+.az-coop-dot.az-talk {
+  background: #4ade80;
+  box-shadow: 0 0 8px #4ade80;
+}
+.az-coop-dot.az-down {
+  background: #ef4444;
+  box-shadow: 0 0 8px #ef4444;
+}
+
+.az-coop-hud-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 5px;
+  border: 1px solid rgba(148, 163, 184, 0.32);
+  background: rgba(15, 23, 42, 0.82);
+  color: #e2e8f0;
+  font-size: 9.5px;
+  font-weight: 900;
+  cursor: pointer;
+}
+.az-coop-hud-btn.az-talk,
+.az-coop-ptt.az-on {
+  border-color: #4ade80;
+  color: #86efac;
+  background: rgba(20, 83, 45, 0.65);
+}
+.az-coop-ping {
+  border-color: rgba(250, 204, 21, 0.55);
+  color: #fde68a;
+}
+
+.az-downed-banner {
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(153, 27, 27, 0.88);
+  border: 1px solid #f87171;
+  color: #fef2f2;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+}
+
+@media (max-height: 410px), (max-width: 720px) {
+  .az-pack-pane {
+    padding: 5px 7px;
+    gap: 4px;
+  }
+  .az-pack-topbar {
+    font-size: 9px;
+  }
+  .az-pack-topbar > span:last-child {
+    display: none;
+  }
+  .az-pack-grid {
+    gap: 5px;
+  }
+  .az-pack-card {
+    padding: 5px 6px;
+    gap: 3px;
+  }
+  .az-pack-title {
+    font-size: 10.5px;
+  }
+  .az-pack-btn,
+  .az-pack-max,
+  .az-pack-rav-on {
+    height: 21px;
+    font-size: 8px;
+  }
+  .az-coop-modal {
+    width: min(640px, 96vw);
+  }
+  .az-coop-grid {
+    gap: 8px;
+  }
+}
+
+@media (max-width: 720px) {
+  .az-lair-topbar {
+    padding: 4px 6px;
+    gap: 4px;
+  }
+  .az-res-strip {
+    gap: 4px;
+  }
+  .az-res-pill {
+    padding: 4px 6px;
+    font-size: 10.5px;
+    gap: 3px;
+  }
+  .az-lair-tabs {
+    gap: 4px;
+  }
+  .az-tab-btn {
+    padding: 5px 7px;
+    font-size: 10px;
+    gap: 4px;
+    min-height: 30px;
+  }
+}

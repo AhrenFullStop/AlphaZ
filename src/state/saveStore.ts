@@ -1,4 +1,11 @@
-import { ALPHA_UPGRADES, ZOMBIE_CLASSES, ZOMBIE_CLASS_ORDER } from '../data/classes';
+import {
+  ALPHA_UPGRADES,
+  MAX_HERO_DEPLOY_SOLO,
+  ZOMBIE_CLASSES,
+  ZOMBIE_CLASS_ORDER,
+  createInitialHeroes,
+  getHeroMood,
+} from '../data/classes';
 import {
   ALPHA_DEBRIEF_LINES,
   DEFEAT_DEBRIEF_LINES,
@@ -10,6 +17,7 @@ import { CAMPAIGN_LEVELS, getLevelById } from '../data/levels';
 import type {
   AdaptationState,
   GameSettings,
+  HeroZombieState,
   HordeCounts,
   LevelDef,
   RaidSummary,
@@ -46,13 +54,16 @@ export interface ApplyRaidResultParams {
   alarmTriggered?: boolean;
   nemesisBitten?: boolean;
   nemesisEscaped?: boolean;
+  heroKills?: Partial<Record<ZombieClass, number>>;
 }
 
-function createZeroHorde(): HordeCounts {
+export function createZeroHorde(): HordeCounts {
   return {
     normie: 0,
     crawler: 0,
+    skittish: 0,
     brute: 0,
+    kamikaze: 0,
   };
 }
 
@@ -70,14 +81,28 @@ function createInitialUnlockedFeatures(): UnlockedFeatures {
   };
 }
 
+function deriveRosterFromHeroes(heroes: Record<ZombieClass, HeroZombieState>): HordeCounts {
+  return {
+    normie: heroes.normie.unlocked ? 1 : 0,
+    crawler: heroes.crawler.unlocked ? 1 : 0,
+    skittish: heroes.skittish.unlocked ? 1 : 0,
+    brute: heroes.brute.unlocked ? 1 : 0,
+    kamikaze: heroes.kamikaze.unlocked ? 1 : 0,
+  };
+}
+
 function createInitialState(): SaveState {
+  const heroes = createInitialHeroes();
   return {
     version: SAVE_VERSION,
     introSeen: false,
     supplies: 15,
     mutagen: 5,
+    bioFeed: 2,
     c4Stock: 0,
-    roster: createZeroHorde(),
+    roster: deriveRosterFromHeroes(heroes),
+    heroes,
+    selectedHeroes: [],
     upgrades: [],
     unlockedWeapons: ['none'],
     equippedWeapon: 'none',
@@ -100,11 +125,23 @@ function createInitialState(): SaveState {
   };
 }
 
-function cloneHorde(h: Partial<HordeCounts> | undefined): HordeCounts {
+export function cloneHorde(h: Partial<HordeCounts> | undefined): HordeCounts {
   return {
     normie: Math.max(0, Math.floor(h?.normie ?? 0)),
     crawler: Math.max(0, Math.floor(h?.crawler ?? 0)),
+    skittish: Math.max(0, Math.floor(h?.skittish ?? 0)),
     brute: Math.max(0, Math.floor(h?.brute ?? 0)),
+    kamikaze: Math.max(0, Math.floor(h?.kamikaze ?? 0)),
+  };
+}
+
+function cloneHeroes(heroes: Record<ZombieClass, HeroZombieState>): Record<ZombieClass, HeroZombieState> {
+  return {
+    normie: { ...heroes.normie },
+    crawler: { ...heroes.crawler },
+    skittish: { ...heroes.skittish },
+    brute: { ...heroes.brute },
+    kamikaze: { ...heroes.kamikaze },
   };
 }
 
@@ -113,13 +150,17 @@ function cloneState(state: SaveState): SaveState {
   for (const [k, v] of Object.entries(state.records)) {
     recordsCopy[k] = { ...v };
   }
+  const heroesCopy = cloneHeroes(state.heroes);
   return {
     version: state.version,
     introSeen: state.introSeen,
     supplies: state.supplies,
     mutagen: state.mutagen,
+    bioFeed: state.bioFeed,
     c4Stock: state.c4Stock,
-    roster: cloneHorde(state.roster),
+    roster: deriveRosterFromHeroes(heroesCopy),
+    heroes: heroesCopy,
+    selectedHeroes: [...state.selectedHeroes],
     upgrades: [...state.upgrades],
     unlockedWeapons: [...state.unlockedWeapons],
     equippedWeapon: state.equippedWeapon,
@@ -139,18 +180,10 @@ function cloneState(state: SaveState): SaveState {
 
 function computeActiveCounters(adaptation: AdaptationState): string[] {
   const counters: string[] = [];
-  if (adaptation.classDeployCounts.brute >= 3) {
-    counters.push('Steel Braces');
-  }
-  if (adaptation.classDeployCounts.crawler >= 3) {
-    counters.push('Vent Lights');
-  }
-  if (adaptation.classDeployCounts.normie >= 8) {
-    counters.push('Extra Shotguns');
-  }
-  if (adaptation.soloClears >= 2) {
-    counters.push('Double Patrols');
-  }
+  if (adaptation.classDeployCounts.brute >= 3) counters.push('Steel Braces');
+  if (adaptation.classDeployCounts.crawler >= 3) counters.push('Vent Lights');
+  if (adaptation.classDeployCounts.normie >= 5) counters.push('Extra Shotguns');
+  if (adaptation.soloClears >= 2) counters.push('Double Patrols');
   return counters;
 }
 
@@ -193,9 +226,13 @@ export class SaveStore {
       };
       mergedAdaptation.activeCounters = computeActiveCounters(mergedAdaptation);
 
+      const records = parsed.records && typeof parsed.records === 'object' ? { ...parsed.records } : {};
       const rawFeatures: Partial<UnlockedFeatures> = parsed.unlockedFeatures ?? {};
-      const clearedEscape = Boolean(parsed.records?.['r0_escape_pen']?.cleared);
-      const clearedOakridge = Boolean(parsed.records?.['r1_s1_oakridge']?.cleared);
+      const clearedEscape = Boolean(records['r0_escape_pen']?.cleared);
+      const clearedOakridge = Boolean(records['r1_s1_oakridge']?.cleared);
+      const clearedMillbrook = Boolean(records['r1_s2_strip_mall']?.cleared);
+      const clearedPinecrest = Boolean(records['r1_s3_pinecrest_hoa']?.cleared);
+      const clearedSubstation = Boolean(records['r2_s4_substation']?.cleared);
       const hasLegacyLair = Boolean(rawFeatures.lairHub || clearedEscape || clearedOakridge);
 
       const mergedFeatures: UnlockedFeatures = {
@@ -206,6 +243,38 @@ export class SaveStore {
         scan: rawFeatures.scan ?? clearedOakridge,
         radar: rawFeatures.radar ?? clearedOakridge,
       };
+
+      const heroes = createInitialHeroes();
+      const rawHeroes = parsed.heroes as Partial<Record<ZombieClass, Partial<HeroZombieState>>> | undefined;
+      for (const cls of ZOMBIE_CLASS_ORDER) {
+        const rh = rawHeroes?.[cls];
+        if (rh) {
+          heroes[cls] = {
+            id: cls,
+            callsign: typeof rh.callsign === 'string' && rh.callsign.trim() ? rh.callsign.trim().slice(0, 12) : ZOMBIE_CLASSES[cls].defaultCallsign,
+            unlocked: Boolean(rh.unlocked),
+            level: rh.level === 3 ? 3 : rh.level === 2 ? 2 : 1,
+            hunger: typeof rh.hunger === 'number' && Number.isFinite(rh.hunger) ? Math.max(0, Math.min(100, Math.round(rh.hunger))) : 90,
+            ravenousUnlocked: Boolean(rh.ravenousUnlocked),
+            raidsCompleted: typeof rh.raidsCompleted === 'number' ? Math.max(0, Math.floor(rh.raidsCompleted)) : 0,
+            kills: typeof rh.kills === 'number' ? Math.max(0, Math.floor(rh.kills)) : 0,
+          };
+        }
+      }
+
+      // Migrate legacy saves or ensure milestone Heroes stay unlocked based on cleared strongholds / legacy roster
+      const legacyRoster = parsed.roster as Partial<HordeCounts> | undefined;
+      if (clearedEscape || clearedOakridge || (legacyRoster?.normie ?? 0) > 0) heroes.normie.unlocked = true;
+      if (clearedOakridge || (legacyRoster?.crawler ?? 0) > 0) heroes.crawler.unlocked = true;
+      if (clearedMillbrook || (legacyRoster?.skittish ?? 0) > 0) heroes.skittish.unlocked = true;
+      if (clearedPinecrest || (legacyRoster?.brute ?? 0) > 0) heroes.brute.unlocked = true;
+      if (clearedSubstation || (legacyRoster?.kamikaze ?? 0) > 0) heroes.kamikaze.unlocked = true;
+
+      const selectedHeroes = Array.isArray(parsed.selectedHeroes)
+        ? parsed.selectedHeroes
+            .filter((id): id is ZombieClass => ZOMBIE_CLASS_ORDER.includes(id as ZombieClass) && heroes[id as ZombieClass].unlocked)
+            .slice(0, MAX_HERO_DEPLOY_SOLO)
+        : ZOMBIE_CLASS_ORDER.filter((cls) => heroes[cls].unlocked).slice(0, MAX_HERO_DEPLOY_SOLO);
 
       return {
         version: SAVE_VERSION,
@@ -218,16 +287,22 @@ export class SaveStore {
           typeof parsed.mutagen === 'number' && Number.isFinite(parsed.mutagen)
             ? Math.max(0, Math.floor(parsed.mutagen))
             : fallback.mutagen,
+        bioFeed:
+          typeof parsed.bioFeed === 'number' && Number.isFinite(parsed.bioFeed)
+            ? Math.max(0, Math.floor(parsed.bioFeed))
+            : fallback.bioFeed,
         c4Stock:
           typeof parsed.c4Stock === 'number' && Number.isFinite(parsed.c4Stock)
             ? Math.max(0, Math.floor(parsed.c4Stock))
             : fallback.c4Stock,
-        roster: parsed.roster ? cloneHorde(parsed.roster) : cloneHorde(fallback.roster),
+        roster: deriveRosterFromHeroes(heroes),
+        heroes,
+        selectedHeroes,
         upgrades: Array.isArray(parsed.upgrades) ? [...parsed.upgrades] : [],
         unlockedWeapons,
         equippedWeapon,
         unlockedFeatures: mergedFeatures,
-        records: parsed.records && typeof parsed.records === 'object' ? { ...parsed.records } : {},
+        records,
         adaptation: mergedAdaptation,
         settings: {
           ...fallback.settings,
@@ -336,6 +411,10 @@ export class SaveStore {
     return total;
   }
 
+  getUnlockedHeroes(): HeroZombieState[] {
+    return ZOMBIE_CLASS_ORDER.map((id) => this.state.heroes[id]).filter((h) => h.unlocked);
+  }
+
   getRosterUpkeep(roster?: HordeCounts): number {
     const target = roster ?? this.state.roster;
     let upkeep = 0;
@@ -352,13 +431,6 @@ export class SaveStore {
     return Math.min(6, clearedCount + Math.floor(s.upgrades.length / 2));
   }
 
-  /**
-   * Strictly sequential campaign unlocks so the Ops Map starts clean and uncluttered:
-   * - Mission 0 (Block B Escape) is always unlocked.
-   * - Region 1 Straggler Hunts unlock after clearing Mission 1 (Outpost Zero).
-   * - Region 2 Straggler Hunt unlocks after clearing Mission 3 (Pinecrest).
-   * - Campaign strongholds unlock strictly one-by-one as the previous node is cleared.
-   */
   isStrongholdUnlocked(levelId: string): boolean {
     const level = getLevelById(levelId);
     if (!level) return false;
@@ -376,36 +448,120 @@ export class SaveStore {
     return Boolean(this.state.records[prevLevel.id]?.cleared);
   }
 
-  evolveNormie(targetClass: 'crawler' | 'brute'): boolean {
-    const spec = ZOMBIE_CLASSES[targetClass];
-    if (!spec) return false;
-    if (this.state.roster.normie < 1) return false;
-    if (this.state.mutagen < spec.evolveMutagenCost) return false;
-
-    this.state.mutagen -= spec.evolveMutagenCost;
-    this.state.roster.normie -= 1;
-    this.state.roster[targetClass] += 1;
+  /** Toggle a Hero in/out of the strict 2-slot solo deployment tray. */
+  toggleSelectedHero(heroId: ZombieClass): boolean {
+    const hero = this.state.heroes[heroId];
+    if (!hero?.unlocked) return false;
+    const idx = this.state.selectedHeroes.indexOf(heroId);
+    if (idx >= 0) {
+      this.state.selectedHeroes.splice(idx, 1);
+    } else {
+      if (this.state.selectedHeroes.length >= MAX_HERO_DEPLOY_SOLO) {
+        this.state.selectedHeroes.shift();
+      }
+      this.state.selectedHeroes.push(heroId);
+    }
     this.persist();
     this.notify();
     return true;
   }
 
-  dismissZombie(zClass: ZombieClass): boolean {
-    if (this.state.roster[zClass] < 1) return false;
-    this.state.roster[zClass] -= 1;
+  setSelectedHeroes(ids: ZombieClass[]): void {
+    const unique = Array.from(new Set(ids)).filter((id) => this.state.heroes[id]?.unlocked);
+    this.state.selectedHeroes = unique.slice(0, MAX_HERO_DEPLOY_SOLO);
+    this.persist();
+    this.notify();
+  }
+
+  /** Feed a Hero Zombie at Haven Lair using harvested Fresh Meat (-1 Bio-Feed → +35 Hunger). */
+  feedHero(heroId: ZombieClass): boolean {
+    const hero = this.state.heroes[heroId];
+    if (!hero || !hero.unlocked || hero.hunger >= 100) return false;
+    if (this.state.bioFeed < 1) return false;
+    this.state.bioFeed -= 1;
+    hero.hunger = Math.min(100, hero.hunger + 35);
     this.persist();
     this.notify();
     return true;
+  }
+
+  /** Tyrant option: deliberately withhold rations (-35 Hunger) to push a Ravenous Hero into berserk state! */
+  starveHero(heroId: ZombieClass): boolean {
+    const hero = this.state.heroes[heroId];
+    if (!hero || !hero.unlocked || hero.hunger <= 10) return false;
+    hero.hunger = Math.max(0, hero.hunger - 35);
+    this.persist();
+    this.notify();
+    return true;
+  }
+
+  /** Upgrade an individual Hero Zombie from Lv 1 → 2 → 3 using Supplies & Mutagen. */
+  upgradeHero(heroId: ZombieClass): boolean {
+    const hero = this.state.heroes[heroId];
+    if (!hero || !hero.unlocked || hero.level >= 3) return false;
+    const spec = ZOMBIE_CLASSES[heroId];
+    const tierIdx = hero.level === 1 ? 0 : 1;
+    const supCost = spec.upgradeCostSupplies[tierIdx];
+    const mutCost = spec.upgradeCostMutagen[tierIdx];
+    if (this.state.supplies < supCost || this.state.mutagen < mutCost) return false;
+    this.state.supplies -= supCost;
+    this.state.mutagen -= mutCost;
+    hero.level = (hero.level + 1) as 2 | 3;
+    this.persist();
+    this.notify();
+    return true;
+  }
+
+  /** Unlock the Tyrant "RAVENOUS" mutation on a Hero so starving makes them faster & deadlier! */
+  unlockHeroRavenous(heroId: ZombieClass): boolean {
+    const hero = this.state.heroes[heroId];
+    if (!hero || !hero.unlocked || hero.ravenousUnlocked) return false;
+    const spec = ZOMBIE_CLASSES[heroId];
+    if (this.state.mutagen < spec.ravenousMutagenCost) return false;
+    this.state.mutagen -= spec.ravenousMutagenCost;
+    hero.ravenousUnlocked = true;
+    this.persist();
+    this.notify();
+    return true;
+  }
+
+  /** Rename a Hero Zombie's callsign for personal attachment. */
+  renameHero(heroId: ZombieClass, callsign: string): boolean {
+    const hero = this.state.heroes[heroId];
+    if (!hero || !hero.unlocked) return false;
+    const clean = callsign.trim().toUpperCase().slice(0, 12);
+    if (!clean) return false;
+    hero.callsign = clean;
+    this.persist();
+    this.notify();
+    return true;
+  }
+
+  /** Legacy shim kept for compatibility: evolves/unlocks a hero class with Mutagen. */
+  evolveNormie(targetClass: ZombieClass): boolean {
+    const hero = this.state.heroes[targetClass];
+    const spec = ZOMBIE_CLASSES[targetClass];
+    if (!hero || !spec) return false;
+    if (hero.unlocked) return this.upgradeHero(targetClass);
+    if (this.state.mutagen < spec.evolveMutagenCost) return false;
+    this.state.mutagen -= spec.evolveMutagenCost;
+    hero.unlocked = true;
+    hero.hunger = 90;
+    this.state.roster = deriveRosterFromHeroes(this.state.heroes);
+    this.persist();
+    this.notify();
+    return true;
+  }
+
+  dismissZombie(_zClass: ZombieClass): boolean {
+    // Heroes are permanent specialists in the 5-Hero Pack (toggle selection instead of dismissing).
+    return false;
   }
 
   canBuyUpgrade(upgradeId: string): { ok: boolean; reason?: string } {
     const spec = ALPHA_UPGRADES.find((u) => u.id === upgradeId);
-    if (!spec) {
-      return { ok: false, reason: 'Missing.' };
-    }
-    if (this.state.upgrades.includes(upgradeId)) {
-      return { ok: false, reason: 'Owned.' };
-    }
+    if (!spec) return { ok: false, reason: 'Missing.' };
+    if (this.state.upgrades.includes(upgradeId)) return { ok: false, reason: 'Owned.' };
     if (spec.requiresStrongholdId && !this.state.records[spec.requiresStrongholdId]?.cleared) {
       const reqLevel = getLevelById(spec.requiresStrongholdId);
       return {
@@ -413,12 +569,8 @@ export class SaveStore {
         reason: `Clear ${reqLevel ? reqLevel.shortName : spec.requiresStrongholdId}.`,
       };
     }
-    if (this.state.supplies < spec.supplyCost) {
-      return { ok: false, reason: `Need ${spec.supplyCost} SUP.` };
-    }
-    if (this.state.mutagen < spec.mutagenCost) {
-      return { ok: false, reason: `Need ${spec.mutagenCost} MUT.` };
-    }
+    if (this.state.supplies < spec.supplyCost) return { ok: false, reason: `Need ${spec.supplyCost} SUP.` };
+    if (this.state.mutagen < spec.mutagenCost) return { ok: false, reason: `Need ${spec.mutagenCost} MUT.` };
     return { ok: true };
   }
 
@@ -480,16 +632,27 @@ export class SaveStore {
     const soloRun = deployedTotal === 0;
     const zombiesLost = Math.max(0, deployedTotal - survivingTotal);
 
-    const gainedCrawlers = Math.max(0, Math.floor(crawlersCreatedFromBlast));
-    const gainedNormies = Math.max(0, Math.floor(humansBitten) - gainedCrawlers);
+    // Biting humans feeds your deployed Heroes AND banks Fresh Meat (bioFeed) for Haven Lair!
+    const bioFeedGained = Math.max(0, Math.floor(humansBitten));
+    this.state.bioFeed = Math.min(25, this.state.bioFeed + bioFeedGained);
 
-    const nextRoster = createZeroHorde();
+    // Apply post-raid hunger dynamics:
+    // - Deployed Heroes burn -32 hunger, offset by +18 per human Cole bit during the raid!
+    // - Knocked-out Heroes (or detonated Boomer) lose extra stamina (-14 hunger) but recover back at Haven.
+    // - Benched unlocked Heroes slowly digest (-10 hunger), encouraging smart roster rotation!
     for (const cls of ZOMBIE_CLASS_ORDER) {
-      const undeployed = Math.max(0, this.state.roster[cls] - deployed[cls]);
-      nextRoster[cls] = undeployed + surviving[cls];
+      const hero = this.state.heroes[cls];
+      if (!hero.unlocked) continue;
+      if (deployed[cls] > 0) {
+        const fedFromBites = Math.min(55, humansBitten * 18);
+        const koPenalty = surviving[cls] < deployed[cls] ? 14 : 0;
+        hero.hunger = Math.max(0, Math.min(100, hero.hunger - 32 - koPenalty + fedFromBites));
+        if (victory) hero.raidsCompleted += 1;
+        hero.kills += Math.max(0, Math.floor(params.heroKills?.[cls] ?? 0));
+      } else {
+        hero.hunger = Math.max(0, hero.hunger - 10);
+      }
     }
-    nextRoster.normie += gainedNormies;
-    nextRoster.crawler += gainedCrawlers;
 
     const existingRecord = this.state.records[level.id];
     const wasClearedBefore = Boolean(existingRecord?.cleared);
@@ -501,26 +664,14 @@ export class SaveStore {
       const replayScale = !level.isStragglerHunt && wasClearedBefore ? 0.5 : 1;
       const baseSupplies = Math.round(level.rewardSupplies * replayScale);
       suppliesEarned = (soloRun ? Math.round(baseSupplies * 1.25) : baseSupplies) + bonusSuppliesLooted;
-      mutagenEarned = Math.round(level.rewardMutagen * replayScale);
+      mutagenEarned = Math.round(level.rewardMutagen * replayScale) + Math.min(18, humansBitten * 3);
     } else if (retreated) {
       suppliesEarned = Math.min(20, humansBitten * 4 + humansShot * 2) + bonusSuppliesLooted;
-      mutagenEarned = Math.min(10, humansBitten * 2);
+      mutagenEarned = Math.min(12, humansBitten * 3);
     }
 
-    let nextSupplies = this.state.supplies + suppliesEarned;
+    const nextSupplies = this.state.supplies + suppliesEarned;
     const nextMutagen = this.state.mutagen + mutagenEarned;
-
-    // Horde Upkeep deduction: unfed Normies wander off if Supplies run dry
-    let unfedLost = 0;
-    let currentUpkeep = this.getRosterUpkeep(nextRoster);
-    while (nextSupplies < currentUpkeep && nextRoster.normie > 0) {
-      nextRoster.normie -= 1;
-      unfedLost += 1;
-      currentUpkeep = this.getRosterUpkeep(nextRoster);
-    }
-
-    const upkeepPaid = Math.min(nextSupplies, currentUpkeep);
-    nextSupplies = Math.max(0, nextSupplies - upkeepPaid);
 
     // Grade & Badges
     let grade: 'S' | 'A' | 'B' | 'C' = 'C';
@@ -545,14 +696,16 @@ export class SaveStore {
       if (!soloRun && zombiesLost === 0) badges.push('ZERO LOSSES');
       if (!alarmTriggered) badges.push('NO ALARM');
       if (!spottedDuringScout) badges.push('UNSEEN');
-      if (gainedCrawlers > 0) badges.push('BLAST CRAWLER');
+      if (bioFeedGained >= 3) badges.push('PACK FED');
+      if (ZOMBIE_CLASS_ORDER.some((c) => deployed[c] > 0 && getHeroMood(this.state.heroes[c]) === 'ravenous')) {
+        badges.push('TYRANT RAVENOUS');
+      }
       if (bonusSuppliesLooted > 0) badges.push('LOOTED');
       if (nemesisBitten) badges.push('NEMESIS TURNED');
     } else if (retreated) {
       badges.push('RETREAT');
     }
 
-    // Update stronghold record
     if (victory) {
       const prev = this.state.records[level.id];
       const prevRank = prev?.bestGrade ? GRADE_RANK[prev.bestGrade] : 0;
@@ -569,35 +722,78 @@ export class SaveStore {
       };
     }
 
-    // Progressive Feature Unlocks — each mechanic earned gradually!
+    // Progressive Feature & 5-Hero Specialist Unlocks!
     let newlyUnlockedFeature: string | undefined;
     let newlyUnlockedWeapon: WeaponId | undefined;
+    let unlockedHeroClass: ZombieClass | undefined;
+
     if (victory) {
-      if (level.id === 'r0_escape_pen' && !this.state.unlockedFeatures.lairHub) {
-        this.state.unlockedFeatures.bite = true;
-        this.state.unlockedFeatures.lure = true;
-        this.state.unlockedFeatures.lairHub = true;
-        newlyUnlockedFeature = 'HAVEN LAIR & THROW STONE (LURE)';
-      } else if (level.id === 'r1_s1_oakridge' && !this.state.unlockedFeatures.blueprintDrops) {
-        this.state.unlockedFeatures.scan = true;
-        this.state.unlockedFeatures.radar = true;
-        this.state.unlockedFeatures.blueprintDrops = true;
-        newlyUnlockedFeature = 'TACTICAL SCAN, RADAR & 360° HORDE DROPS';
-      } else if (level.id === 'r1_s2_strip_mall' && !this.state.unlockedFeatures.mutagenBench) {
-        this.state.unlockedFeatures.mutagenBench = true;
-        this.state.unlockedFeatures.explosives = true;
-        this.state.c4Stock = Math.max(this.state.c4Stock, 2);
-        newlyUnlockedFeature = 'MUTAGEN EVOLUTIONS & C4 EXPLOSIVES';
-      } else if (level.id === 'r1_s3_pinecrest_hoa' && !this.state.unlockedFeatures.firearms) {
-        this.state.unlockedFeatures.firearms = true;
-        if (!this.state.unlockedWeapons.includes('pistol')) {
-          this.state.unlockedWeapons.push('pistol');
-          this.state.equippedWeapon = 'pistol';
-          newlyUnlockedWeapon = 'pistol';
+      if (level.id === 'r0_escape_pen') {
+        if (!this.state.unlockedFeatures.lairHub) {
+          this.state.unlockedFeatures.bite = true;
+          this.state.unlockedFeatures.lure = true;
+          this.state.unlockedFeatures.lairHub = true;
+          newlyUnlockedFeature = 'HAVEN LAIR, THROW STONE (LURE) & HERO: HOUND';
         }
-        newlyUnlockedFeature = 'SUPPRESSED .22 PISTOL & SECTOR 2';
-      } else if (level.id === 'r2_s4_substation' && !wasClearedBefore) {
-        newlyUnlockedFeature = 'TRENCH PUMP SHOTGUN BLUEPRINT';
+        if (!this.state.heroes.normie.unlocked) {
+          this.state.heroes.normie.unlocked = true;
+          this.state.heroes.normie.hunger = 95;
+          unlockedHeroClass = 'normie';
+          if (this.state.selectedHeroes.length < MAX_HERO_DEPLOY_SOLO) {
+            this.state.selectedHeroes.push('normie');
+          }
+        }
+      } else if (level.id === 'r1_s1_oakridge') {
+        if (!this.state.unlockedFeatures.blueprintDrops) {
+          this.state.unlockedFeatures.scan = true;
+          this.state.unlockedFeatures.radar = true;
+          this.state.unlockedFeatures.blueprintDrops = true;
+          newlyUnlockedFeature = 'SCAN, RADAR, 2-HERO DROPS & HERO: VENT (CRAWLER)';
+        }
+        if (!this.state.heroes.crawler.unlocked) {
+          this.state.heroes.crawler.unlocked = true;
+          this.state.heroes.crawler.hunger = 95;
+          unlockedHeroClass = 'crawler';
+          if (this.state.selectedHeroes.length < MAX_HERO_DEPLOY_SOLO) {
+            this.state.selectedHeroes.push('crawler');
+          }
+        }
+      } else if (level.id === 'r1_s2_strip_mall') {
+        if (!this.state.unlockedFeatures.mutagenBench) {
+          this.state.unlockedFeatures.mutagenBench = true;
+          this.state.unlockedFeatures.explosives = true;
+          this.state.c4Stock = Math.max(this.state.c4Stock, 2);
+          newlyUnlockedFeature = 'HERO LAB, C4 & HERO: TWITCH (SABOTEUR)';
+        }
+        if (!this.state.heroes.skittish.unlocked) {
+          this.state.heroes.skittish.unlocked = true;
+          this.state.heroes.skittish.hunger = 95;
+          unlockedHeroClass = 'skittish';
+        }
+      } else if (level.id === 'r1_s3_pinecrest_hoa') {
+        if (!this.state.unlockedFeatures.firearms) {
+          this.state.unlockedFeatures.firearms = true;
+          if (!this.state.unlockedWeapons.includes('pistol')) {
+            this.state.unlockedWeapons.push('pistol');
+            this.state.equippedWeapon = 'pistol';
+            newlyUnlockedWeapon = 'pistol';
+          }
+          newlyUnlockedFeature = 'SUPPRESSED .22 PISTOL & HERO: BRUCE (BREACHER)';
+        }
+        if (!this.state.heroes.brute.unlocked) {
+          this.state.heroes.brute.unlocked = true;
+          this.state.heroes.brute.hunger = 95;
+          unlockedHeroClass = 'brute';
+        }
+      } else if (level.id === 'r2_s4_substation') {
+        if (!this.state.heroes.kamikaze.unlocked) {
+          this.state.heroes.kamikaze.unlocked = true;
+          this.state.heroes.kamikaze.hunger = 95;
+          unlockedHeroClass = 'kamikaze';
+        }
+        if (!wasClearedBefore) {
+          newlyUnlockedFeature = 'TRENCH SHOTGUN & HERO: BOOMER (KAMIKAZE)';
+        }
       }
     }
 
@@ -610,17 +806,13 @@ export class SaveStore {
     }
 
     if (level.nemesisId === 'dale') {
-      if (nemesisBitten) {
-        this.state.adaptation.daleStatus = 'bitten';
-      } else if ((nemesisEscaped || victory) && this.state.adaptation.daleStatus !== 'bitten') {
+      if (nemesisBitten) this.state.adaptation.daleStatus = 'bitten';
+      else if ((nemesisEscaped || victory) && this.state.adaptation.daleStatus !== 'bitten') {
         this.state.adaptation.daleStatus = 'escaped';
       }
     } else if (level.nemesisId === 'mara') {
-      if (nemesisBitten || victory) {
-        this.state.adaptation.maraStatus = 'bitten';
-      } else if (this.state.adaptation.maraStatus === 'unmet') {
-        this.state.adaptation.maraStatus = 'active';
-      }
+      if (nemesisBitten || victory) this.state.adaptation.maraStatus = 'bitten';
+      else if (this.state.adaptation.maraStatus === 'unmet') this.state.adaptation.maraStatus = 'active';
     }
 
     if (
@@ -633,7 +825,6 @@ export class SaveStore {
 
     this.state.adaptation.activeCounters = computeActiveCounters(this.state.adaptation);
 
-    // Check newly unlocked firearm blueprint (if not already directly awarded above)
     if (victory && !wasClearedBefore && !newlyUnlockedWeapon) {
       const unlockedSpec = ALPHA_UPGRADES.find(
         (u) => u.requiresStrongholdId === level.id && u.unlocksWeapon
@@ -643,7 +834,6 @@ export class SaveStore {
       }
     }
 
-    // Only auto-restock C4 after victory once explosives are unlocked!
     if (victory && this.state.unlockedFeatures.explosives) {
       const minC4 = this.state.upgrades.includes('c4_satchel') ? 3 : 1;
       if (this.state.c4Stock < minC4) {
@@ -664,7 +854,7 @@ export class SaveStore {
       ? level.radioAftermath
       : `${level.shortName.toUpperCase()}: Perimeter contact repelled. Alarms tightened.`;
 
-    this.state.roster = nextRoster;
+    this.state.roster = deriveRosterFromHeroes(this.state.heroes);
     this.state.supplies = nextSupplies;
     this.state.mutagen = nextMutagen;
     this.state.lastRadioTicker = radioHeadline;
@@ -681,18 +871,20 @@ export class SaveStore {
       humansBitten,
       civiliansTurned,
       humansShot,
-      crawlersCreatedFromBlast: gainedCrawlers,
+      crawlersCreatedFromBlast: Math.max(0, Math.floor(crawlersCreatedFromBlast)),
       zombiesLost,
       survivingSquad: surviving,
-      gainedNormies,
-      gainedCrawlers,
+      gainedNormies: 0,
+      gainedCrawlers: 0,
+      bioFeedGained,
+      unlockedHeroClass,
       bonusSuppliesLooted,
       spottedDuringScout,
       alarmTriggered,
       suppliesEarned,
       mutagenEarned,
-      upkeepPaid,
-      unfedLost,
+      upkeepPaid: 0,
+      unfedLost: 0,
       grade,
       badges,
       alphaDebrief,

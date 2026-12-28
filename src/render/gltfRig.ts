@@ -53,7 +53,7 @@ export interface RigVisualSpec {
   isLegless?: boolean;
   isZombie?: boolean;
   hunchRad?: number;
-  accessory?: 'rucksack' | 'pauldrons' | 'rifle' | 'shotgun' | 'none';
+  accessory?: 'rucksack' | 'pauldrons' | 'rifle' | 'shotgun' | 'volatile_tank' | 'saboteur_pack' | 'none';
 }
 
 function pickSoldierClip(clips: THREE.AnimationClip[], state: RigAnimState, speed: number): THREE.AnimationClip | null {
@@ -210,6 +210,36 @@ export function wrapWithRiggedGLB(fallback: AnimatedRig, spec: RigVisualSpec): A
       heldBarrel.position.set(0.26 * spec.scaleX, 1.18 * spec.scaleY, 0.36 * spec.scaleZ);
       heldBarrel.castShadow = true;
       wrapper.add(heldBarrel);
+    } else if (spec.accessory === 'volatile_tank') {
+      const tankMat = new THREE.MeshStandardMaterial({
+        color: 0xdc2626,
+        emissive: 0xef4444,
+        emissiveIntensity: 1.45,
+        roughness: 0.32,
+        metalness: 0.25,
+      });
+      const capMat = new THREE.MeshStandardMaterial({ color: 0x1e242c, roughness: 0.5, metalness: 0.7 });
+      const cylGeo = new THREE.CylinderGeometry(0.12, 0.13, 0.44, 10);
+      const tL = new THREE.Mesh(cylGeo, tankMat);
+      tL.position.set(-0.11 * spec.scaleX, 1.24 * spec.scaleY, -0.22 * spec.scaleZ);
+      const tR = new THREE.Mesh(cylGeo, tankMat);
+      tR.position.set(0.11 * spec.scaleX, 1.24 * spec.scaleY, -0.22 * spec.scaleZ);
+      const band = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.08, 0.26), capMat);
+      band.position.set(0, 1.24 * spec.scaleY, -0.2 * spec.scaleZ);
+      wrapper.add(tL, tR, band);
+    } else if (spec.accessory === 'saboteur_pack') {
+      const packMat = new THREE.MeshStandardMaterial({ color: 0x2a243d, roughness: 0.75, metalness: 0.2 });
+      const glowMat = new THREE.MeshStandardMaterial({
+        color: 0xa78bfa,
+        emissive: 0x8b5cf6,
+        emissiveIntensity: 1.5,
+        roughness: 0.25,
+      });
+      const pack = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.32, 0.15), packMat);
+      pack.position.set(0, 1.16 * spec.scaleY, -0.2 * spec.scaleZ);
+      const node = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.06, 0.05), glowMat);
+      node.position.set(0, 1.24 * spec.scaleY, -0.28 * spec.scaleZ);
+      wrapper.add(pack, node);
     }
 
     // Hide procedural fallback body meshes, keep floating health bars & flashlight origin
@@ -398,6 +428,20 @@ export function getAlphaZRigSpec(): RigVisualSpec {
   };
 }
 
+export function getCoopPartnerRigSpec(): RigVisualSpec {
+  return {
+    scaleX: 1.0,
+    scaleY: 1.0,
+    scaleZ: 1.0,
+    bodyTintHex: 0x3b6376,
+    bodyTintStrength: 0.78,
+    visorHex: 0x38bdf8,
+    visorEmissiveIntensity: 1.8,
+    isZombie: false,
+    accessory: 'rucksack',
+  };
+}
+
 export function getZombieRigSpec(zClass: ZombieClass): RigVisualSpec {
   if (zClass === 'brute') {
     return {
@@ -424,6 +468,34 @@ export function getZombieRigSpec(zClass: ZombieClass): RigVisualSpec {
       visorEmissiveIntensity: 1.3,
       isLegless: true,
       isZombie: true,
+    };
+  }
+  if (zClass === 'skittish') {
+    return {
+      scaleX: 0.86,
+      scaleY: 0.88,
+      scaleZ: 0.86,
+      bodyTintHex: 0x453b66,
+      bodyTintStrength: 0.84,
+      visorHex: 0xa78bfa,
+      visorEmissiveIntensity: 1.55,
+      isZombie: true,
+      hunchRad: 0.44,
+      accessory: 'saboteur_pack',
+    };
+  }
+  if (zClass === 'kamikaze') {
+    return {
+      scaleX: 1.12,
+      scaleY: 1.02,
+      scaleZ: 1.12,
+      bodyTintHex: 0x7a2b2b,
+      bodyTintStrength: 0.85,
+      visorHex: 0xef4444,
+      visorEmissiveIntensity: 1.9,
+      isZombie: true,
+      hunchRad: 0.34,
+      accessory: 'volatile_tank',
     };
   }
   return {

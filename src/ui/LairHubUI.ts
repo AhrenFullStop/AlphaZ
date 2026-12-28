@@ -1,3 +1,10 @@
+import {
+  MAX_HERO_DEPLOY_SOLO,
+  ZOMBIE_CLASSES,
+  ZOMBIE_CLASS_ORDER,
+  getHeroEffectiveStats,
+  getHeroMoodMeta,
+} from '../data/classes';
 import type {
   AlphaUpgradeSpec,
   HordeCounts,
@@ -14,15 +21,25 @@ export interface LairHubCallbacks {
   onBackToMenu: () => void;
   onTabChange?: (tab: LairTab) => void;
   onLaunchMission: (levelId: string, squad: HordeCounts) => void;
-  onEvolveZombie: (targetClass: 'crawler' | 'brute') => void;
+  onToggleHero: (zClass: ZombieClass) => void;
+  onClearSelectedHeroes: () => void;
+  onFeedHero: (zClass: ZombieClass) => void;
+  onStarveHero: (zClass: ZombieClass) => void;
+  onUpgradeHero: (zClass: ZombieClass) => void;
+  onUnlockRavenous: (zClass: ZombieClass) => void;
   onBuyUpgrade: (upgradeId: string) => void;
   onEquipWeapon: (weaponId: WeaponId) => void;
-  onDismissZombie: (zombieClass: ZombieClass) => void;
   onBuyC4?: () => void;
+  onOpenCoop?: () => void;
 }
 
-const ALL_CLASSES: ZombieClass[] = ['normie', 'crawler', 'brute'];
-const EVOLVABLE_CLASSES: Array<'crawler' | 'brute'> = ['crawler', 'brute'];
+const UNLOCK_LABELS: Record<ZombieClass, string> = {
+  normie: 'ESCAPE BLOCK B',
+  crawler: 'CLEAR OAKRIDGE',
+  skittish: 'CLEAR STRIP MALL',
+  brute: 'CLEAR PINECREST',
+  kamikaze: 'CLEAR SUBSTATION',
+};
 
 function esc(text: string): string {
   return text
@@ -44,8 +61,6 @@ export class LairHubUI {
 
   private activeTab: LairTab = 'war_table';
   private selectedLevelId: string | null = null;
-  private selectedSquad: HordeCounts = { normie: 0, crawler: 0, brute: 0 };
-  private squadInitialized = false;
   private visible = false;
 
   constructor(container: HTMLElement, callbacks: LairHubCallbacks) {
@@ -86,13 +101,6 @@ export class LairHubUI {
       this.selectedLevelId = (nextUncleared ?? visibleLevels[0])?.id ?? null;
     }
 
-    if (!this.squadInitialized) {
-      this.selectedSquad = { ...save.roster };
-      this.squadInitialized = true;
-    } else {
-      this.clampSquadToRoster();
-    }
-
     this.render();
     this.root.classList.remove('az-hidden');
   }
@@ -100,7 +108,6 @@ export class LairHubUI {
   public refresh(save: SaveState): void {
     this.save = save;
     this.activeTab = this.sanitizeTab(this.activeTab);
-    this.clampSquadToRoster();
     const visibleLevels = this.getVisibleLevels();
     if (!this.selectedLevelId || !visibleLevels.some((l) => l.id === this.selectedLevelId)) {
       this.selectedLevelId = visibleLevels[0]?.id ?? null;
@@ -132,16 +139,9 @@ export class LairHubUI {
     if (tab === 'mutagen_bench' && !this.save.unlockedFeatures.lairHub) {
       return 'war_table';
     }
-    if (tab === 'roster' && this.totalOf(this.save.roster) <= 0) {
-      return 'war_table';
-    }
     return tab;
   }
 
-  /**
-   * Organic valley progression: show cleared nodes + the next frontier node,
-   * and show Straggler Hunts once Mission 1 (Outpost Zero) is cleared.
-   */
   private getVisibleLevels(): LevelDef[] {
     if (!this.save) return [];
     const records = this.save.records;
@@ -164,26 +164,20 @@ export class LairHubUI {
     });
   }
 
-  private clampSquadToRoster(): void {
-    if (!this.save) return;
-    for (const cls of ALL_CLASSES) {
-      this.selectedSquad[cls] = Math.max(
-        0,
-        Math.min(this.save.roster[cls], this.selectedSquad[cls])
-      );
-    }
+  private unlockedHeroClasses(): ZombieClass[] {
+    if (!this.save) return [];
+    return ZOMBIE_CLASS_ORDER.filter((cls) => Boolean(this.save?.heroes?.[cls]?.unlocked));
   }
 
-  private totalOf(counts: HordeCounts): number {
-    return counts.normie + counts.crawler + counts.brute;
-  }
-
-  private upkeepOf(counts: HordeCounts): number {
-    let sum = 0;
-    for (const cls of ALL_CLASSES) {
-      sum += counts[cls] * (this.specMap.get(cls)?.upkeep ?? 1);
+  private buildSelectedSquadCounts(): HordeCounts {
+    const counts: HordeCounts = { normie: 0, crawler: 0, skittish: 0, brute: 0, kamikaze: 0 };
+    if (!this.save) return counts;
+    for (const cls of this.save.selectedHeroes.slice(0, MAX_HERO_DEPLOY_SOLO)) {
+      if (this.save.heroes[cls]?.unlocked) {
+        counts[cls] = 1;
+      }
     }
-    return sum;
+    return counts;
   }
 
   private colorOf(cls: ZombieClass): string {
@@ -194,92 +188,82 @@ export class LairHubUI {
     return this.specMap.get(cls)?.name ?? CLASS_NAME[cls];
   }
 
-  private tagOf(cls: ZombieClass): string {
-    return this.specMap.get(cls)?.shortTag ?? CLASS_TAG[cls];
-  }
-
   private render(): void {
     if (!this.save) return;
 
-    const totalHorde = this.totalOf(this.save.roster);
-    const totalUpkeep = this.upkeepOf(this.save.roster);
-    const overCap = totalUpkeep > this.save.supplies;
-    const benchUnlocked = this.save.unlockedFeatures.lairHub || this.save.unlockedFeatures.mutagenBench;
-    const showHordeTab = totalHorde > 0;
+    const unlockedHeroes = this.unlockedHeroClasses();
+    const benchUnlocked =
+      this.save.unlockedFeatures.lairHub || this.save.unlockedFeatures.mutagenBench;
     const showC4 = this.save.unlockedFeatures.explosives || this.save.c4Stock > 0;
     const clearedCount = Object.values(this.save.records).filter((r) => r?.cleared).length;
-    const playerRank = clearedCount === 0 ? 0 : Math.min(6, clearedCount + Math.floor(this.save.upgrades.length / 2));
+    const playerRank =
+      clearedCount === 0 ? 0 : Math.min(6, clearedCount + Math.floor(this.save.upgrades.length / 2));
 
     this.root.innerHTML = `
       <header class="az-plate az-lair-topbar">
         <div class="az-res-strip">
-          <button type="button" class="az-btn az-btn-sm az-btn-ghost" data-action="back-menu" aria-label="Menu" style="padding:0;width:36px;">
-            ${iconSvg('menu', 17)}
+          <button type="button" class="az-btn az-btn-sm az-btn-ghost" data-action="back-menu" aria-label="Menu" style="padding:0;width:34px;">
+            ${iconSvg('menu', 16)}
           </button>
           <div class="az-res-pill az-rank-pill" title="Strain Rank">
-            <span class="az-mono">RANK ${playerRank}</span>
+            <span class="az-mono">R${playerRank}</span>
           </div>
           <div class="az-res-pill" title="Supplies">
-            <span style="color:var(--az-brass);display:flex;">${iconSvg('crate', 15)}</span>
+            <span style="color:var(--az-brass);display:flex;">${iconSvg('crate', 14)}</span>
             <span class="az-mono">${this.save.supplies}</span>
           </div>
           <div class="az-res-pill" title="Mutagen">
-            <span style="color:var(--az-emerald);display:flex;">${iconSvg('flask', 15)}</span>
+            <span style="color:var(--az-emerald);display:flex;">${iconSvg('flask', 14)}</span>
             <span class="az-mono">${this.save.mutagen}</span>
+          </div>
+          <div class="az-res-pill" title="Fresh Meat (Feed Heroes)">
+            <span style="color:#f87171;display:flex;">${iconSvg('meat', 14)}</span>
+            <span class="az-mono">${this.save.bioFeed}</span>
           </div>
           ${
             showC4
               ? `<div class="az-res-pill" title="C4 Charges">
-                  <span style="color:var(--az-orange);display:flex;">${iconSvg('c4', 15)}</span>
+                  <span style="color:var(--az-orange);display:flex;">${iconSvg('c4', 14)}</span>
                   <span class="az-mono">${this.save.c4Stock}</span>
                 </div>`
               : ''
           }
-          <div class="az-res-pill ${overCap ? 'az-warn' : ''}" title="Horde &amp; Upkeep">
-            <span style="color:var(--az-ink-dim);display:flex;">${iconSvg('horde', 15)}</span>
-            <span class="az-mono">${totalHorde}</span>
-            ${
-              totalHorde > 0
-                ? `<span class="az-mono" style="font-size:10px;opacity:0.78;">-${totalUpkeep}/raid</span>`
-                : ''
-            }
-          </div>
         </div>
 
         <nav class="az-lair-tabs">
           <button type="button" class="az-tab-btn ${this.activeTab === 'war_table' ? 'az-active' : ''}" data-tab="war_table">
-            ${iconSvg('map', 15)}
+            ${iconSvg('map', 14)}
             <span>MAP</span>
+          </button>
+          <button type="button" class="az-tab-btn ${this.activeTab === 'roster' ? 'az-active' : ''}" data-tab="roster">
+            ${iconSvg('horde', 14)}
+            <span>PACK ${unlockedHeroes.length}/5</span>
           </button>
           ${
             benchUnlocked
               ? `<button type="button" class="az-tab-btn ${this.activeTab === 'mutagen_bench' ? 'az-active' : ''}" data-tab="mutagen_bench">
-                  ${iconSvg('bench', 15)}
+                  ${iconSvg('bench', 14)}
                   <span>MARKET</span>
                 </button>`
               : ''
           }
-          ${
-            showHordeTab
-              ? `<button type="button" class="az-tab-btn ${this.activeTab === 'roster' ? 'az-active' : ''}" data-tab="roster">
-                  ${iconSvg('horde', 15)}
-                  <span>HORDE</span>
-                </button>`
-              : ''
-          }
+          <button type="button" class="az-tab-btn az-tab-coop" data-action="open-coop" title="2-Player Co-Op + Squad Radio">
+            ${iconSvg('coop', 14)}
+            <span>CO-OP</span>
+          </button>
         </nav>
       </header>
 
       <main class="az-lair-main">
         ${this.activeTab === 'war_table' ? this.renderWarTable() : ''}
         ${this.activeTab === 'mutagen_bench' ? this.renderMutagenBench() : ''}
-        ${this.activeTab === 'roster' ? this.renderHordeTab() : ''}
+        ${this.activeTab === 'roster' ? this.renderPackTab() : ''}
       </main>
 
       ${
         this.save.lastRadioTicker
           ? `<footer class="az-radio-bar">
-              <span style="color:var(--az-brass);display:flex;">${iconSvg('radio', 14)}</span>
+              <span style="color:var(--az-brass);display:flex;">${iconSvg('radio', 13)}</span>
               <span class="az-radio-text">${esc(this.save.lastRadioTicker)}</span>
             </footer>`
           : ''
@@ -301,7 +285,6 @@ export class LairHubUI {
       .sort((a, b) => a.order - b.order);
     const unlockedHunts = visibleLevels.filter((l) => Boolean(l.isStragglerHunt));
 
-    // Radial territory glow behind every stronghold (hostile crimson vs liberated emerald)
     const territoryGlows = allStrongholds
       .map((lvl) => {
         const cleared = Boolean(this.save?.records[lvl.id]?.cleared);
@@ -315,7 +298,6 @@ export class LairHubUI {
       })
       .join('');
 
-    // Color-coded progression route lines 1 -> 6
     const routeSegments = allStrongholds
       .slice(0, -1)
       .map((fromLvl, idx) => {
@@ -403,7 +385,6 @@ export class LairHubUI {
     return `
       <div class="az-wartable-map">
         <svg class="az-wartable-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-          <!-- Coordinate Grid -->
           <g stroke="rgba(148,163,184,0.08)" stroke-width="0.25">
             <line x1="20" y1="0" x2="20" y2="100" />
             <line x1="40" y1="0" x2="40" y2="100" />
@@ -413,7 +394,6 @@ export class LairHubUI {
             <line x1="0" y1="50" x2="100" y2="50" />
             <line x1="0" y1="75" x2="100" y2="75" />
           </g>
-          <!-- Topographic Ridge & Quarry Contours -->
           <g fill="none" stroke="rgba(226,232,240,0.08)" stroke-width="0.35">
             <ellipse cx="17" cy="24" rx="16" ry="11" />
             <ellipse cx="17" cy="24" rx="10" ry="6.5" />
@@ -421,18 +401,14 @@ export class LairHubUI {
             <ellipse cx="82" cy="54" rx="9" ry="7.5" />
             <ellipse cx="52" cy="18" rx="18" ry="8" />
           </g>
-          <!-- Winding Valley River -->
           <path d="M 38 100 Q 43 76 50 56 T 60 18 Q 62 8 64 0" fill="none" stroke="rgba(14,76,94,0.52)" stroke-width="4.2" stroke-linecap="round" />
           <path d="M 38 100 Q 43 76 50 56 T 60 18 Q 62 8 64 0" fill="none" stroke="rgba(56,189,248,0.22)" stroke-width="0.8" />
-          <!-- Highway 9 / Quarry / Canal Roads -->
           <g fill="none" stroke="rgba(251,191,36,0.16)" stroke-linecap="round">
             <path d="M 0 86 Q 22 72 34 52 T 66 20 L 100 10" stroke-width="1.2" />
             <path d="M 24 62 Q 46 66 78 52 L 100 50" stroke-width="0.7" />
             <path d="M 21 24 Q 44 26 70 22" stroke-width="0.65" stroke-dasharray="1.8 1.2" />
           </g>
-          <!-- Quarantine Fence separating SEC-1 & SEC-2 -->
           <path d="M 46 0 Q 44 36 47 64 T 49 100" fill="none" stroke="rgba(239,68,68,0.38)" stroke-width="0.55" stroke-dasharray="2.4 1.8" />
-          <!-- Stronghold Territory Tints & Routes -->
           ${territoryGlows}
           ${routeSegments}
         </svg>
@@ -464,10 +440,12 @@ export class LairHubUI {
   private renderTargetCard(level: LevelDef): string {
     if (!this.save) return '';
     const rec = this.save.records[level.id];
-    const totalOwned = this.totalOf(this.save.roster);
-    const forceSolo = Boolean(level.forceSoloStart) || totalOwned === 0;
-    const deployTotal = forceSolo ? 0 : this.totalOf(this.selectedSquad);
-    const isSolo = deployTotal === 0;
+    const unlockedHeroes = this.unlockedHeroClasses();
+    const forceSolo = Boolean(level.forceSoloStart) || unlockedHeroes.length === 0;
+    const selectedList = forceSolo
+      ? []
+      : this.save.selectedHeroes.filter((c) => this.save?.heroes[c]?.unlocked).slice(0, MAX_HERO_DEPLOY_SOLO);
+    const isSolo = selectedList.length === 0;
     const counters = this.save.adaptation.activeCounters;
     const nemesisName =
       level.nemesisId === 'dale' ? 'DALE' : level.nemesisId === 'mara' ? 'MARA' : null;
@@ -476,47 +454,53 @@ export class LairHubUI {
     const bldgCount = level.buildings.length;
     const alarmCount = level.obstacles.filter((o) => o.kind === 'alarm_post').length;
 
-    const deployCells = ALL_CLASSES.map((cls) => {
-      const owned = this.save?.roster[cls] ?? 0;
-      const chosen = forceSolo ? 0 : this.selectedSquad[cls];
-      const color = this.colorOf(cls);
-      return `
-        <div class="az-deploy-cell" style="border-top:2px solid ${color};">
-          <span style="color:${color};display:flex;">${classIcon(cls, 20)}</span>
-          <span class="az-mono" style="font-size:11px;font-weight:800;">${chosen}/${owned}</span>
-          <div class="az-mini-step">
-            <button type="button" data-sq-dec="${cls}" ${chosen <= 0 || forceSolo ? 'disabled' : ''}>−</button>
-            <button type="button" data-sq-inc="${cls}" ${chosen >= owned || forceSolo ? 'disabled' : ''}>+</button>
-          </div>
-        </div>
-      `;
-    }).join('');
+    const heroPickChips = unlockedHeroes
+      .map((cls) => {
+        const hero = this.save!.heroes[cls];
+        const eff = getHeroEffectiveStats(hero);
+        const moodMeta = getHeroMoodMeta(eff.mood);
+        const picked = selectedList.includes(cls);
+        const slotIdx = selectedList.indexOf(cls);
+        const color = this.colorOf(cls);
+        const fullLocked = !picked && selectedList.length >= MAX_HERO_DEPLOY_SOLO;
+
+        return `
+          <button
+            type="button"
+            class="az-hero-pick-chip ${picked ? 'az-picked' : ''} ${eff.mood === 'ravenous' ? 'az-ravenous' : ''}"
+            data-toggle-hero="${cls}"
+            style="border-color:${picked ? color : 'rgba(148,163,184,0.22)'};"
+            title="${esc(hero.callsign)} (${esc(this.nameOf(cls))}) • ${moodMeta.label} (${Math.round(hero.hunger)}%)"
+          >
+            <span class="az-hpc-top">
+              <span style="color:${color};display:flex;">${classIcon(cls, 15)}</span>
+              <span class="az-hpc-name">${esc(hero.callsign)}</span>
+              ${picked ? `<span class="az-hpc-slot az-mono">${slotIdx === 0 ? 'A' : 'B'}</span>` : `<span class="az-hpc-lv az-mono">L${hero.level}</span>`}
+            </span>
+            <span class="az-hpc-bar">
+              <span class="az-hpc-fill" style="width:${Math.round(hero.hunger)}%;background:${moodMeta.color};"></span>
+            </span>
+            <span class="az-hpc-mood" style="color:${moodMeta.color};">${fullLocked ? 'MAX 2' : moodMeta.label}</span>
+          </button>
+        `;
+      })
+      .join('');
 
     return `
       <aside class="az-plate az-target-card">
         <div class="az-target-body">
           <div>
-            <h2 style="margin:0;font-size:16px;font-weight:900;letter-spacing:0.05em;">${esc(level.shortName || level.name)}</h2>
-            <div style="display:flex;align-items:center;gap:5px;margin-top:4px;flex-wrap:wrap;">
+            <h2 style="margin:0;font-size:15px;font-weight:900;letter-spacing:0.05em;">${esc(level.shortName || level.name)}</h2>
+            <div style="display:flex;align-items:center;gap:4px;margin-top:3px;flex-wrap:wrap;">
               <span class="az-tag" style="color:var(--az-brass);border-color:rgba(245,158,11,0.35);">
-                ${iconSvg('crate', 11)} +${level.rewardSupplies}
+                ${iconSvg('crate', 10)} +${level.rewardSupplies}
               </span>
               <span class="az-tag" style="color:var(--az-emerald);border-color:rgba(74,222,128,0.35);">
-                ${iconSvg('flask', 11)} +${level.rewardMutagen}
+                ${iconSvg('flask', 10)} +${level.rewardMutagen}
               </span>
               ${
-                level.startingC4 && level.startingC4 > 0
-                  ? `<span class="az-tag" style="color:var(--az-orange);border-color:rgba(249,115,22,0.4);">${iconSvg('c4', 11)} ${level.startingC4}</span>`
-                  : ''
-              }
-              ${
-                level.soloFriendly
-                  ? `<span class="az-tag" style="color:var(--az-cyan);border-color:rgba(56,189,248,0.35);" title="Solo-Friendly">${iconSvg('solo', 11)}</span>`
-                  : ''
-              }
-              ${
                 nemesisName
-                  ? `<span class="az-tag" style="color:#fecaca;border-color:rgba(239,68,68,0.55);background:rgba(127,29,29,0.45);">${iconSvg('skull', 11)} ${nemesisName}</span>`
+                  ? `<span class="az-tag" style="color:#fecaca;border-color:rgba(239,68,68,0.55);background:rgba(127,29,29,0.45);">${iconSvg('skull', 10)} ${nemesisName}</span>`
                   : ''
               }
               ${
@@ -529,7 +513,7 @@ export class LairHubUI {
 
           ${
             counters.length > 0
-              ? `<div style="display:flex;flex-wrap:wrap;gap:4px;">
+              ? `<div style="display:flex;flex-wrap:wrap;gap:3px;">
                   ${counters
                     .map(
                       (c) =>
@@ -547,33 +531,19 @@ export class LairHubUI {
             <span class="az-recon-item" style="color:#fbbf24;">${iconSvg('alarm', 10)} ${alarmCount}</span>
           </div>
 
-          <div style="font-size:11px;color:var(--az-ink-dim);line-height:1.3;">
-            ${esc(level.briefingLine)}
-          </div>
-
           ${
             !forceSolo
               ? `
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:2px;">
-                  <div style="display:flex;align-items:center;gap:4px;">
-                    ${level.recommendedClasses
-                      .map(
-                        (cls) =>
-                          `<span style="color:${this.colorOf(cls)};display:flex;" title="${esc(this.nameOf(cls))}">${classIcon(cls, 15)}</span>`
-                      )
-                      .join('')}
-                  </div>
-                  <div style="display:flex;gap:4px;">
-                    <button type="button" class="az-btn az-btn-sm ${isSolo ? 'az-btn-brass' : 'az-btn-ghost'}" data-action="squad-solo" style="min-height:28px;padding:0 8px;font-size:10px;">
-                      ${iconSvg('solo', 12)} SOLO
-                    </button>
-                    <button type="button" class="az-btn az-btn-sm az-btn-ghost" data-action="squad-all" style="min-height:28px;padding:0 8px;font-size:10px;">
-                      ALL
-                    </button>
-                  </div>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;">
+                  <span class="az-mono" style="font-size:10px;font-weight:900;color:var(--az-ink-dim);letter-spacing:0.08em;">
+                    DEPLOY HEROES (${selectedList.length}/${MAX_HERO_DEPLOY_SOLO})
+                  </span>
+                  <button type="button" class="az-btn az-btn-sm ${isSolo ? 'az-btn-brass' : 'az-btn-ghost'}" data-action="squad-solo" style="min-height:22px;padding:0 7px;font-size:9px;">
+                    ${iconSvg('solo', 11)} SOLO
+                  </button>
                 </div>
-                <div class="az-deploy-grid">
-                  ${deployCells}
+                <div class="az-hero-pick-grid">
+                  ${heroPickChips}
                 </div>
               `
               : `<div class="az-tag" style="color:var(--az-cyan);border-color:rgba(56,189,248,0.4);justify-content:center;padding:6px;">
@@ -584,49 +554,186 @@ export class LairHubUI {
 
         <div class="az-target-footer">
           <button type="button" class="az-btn az-btn-go" data-action="launch-mission" style="width:100%;">
-            ${iconSvg('play', 15)}
-            <span>${isSolo ? 'GO SOLO' : `GO (${deployTotal})`}</span>
+            ${iconSvg('play', 14)}
+            <span>${isSolo ? 'GO SOLO' : `DEPLOY (${selectedList.length}/${MAX_HERO_DEPLOY_SOLO})`}</span>
           </button>
         </div>
       </aside>
     `;
   }
 
+  private renderPackTab(): string {
+    if (!this.save) return '';
+    const selectedSet = new Set(this.save.selectedHeroes);
+    const bioFeed = this.save.bioFeed;
+
+    const cards = ZOMBIE_CLASS_ORDER.map((cls) => {
+      const hero = this.save!.heroes[cls];
+      const spec = ZOMBIE_CLASSES[cls];
+      const color = this.colorOf(cls);
+
+      if (!hero.unlocked) {
+        return `
+          <div class="az-pack-card az-pack-locked" style="border-top-color:rgba(148,163,184,0.35);">
+            <div class="az-pack-hdr">
+              <span class="az-tag" style="color:var(--az-ink-muted);border-color:rgba(148,163,184,0.28);">${esc(CLASS_TAG[cls])}</span>
+              <span class="az-mono" style="font-size:9px;color:var(--az-ink-muted);">LOCKED</span>
+            </div>
+            <div class="az-pack-ico" style="color:rgba(148,163,184,0.45);">${classIcon(cls, 28)}</div>
+            <div class="az-pack-title">${esc(spec.defaultCallsign)}</div>
+            <div class="az-pack-role">${esc(spec.shortTag)}</div>
+            <div class="az-pack-unlock">${esc(UNLOCK_LABELS[cls])}</div>
+          </div>
+        `;
+      }
+
+      const eff = getHeroEffectiveStats(hero);
+      const moodMeta = getHeroMoodMeta(eff.mood);
+      const isSelected = selectedSet.has(cls);
+      const upgCost =
+        hero.level < 3
+          ? {
+              supplies: spec.upgradeCostSupplies[hero.level - 1],
+              mutagen: spec.upgradeCostMutagen[hero.level - 1],
+            }
+          : null;
+      const canUpgrade =
+        upgCost !== null &&
+        this.save!.supplies >= upgCost.supplies &&
+        this.save!.mutagen >= upgCost.mutagen;
+      const canFeed = bioFeed >= 1 && hero.hunger < 100;
+      const canStarve = hero.hunger > 10;
+      const ravCost = spec.ravenousMutagenCost;
+      const canUnlockRav = !hero.ravenousUnlocked && this.save!.mutagen >= ravCost;
+
+      return `
+        <div class="az-pack-card ${isSelected ? 'az-pack-active' : ''} ${eff.mood === 'ravenous' ? 'az-pack-ravenous' : ''}" style="border-top-color:${color};">
+          <div class="az-pack-hdr">
+            <button
+              type="button"
+              class="az-pack-slot-btn ${isSelected ? 'az-on' : ''}"
+              data-toggle-hero="${cls}"
+              style="${isSelected ? `border-color:${color};color:${color};` : ''}"
+              title="Toggle into 2-Hero Deployment Squad"
+            >
+              ${isSelected ? 'DEPLOY' : 'BENCH'}
+            </button>
+            <span class="az-mono az-pack-lv">LV${hero.level}</span>
+          </div>
+
+          <div class="az-pack-identity">
+            <span style="color:${color};display:flex;">${classIcon(cls, 22)}</span>
+            <div style="min-width:0;">
+              <div class="az-pack-title">${esc(hero.callsign)}</div>
+              <div class="az-pack-role" style="color:${color};">${esc(spec.shortTag)}</div>
+            </div>
+          </div>
+
+          <div class="az-pack-traits">
+            <div class="az-trait-pro">+ ${esc(spec.pros)}</div>
+            <div class="az-trait-con">− ${esc(spec.cons)}</div>
+          </div>
+
+          <div class="az-pack-hunger">
+            <div class="az-pack-hunger-row">
+              <span class="az-mono" style="font-size:9px;font-weight:900;color:${moodMeta.color};">${moodMeta.label}</span>
+              <span class="az-mono" style="font-size:9px;color:var(--az-ink-dim);">${Math.round(hero.hunger)}%</span>
+            </div>
+            <div class="az-bar-track" style="height:5px;">
+              <div class="az-bar-fill" style="width:${Math.round(hero.hunger)}%;background:${moodMeta.color};"></div>
+            </div>
+            <div class="az-mono az-pack-stats">
+              <span>HP ${eff.maxHp}</span>
+              <span>DMG ${eff.damage}</span>
+              <span>SPD ${eff.speed.toFixed(1)}</span>
+            </div>
+          </div>
+
+          <div class="az-pack-actions">
+            <button type="button" class="az-pack-btn az-pack-feed" data-feed-hero="${cls}" ${canFeed ? '' : 'disabled'} title="Feed (-1 Meat → +35% Hunger)">
+              ${iconSvg('meat', 11)} FEED
+            </button>
+            <button type="button" class="az-pack-btn az-pack-starve" data-starve-hero="${cls}" ${canStarve ? '' : 'disabled'} title="Withhold rations (-35% Hunger${hero.ravenousUnlocked ? ' → triggers RAVENOUS!' : ''})">
+              STARVE
+            </button>
+          </div>
+
+          <div class="az-pack-actions">
+            ${
+              upgCost
+                ? `<button type="button" class="az-pack-btn az-pack-upg" data-upgrade-hero="${cls}" ${canUpgrade ? '' : 'disabled'} title="Upgrade to LV${hero.level + 1}">
+                    LV${hero.level + 1} (${upgCost.supplies}/${upgCost.mutagen})
+                  </button>`
+                : `<span class="az-pack-max az-mono">MAX LV3</span>`
+            }
+            ${
+              hero.ravenousUnlocked
+                ? `<span class="az-pack-rav-on az-mono" title="Starving (<35%) triggers RAVENOUS berserk!">RAVENOUS</span>`
+                : `<button type="button" class="az-pack-btn az-pack-rav" data-unlock-ravenous="${cls}" ${canUnlockRav ? '' : 'disabled'} title="Unlock Tyrant Ravenous mutation (${ravCost} Mutagen)">
+                    ${iconSvg('flask', 10)} RAV ${ravCost}
+                  </button>`
+            }
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    return `
+      <section class="az-plate az-pack-pane">
+        <div class="az-pack-topbar">
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span class="az-mono" style="font-size:11px;font-weight:900;color:var(--az-lamp);letter-spacing:0.08em;">
+              SPECIALIST PACK &bull; MAX ${MAX_HERO_DEPLOY_SOLO} DEPLOYED
+            </span>
+            <span class="az-tag" style="color:#fca5a5;border-color:rgba(248,113,113,0.4);">
+              ${iconSvg('meat', 11)} ${bioFeed} MEAT (BITE HUMANS TO FEED)
+            </span>
+          </div>
+          <span style="font-size:10px;color:var(--az-ink-dim);font-weight:700;">
+            WELL-FED = 100% &bull; STARVING = WEAK &bull; RAVENOUS = BERSERK GLASS CANNON
+          </span>
+        </div>
+
+        <div class="az-pack-grid">
+          ${cards}
+        </div>
+      </section>
+    `;
+  }
+
   private renderMutagenBench(): string {
     if (!this.save) return '';
     const canBuyC4 = this.save.supplies >= 15 && this.save.c4Stock < 9;
-    const normies = this.save.roster.normie;
     const showFirearms =
       this.save.unlockedFeatures.firearms ||
       this.save.unlockedWeapons.some((w) => w !== 'none');
 
-    const evoTiles = EVOLVABLE_CLASSES.map((cls) => {
-      const spec = this.specMap.get(cls);
-      const color = this.colorOf(cls);
-      const cost = spec?.evolveMutagenCost ?? (cls === 'crawler' ? 20 : 30);
-      const owned = this.save?.roster[cls] ?? 0;
-      const canEvolve = normies >= 1 && (this.save?.mutagen ?? 0) >= cost;
+    const selectedHeroes = this.save.selectedHeroes
+      .filter((cls) => this.save?.heroes[cls]?.unlocked)
+      .slice(0, MAX_HERO_DEPLOY_SOLO);
 
-      return `
-        <div class="az-evo-tile" style="border-top-color:${color};">
-          <div style="display:flex;align-items:center;justify-content:space-between;width:100%;">
-            <span class="az-tag" style="color:${color};border-color:${color};">${esc(this.tagOf(cls))}</span>
-            <span class="az-mono" style="font-size:11px;font-weight:800;color:var(--az-ink-dim);">×${owned}</span>
-          </div>
-          <div style="color:${color};padding:4px 0;">${classIcon(cls, 32)}</div>
-          <div style="font-size:13px;font-weight:900;letter-spacing:0.08em;text-transform:uppercase;">${esc(this.nameOf(cls))}</div>
-          <button
-            type="button"
-            class="az-btn az-btn-sm ${canEvolve ? 'az-btn-go' : ''}"
-            data-evolve="${cls}"
-            ${canEvolve ? '' : 'disabled'}
-            style="width:100%;"
-          >
-            ${iconSvg('flask', 13)} ${cost}
-          </button>
-        </div>
-      `;
-    }).join('');
+    const duoSummaryHtml =
+      selectedHeroes.length > 0
+        ? selectedHeroes
+            .map((cls) => {
+              const hero = this.save!.heroes[cls];
+              const eff = getHeroEffectiveStats(hero);
+              const moodMeta = getHeroMoodMeta(eff.mood);
+              const color = this.colorOf(cls);
+              return `
+                <div class="az-evo-tile" style="border-top-color:${color};">
+                  <div style="display:flex;align-items:center;justify-content:space-between;width:100%;">
+                    <span class="az-tag" style="color:${color};border-color:${color};">LV${hero.level}</span>
+                    <span class="az-mono" style="font-size:10px;font-weight:800;color:${moodMeta.color};">${moodMeta.label}</span>
+                  </div>
+                  <div style="color:${color};padding:2px 0;">${classIcon(cls, 28)}</div>
+                  <div style="font-size:13px;font-weight:900;letter-spacing:0.08em;">${esc(hero.callsign)}</div>
+                  <div class="az-mono" style="font-size:10px;color:var(--az-ink-dim);">HP ${eff.maxHp} &bull; DMG ${eff.damage}</div>
+                </div>
+              `;
+            })
+            .join('')
+        : `<div style="grid-column:1/-1;display:flex;align-items:center;justify-content:center;color:var(--az-ink-muted);font-size:11px;font-weight:800;">SOLO LOADOUT ACTIVE</div>`;
 
     const weapons: Array<{ id: WeaponId; label: string; icon: 'bite' | 'pistol' | 'shotgun' }> = [
       { id: 'none', label: 'BITE', icon: 'bite' },
@@ -687,25 +794,18 @@ export class LairHubUI {
       })
       .join('');
 
-    const evoUnlocked = this.save.unlockedFeatures.mutagenBench;
     const c4Unlocked = this.save.unlockedFeatures.explosives;
 
     return `
       <div class="az-bench-layout">
         <section class="az-plate az-bench-pane">
           <div class="az-pane-hdr">
-            <span>EVOLVE</span>
-            <span class="az-mono" style="display:inline-flex;align-items:center;gap:5px;color:${evoUnlocked ? 'var(--az-emerald)' : 'var(--az-ink-muted)'};">
-              ${evoUnlocked ? `${classIcon('normie', 14)} ${normies}` : 'CLEAR MILLBROOK'}
-            </span>
+            <span>ACTIVE DUO</span>
+            <button type="button" class="az-btn az-btn-sm az-btn-ghost" data-tab="roster" style="min-height:22px;padding:0 8px;font-size:10px;">
+              MANAGE PACK
+            </button>
           </div>
-          ${
-            evoUnlocked
-              ? `<div class="az-evo-grid">${evoTiles}</div>`
-              : `<div style="display:flex;flex:1;align-items:center;justify-content:center;padding:12px;color:var(--az-ink-muted);font-size:11px;font-weight:800;letter-spacing:0.1em;text-align:center;">
-                  MUTAGEN LAB LOCKED<br/>CLEAR MILLBROOK DEPOT
-                </div>`
-          }
+          <div class="az-evo-grid">${duoSummaryHtml}</div>
         </section>
 
         <section class="az-plate az-bench-pane">
@@ -731,74 +831,13 @@ export class LairHubUI {
     `;
   }
 
-  private renderHordeTab(): string {
-    if (!this.save) return '';
-    const upkeep = this.upkeepOf(this.save.roster);
-    const supplies = this.save.supplies;
-    const overCap = upkeep > supplies;
-    const pct =
-      supplies <= 0 ? (upkeep > 0 ? 100 : 0) : Math.min(100, Math.round((upkeep / supplies) * 100));
-
-    const cards = ALL_CLASSES.map((cls) => {
-      const count = this.save?.roster[cls] ?? 0;
-      const spec = this.specMap.get(cls);
-      const unitUpkeep = spec?.upkeep ?? 1;
-      const subUpkeep = count * unitUpkeep;
-      const color = this.colorOf(cls);
-      const pipCount = Math.min(12, subUpkeep);
-      const pips = Array.from({ length: pipCount }, () => '<span class="az-pip"></span>').join('');
-
-      return `
-        <div class="az-horde-card" style="border-top-color:${color};">
-          <span class="az-tag" style="color:${color};border-color:${color};">${esc(this.tagOf(cls))}</span>
-          <div style="color:${color};">${classIcon(cls, 30)}</div>
-          <div>
-            <div style="font-size:13px;font-weight:900;letter-spacing:0.08em;text-transform:uppercase;">${esc(this.nameOf(cls))}</div>
-            <div class="az-mono" style="font-size:18px;font-weight:900;margin-top:1px;">×${count}</div>
-          </div>
-          <div style="width:100%;">
-            <div class="az-pip-row" title="Upkeep ${subUpkeep}/raid">
-              ${pips || '<span style="font-size:10px;color:var(--az-ink-muted);">0</span>'}
-            </div>
-            <div class="az-mono" style="font-size:10px;color:var(--az-brass);margin-top:4px;">-${subUpkeep} / RAID</div>
-          </div>
-          <button type="button" class="az-btn az-btn-sm az-btn-danger" data-dismiss="${cls}" ${count <= 0 ? 'disabled' : ''} style="width:100%;">
-            −1
-          </button>
-        </div>
-      `;
-    }).join('');
-
-    return `
-      <section class="az-plate az-horde-pane">
-        <div class="az-upkeep-strip">
-          <span class="az-mono" style="display:inline-flex;align-items:center;gap:5px;font-weight:800;color:${
-            overCap ? 'var(--az-crimson)' : 'var(--az-lamp)'
-          };">
-            ${iconSvg('crate', 15)} ${upkeep} / ${supplies}
-          </span>
-          <div class="az-bar-track">
-            <div class="az-bar-fill" style="width:${pct}%;background:${
-              overCap ? 'var(--az-crimson)' : pct > 75 ? 'var(--az-brass)' : 'var(--az-emerald)'
-            };"></div>
-          </div>
-          ${
-            overCap
-              ? `<span class="az-tag" style="color:#fecaca;border-color:var(--az-crimson);">${iconSvg('alert', 11)} OVER</span>`
-              : `<span class="az-tag" style="color:var(--az-emerald);border-color:rgba(74,222,128,0.45);">OK</span>`
-          }
-        </div>
-
-        <div class="az-horde-cards">
-          ${cards}
-        </div>
-      </section>
-    `;
-  }
-
   private bindHandlers(): void {
     this.root.querySelector('[data-action="back-menu"]')?.addEventListener('click', () => {
       this.callbacks.onBackToMenu();
+    });
+
+    this.root.querySelector('[data-action="open-coop"]')?.addEventListener('click', () => {
+      this.callbacks.onOpenCoop?.();
     });
 
     this.root.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((btn) => {
@@ -818,32 +857,43 @@ export class LairHubUI {
       });
     });
 
-    this.root.querySelectorAll<HTMLButtonElement>('[data-sq-dec]').forEach((btn) => {
+    this.root.querySelectorAll<HTMLButtonElement>('[data-toggle-hero]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const cls = btn.dataset.sqDec as ZombieClass;
-        this.selectedSquad[cls] = Math.max(0, this.selectedSquad[cls] - 1);
-        this.render();
-      });
-    });
-
-    this.root.querySelectorAll<HTMLButtonElement>('[data-sq-inc]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        if (!this.save) return;
-        const cls = btn.dataset.sqInc as ZombieClass;
-        this.selectedSquad[cls] = Math.min(this.save.roster[cls], this.selectedSquad[cls] + 1);
-        this.render();
+        const cls = btn.dataset.toggleHero as ZombieClass | undefined;
+        if (cls) this.callbacks.onToggleHero(cls);
       });
     });
 
     this.root.querySelector('[data-action="squad-solo"]')?.addEventListener('click', () => {
-      this.selectedSquad = { normie: 0, crawler: 0, brute: 0 };
-      this.render();
+      this.callbacks.onClearSelectedHeroes();
     });
 
-    this.root.querySelector('[data-action="squad-all"]')?.addEventListener('click', () => {
-      if (!this.save) return;
-      this.selectedSquad = { ...this.save.roster };
-      this.render();
+    this.root.querySelectorAll<HTMLButtonElement>('[data-feed-hero]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const cls = btn.dataset.feedHero as ZombieClass | undefined;
+        if (cls) this.callbacks.onFeedHero(cls);
+      });
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-starve-hero]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const cls = btn.dataset.starveHero as ZombieClass | undefined;
+        if (cls) this.callbacks.onStarveHero(cls);
+      });
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-upgrade-hero]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const cls = btn.dataset.upgradeHero as ZombieClass | undefined;
+        if (cls) this.callbacks.onUpgradeHero(cls);
+      });
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-unlock-ravenous]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const cls = btn.dataset.unlockRavenous as ZombieClass | undefined;
+        if (cls) this.callbacks.onUnlockRavenous(cls);
+      });
     });
 
     this.root.querySelector('[data-action="launch-mission"]')?.addEventListener('click', () => {
@@ -851,16 +901,9 @@ export class LairHubUI {
       const target = visible.find((l) => l.id === this.selectedLevelId) ?? visible[0];
       if (!target) return;
       const squad: HordeCounts = target.forceSoloStart
-        ? { normie: 0, crawler: 0, brute: 0 }
-        : { ...this.selectedSquad };
+        ? { normie: 0, crawler: 0, skittish: 0, brute: 0, kamikaze: 0 }
+        : this.buildSelectedSquadCounts();
       this.callbacks.onLaunchMission(target.id, squad);
-    });
-
-    this.root.querySelectorAll<HTMLButtonElement>('[data-evolve]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const cls = btn.dataset.evolve as 'crawler' | 'brute';
-        this.callbacks.onEvolveZombie(cls);
-      });
     });
 
     this.root.querySelectorAll<HTMLButtonElement>('[data-buy-upgrade]').forEach((btn) => {
@@ -879,13 +922,6 @@ export class LairHubUI {
 
     this.root.querySelector('[data-buy-c4]')?.addEventListener('click', () => {
       this.callbacks.onBuyC4?.();
-    });
-
-    this.root.querySelectorAll<HTMLButtonElement>('[data-dismiss]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const cls = btn.dataset.dismiss as ZombieClass;
-        this.callbacks.onDismissZombie(cls);
-      });
     });
   }
 }

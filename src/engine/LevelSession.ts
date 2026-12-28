@@ -1,5 +1,10 @@
 import * as THREE from 'three';
-import { ZOMBIE_CLASSES, ZOMBIE_CLASS_ORDER } from '../data/classes';
+import {
+  ZOMBIE_CLASSES,
+  ZOMBIE_CLASS_ORDER,
+  getHeroEffectiveStats,
+  getHeroMood,
+} from '../data/classes';
 import {
   ALARM_TRIGGERED_BARKS,
   CIVILIAN_PANIC_BARKS,
@@ -24,6 +29,7 @@ import {
   createBiteReticle,
   createBuildingInteriorMesh,
   createC4Mesh,
+  createCoopPartnerMesh,
   createHumanMesh,
   createObstacleMesh,
   createZombieMesh,
@@ -38,9 +44,13 @@ import type {
   ActiveBark,
   BlueprintOrder,
   BuildingInteriorDef,
+  CoopHUDInfo,
+  CoopPingKind,
+  DeployedHeroHUD,
   GoCode,
   GraphicsQuality,
   GuardDef,
+  HeroMood,
   HordeCounts,
   HumanArchetype,
   InputState,
@@ -77,6 +87,7 @@ export interface MissionResultPayload {
   alarmTriggered: boolean;
   nemesisBitten?: boolean;
   nemesisEscaped?: boolean;
+  heroKills?: Partial<Record<ZombieClass, number>>;
 }
 
 export interface LevelSessionCallbacks {
@@ -84,6 +95,8 @@ export interface LevelSessionCallbacks {
   onMissionComplete: (result: MissionResultPayload) => void;
   onOutpostCaptured?: (result: MissionResultPayload) => void;
   onWeaponStolen?: (weapon: WeaponId) => void;
+  onCoopAction?: (kind: string, targetId: string, x: number, y: number, z: number, extra?: number) => void;
+  onCoopPing?: (kind: CoopPingKind, x: number, y: number, z: number) => void;
 }
 
 interface AABB {
@@ -177,6 +190,7 @@ interface HumanEntity {
 interface ZombieEntity {
   id: string;
   zClass: ZombieClass;
+  callsign: string;
   goCode: GoCode;
   rig: AnimatedRig;
   pos: THREE.Vector3;
@@ -186,6 +200,11 @@ interface ZombieEntity {
   maxHp: number;
   speed: number;
   damage: number;
+  blastRadius: number;
+  hunger: number;
+  mood: HeroMood;
+  ravenousUnlocked: boolean;
+  level: 1 | 2 | 3;
   alive: boolean;
   active: boolean;
   orderTarget: THREE.Vector3 | null;
@@ -193,6 +212,11 @@ interface ZombieEntity {
   attackCooldown: number;
   attackAnimTimer: number;
   frenzyTimer: number;
+  fleeTimer: number;
+  fleeFromPos: THREE.Vector3 | null;
+  sabotageTimer: number;
+  alarmAnnounced: boolean;
+  detonated: boolean;
   aggroHumanId: string | null;
   convertedInRaid: boolean;
   // A* cached pathing
@@ -221,23 +245,27 @@ interface VentFloodlight {
 const CLASS_HEX: Record<ZombieClass, number> = {
   normie: 0x4ade80,
   crawler: 0x38bdf8,
+  skittish: 0xa78bfa,
   brute: 0xf97316,
+  kamikaze: 0xef4444,
 };
 
 function zeroHorde(): HordeCounts {
-  return { normie: 0, crawler: 0, brute: 0 };
+  return { normie: 0, crawler: 0, skittish: 0, brute: 0, kamikaze: 0 };
 }
 
 function cloneHorde(h: Partial<HordeCounts> | undefined): HordeCounts {
   return {
     normie: Math.max(0, Math.floor(h?.normie ?? 0)),
     crawler: Math.max(0, Math.floor(h?.crawler ?? 0)),
+    skittish: Math.max(0, Math.floor(h?.skittish ?? 0)),
     brute: Math.max(0, Math.floor(h?.brute ?? 0)),
+    kamikaze: Math.max(0, Math.floor(h?.kamikaze ?? 0)),
   };
 }
 
 function totalHorde(h: HordeCounts): number {
-  return h.normie + h.crawler + h.brute;
+  return h.normie + h.crawler + h.skittish + h.brute + h.kamikaze;
 }
 
 function computeObstacleAABB(def: ObstacleDef): AABB {
@@ -565,6 +593,36 @@ export class LevelSession {
   private escapeBeaconMesh: THREE.Mesh | null = null;
   private escapeBeaconRing: THREE.Mesh | null = null;
   private escapeTriggered = false;
+  private bioFeedEarned = 0;
+  private heroKills: Record<ZombieClass, number> = {
+    normie: 0,
+    crawler: 0,
+    skittish: 0,
+    brute: 0,
+    kamikaze: 0,
+  };
+
+  // Co-Op 2P runtime state (driven by CoopManager + PurrNet Cheetah when active)
+  private coopActive = false;
+  private coopIsHost = true;
+  private partnerRig: AnimatedRig | null = null;
+  private partnerRingMesh: THREE.Mesh | null = null;
+  private readonly partnerPos = new THREE.Vector3(1.8, 0, 28);
+  private partnerYaw = Math.PI;
+  private partnerHp = 100;
+  private partnerMaxHp = 100;
+  private partnerDowned = false;
+  private partnerDownedTimer = 0;
+  private partnerCrouching = true;
+  private partnerSprinting = false;
+  private partnerConnected = false;
+  private partnerCallsign = 'PARTNER';
+  private localDowned = false;
+  private localDownedTimer = 0;
+  private coopHudOverride: CoopHUDInfo | null = null;
+  private coopPingMesh: THREE.Mesh | null = null;
+  private coopPingPos: THREE.Vector3 | null = null;
+  private coopPingTimer = 0;
 
   // Layer-2 adaptation flags
   private readonly activeCounters: string[];
@@ -1013,6 +1071,13 @@ export class LevelSession {
     this.risenRecruitsCount = 0;
     this.captureSaved = false;
     this.escapeTriggered = false;
+    this.bioFeedEarned = 0;
+    this.heroKills = { normie: 0, crawler: 0, skittish: 0, brute: 0, kamikaze: 0 };
+    this.localDowned = false;
+    this.localDownedTimer = 0;
+    this.coopPingTimer = 0;
+    this.coopPingPos = null;
+    if (this.coopPingMesh) this.coopPingMesh.visible = false;
     this.ladderAutoCooldown = 0;
     this.cameraRig.setAimMode(false);
     this.climbState = null;
@@ -1391,6 +1456,17 @@ export class LevelSession {
     convertedInRaid = false
   ): ZombieEntity {
     const spec = ZOMBIE_CLASSES[zClass];
+    const heroState = this.save.heroes?.[zClass];
+    const eff = heroState
+      ? getHeroEffectiveStats(heroState)
+      : {
+          maxHp: spec.maxHp,
+          speed: spec.speed,
+          damage: spec.damage,
+          blastRadius: spec.isKamikaze ? 5.2 : 0,
+          mood: 'fed' as HeroMood,
+          moodLabel: 'WELL-FED',
+        };
     const rig = createZombieMesh(zClass);
     const spawnPos = pos.clone();
 
@@ -1402,20 +1478,29 @@ export class LevelSession {
     rig.group.position.copy(spawnPos);
     rig.group.rotation.y = facingYaw;
     rig.group.visible = active;
+    if (eff.mood === 'ravenous') {
+      rig.setHighlighted?.(0xef4444);
+    }
     this.entityGroup.add(rig.group);
 
     const z: ZombieEntity = {
       id: `z_${zClass}_${Math.random().toString(36).slice(2, 8)}`,
       zClass,
+      callsign: heroState?.callsign ?? spec.defaultCallsign,
       goCode,
       rig,
       pos: spawnPos,
       velY: 0,
       facingYaw,
-      hp: spec.maxHp,
-      maxHp: spec.maxHp,
-      speed: spec.speed,
-      damage: spec.damage,
+      hp: eff.maxHp,
+      maxHp: eff.maxHp,
+      speed: eff.speed,
+      damage: eff.damage,
+      blastRadius: eff.blastRadius,
+      hunger: heroState?.hunger ?? 85,
+      mood: eff.mood,
+      ravenousUnlocked: Boolean(heroState?.ravenousUnlocked),
+      level: heroState?.level ?? 1,
       alive: true,
       active,
       orderTarget: target ? target.clone() : null,
@@ -1423,6 +1508,11 @@ export class LevelSession {
       attackCooldown: 0.25,
       attackAnimTimer: 0,
       frenzyTimer: 0,
+      fleeTimer: 0,
+      fleeFromPos: null,
+      sabotageTimer: 0,
+      alarmAnnounced: false,
+      detonated: false,
       aggroHumanId: null,
       convertedInRaid,
       path: [],
@@ -1704,16 +1794,22 @@ export class LevelSession {
   ): { pos: Vec2; obstacleId?: string; label?: string } {
     const preferredKinds: ObstacleDef['kind'][] =
       zClass === 'brute'
-        ? ['wall_wood_weak', 'gate']
+        ? ['wall_wood_weak', 'barrier', 'gate']
         : zClass === 'crawler'
           ? ['vent', 'gate']
-          : ['gate', 'wall_wood_weak', 'alarm_post'];
+          : zClass === 'skittish'
+            ? ['generator', 'alarm_post', 'lamp_pole']
+            : zClass === 'kamikaze'
+              ? ['propane', 'wall_wood_weak', 'gate']
+              : ['gate', 'wall_wood_weak', 'alarm_post'];
 
     let best: ObstacleRuntime | null = null;
     let bestScore = Infinity;
 
     for (const obs of this.obstacles) {
       if (obs.destroyed) continue;
+      if (obs.def.kind === 'generator' && !obs.generatorActive) continue;
+      if (obs.def.kind === 'alarm_post' && !obs.alarmActive) continue;
       const rank = preferredKinds.indexOf(obs.def.kind);
       if (rank === -1) continue;
       const d = Math.hypot(obs.def.x - dropPos.x, obs.def.z - dropPos.z);
@@ -1748,8 +1844,13 @@ export class LevelSession {
     for (const obs of this.obstacles) {
       if (obs.destroyed) continue;
       const relevant =
-        (zClass === 'brute' && (obs.def.kind === 'wall_wood_weak' || obs.def.kind === 'crate')) ||
+        (zClass === 'brute' &&
+          (obs.def.kind === 'wall_wood_weak' || obs.def.kind === 'crate' || obs.def.kind === 'barrier')) ||
         (zClass === 'crawler' && (obs.def.kind === 'vent' || obs.def.kind === 'gate')) ||
+        (zClass === 'skittish' &&
+          (obs.def.kind === 'generator' || obs.def.kind === 'alarm_post' || obs.def.kind === 'lamp_pole')) ||
+        (zClass === 'kamikaze' &&
+          (obs.def.kind === 'propane' || obs.def.kind === 'wall_wood_weak' || obs.def.kind === 'barrier')) ||
         obs.def.kind === 'gate' ||
         obs.def.kind === 'alarm_post' ||
         obs.def.kind === 'propane';
@@ -1776,9 +1877,8 @@ export class LevelSession {
   }
 
   /**
-   * 360° Perimeter Auto-Plan (no staging zones!):
-   * Drops Crawlers outside nearest perimeter edge next to vents, Brutes outside weak walls,
-   * and Normies on south/flank perimeters targeting gates & breaches across START / GO-A / GO-B.
+   * 360° Perimeter Auto-Plan for the 5-Hero Pack (max 2 Heroes):
+   * Assigns each deployed specialist to its ideal compound entry & sabotage/breach target.
    */
   public autoPlan(): void {
     if (this.phase !== 'blueprint') return;
@@ -1794,13 +1894,21 @@ export class LevelSession {
     const vents = this.obstacles
       .filter((o) => o.def.kind === 'vent')
       .sort((a, b) => Number(linkedVentIds.has(b.def.id)) - Number(linkedVentIds.has(a.def.id)));
-    const weakWalls = this.obstacles.filter((o) => o.def.kind === 'wall_wood_weak');
+    const weakWalls = this.obstacles.filter(
+      (o) => o.def.kind === 'wall_wood_weak' || o.def.kind === 'barrier'
+    );
+    const sabTargets = this.obstacles.filter(
+      (o) =>
+        (o.def.kind === 'generator' && o.generatorActive) ||
+        (o.def.kind === 'alarm_post' && o.alarmActive) ||
+        o.def.kind === 'lamp_pole'
+    );
+    const propanes = this.obstacles.filter((o) => o.def.kind === 'propane' && !o.destroyed);
     const primaryGate = gates[0];
     const b = this.level.compoundBounds;
 
     const dropNear = (tx: number, tz: number, offsetX = 0, offsetZ = 0): Vec2 => {
       const res = this.projectToPerimeterDrop(tx + offsetX, tz + offsetZ);
-      // Ensure drop sits at least 2.4m outside compoundBounds
       const p = res.dropPos;
       if (Math.hypot(p.x - tx, p.z - tz) < 1.8) {
         const dx = tx - (b.minX + b.maxX) * 0.5;
@@ -1837,61 +1945,58 @@ export class LevelSession {
       this.stagedUnassigned[zClass] = Math.max(0, this.stagedUnassigned[zClass] - count);
     };
 
-    // 1. Legless Crawlers → vents / locked gates on START
+    // 1. VENT (Crawler) → vents / locked gates on START
     if (this.stagedUnassigned.crawler > 0) {
       const v1 = vents[0] ?? primaryGate;
       const t1 = v1 ? { x: v1.def.x, z: v1.def.z } : { x: b.minX + 2, z: 0 };
+      pushOrder('crawler', this.stagedUnassigned.crawler, dropNear(t1.x, t1.z), t1, 'start', v1?.def.id, v1?.def.tagLabel);
+    }
+
+    // 2. TWITCH (Scared Saboteur) → generators / alarms / lamp poles on START
+    if (this.stagedUnassigned.skittish > 0) {
+      const s1 = sabTargets[0] ?? primaryGate;
+      const t1 = s1 ? { x: s1.def.x, z: s1.def.z } : { x: b.minX + 3, z: b.minZ + 3 };
       pushOrder(
-        'crawler',
-        this.stagedUnassigned.crawler,
+        'skittish',
+        this.stagedUnassigned.skittish,
         dropNear(t1.x, t1.z),
         t1,
-        'start',
-        v1?.def.id,
-        v1?.def.tagLabel
+        this.orders.length > 0 ? 'A' : 'start',
+        s1?.def.id,
+        s1?.def.tagLabel ?? 'POWER/ALARM'
       );
     }
 
-    // 2. Brutes → weak wooden walls on GO-A (or START)
+    // 3. BRUCE (Heavy Breacher) → weak walls / barriers on GO-A (raises alarm on entry!)
     if (this.stagedUnassigned.brute > 0) {
       const w1 = weakWalls[0] ?? primaryGate;
       const t1 = w1 ? { x: w1.def.x, z: w1.def.z } : { x: b.maxX - 2, z: 0 };
       const code: GoCode = this.orders.length > 0 ? 'A' : 'start';
-      pushOrder(
-        'brute',
-        this.stagedUnassigned.brute,
-        dropNear(t1.x, t1.z),
-        t1,
-        code,
-        w1?.def.id,
-        w1?.def.tagLabel
-      );
+      pushOrder('brute', this.stagedUnassigned.brute, dropNear(t1.x, t1.z), t1, code, w1?.def.id, w1?.def.tagLabel);
     }
 
-    // 3. Normies → 360° south + flank breach waves across START / GO-A / GO-B
+    // 4. BOOMER (Kamikaze) → propane / central guard cluster on GO-B (or GO-A)
+    if (this.stagedUnassigned.kamikaze > 0) {
+      const k1 = propanes[0] ?? weakWalls[0] ?? primaryGate;
+      const t1 = k1
+        ? { x: k1.def.x, z: k1.def.z }
+        : { x: (b.minX + b.maxX) * 0.5, z: (b.minZ + b.maxZ) * 0.5 };
+      const code: GoCode = this.orders.length === 0 ? 'start' : this.orders.some((o) => o.goCode === 'A') ? 'B' : 'A';
+      pushOrder('kamikaze', this.stagedUnassigned.kamikaze, dropNear(t1.x, t1.z), t1, code, k1?.def.id, k1?.def.tagLabel ?? 'BLAST ZONE');
+    }
+
+    // 5. HOUND (Normie Striker) → front / flank breach
     if (this.stagedUnassigned.normie > 0) {
-      const totalN = this.stagedUnassigned.normie;
       const mainObs = primaryGate ?? weakWalls[0];
       const mainPt: Vec2 = mainObs ? { x: mainObs.def.x, z: mainObs.def.z - 2.5 } : { x: 0, z: 0 };
       const southDrop: Vec2 = { x: mainPt.x, z: Math.min(this.level.mapDepth * 0.45, b.maxZ + 3.2) };
-      const flankObs = weakWalls[0] ?? mainObs;
-      const flankPt: Vec2 = flankObs ? { x: flankObs.def.x, z: flankObs.def.z } : { x: b.maxX - 3, z: 0 };
-      const flankDrop = dropNear(flankPt.x, flankPt.z);
-
-      const hasStart = this.orders.some((o) => o.goCode === 'start');
-      if (totalN >= 3) {
-        const w1 = Math.ceil(totalN * 0.5);
-        const w2 = totalN - w1;
-        pushOrder('normie', w1, southDrop, mainPt, hasStart ? 'A' : 'start', mainObs?.def.id, mainObs?.def.tagLabel);
-        pushOrder('normie', w2, flankDrop, flankPt, 'B', flankObs?.def.id, flankObs?.def.tagLabel);
-      } else {
-        pushOrder('normie', totalN, southDrop, mainPt, hasStart ? 'B' : 'start', mainObs?.def.id, mainObs?.def.tagLabel);
-      }
+      const code: GoCode = this.orders.length === 0 ? 'start' : this.orders.some((o) => o.goCode === 'A') ? 'B' : 'A';
+      pushOrder('normie', this.stagedUnassigned.normie, southDrop, mainPt, code, mainObs?.def.id, mainObs?.def.tagLabel);
     }
 
     sound.playClick();
     this.effects.setBlueprintArrows(this.orders);
-    this.triggerBark('ALPHA Z', '360° perimeter drop locked. Ready on your signal.', 'alpha', 3.2);
+    this.triggerBark('ALPHA Z', 'Hero specialists plotted. Ready on your signal.', 'alpha', 3.2);
     this.emitHUD();
   }
 
@@ -2516,26 +2621,56 @@ export class LevelSession {
     this.cameraRig.addShake(wasDropAssassination ? 0.28 : 0.2);
     this.effects.spawnBloodDecal(target.pos, true);
 
-    // Heal Alpha Z +35 HP on bite
+    // Heal Alpha Z +35 HP on bite + bank Fresh Meat & feed active deployed Heroes!
     this.alphaHp = Math.min(this.alphaMaxHp, this.alphaHp + 35);
+    this.bioFeedEarned += 1;
+    let fedHeroes = 0;
+    for (const z of this.zombies) {
+      if (!z.alive || !z.active) continue;
+      z.hunger = Math.min(100, z.hunger + 22);
+      const prevMood = z.mood;
+      const heroBase = this.save.heroes?.[z.zClass];
+      if (heroBase) {
+        const updatedEff = getHeroEffectiveStats({
+          ...heroBase,
+          hunger: z.hunger,
+          level: z.level,
+          ravenousUnlocked: z.ravenousUnlocked,
+        });
+        z.mood = updatedEff.mood;
+        z.maxHp = updatedEff.maxHp;
+        z.speed = updatedEff.speed;
+        z.damage = updatedEff.damage;
+        z.blastRadius = updatedEff.blastRadius;
+        if (prevMood === 'ravenous' && z.mood !== 'ravenous') {
+          z.rig.setHighlighted?.(null);
+        }
+      } else {
+        z.mood = getHeroMood({ hunger: z.hunger, ravenousUnlocked: z.ravenousUnlocked });
+      }
+      z.hp = Math.min(z.maxHp, z.hp + 18);
+      fedHeroes += 1;
+    }
+    this.callbacks.onCoopAction?.('bite', target.id, target.pos.x, target.pos.y, target.pos.z);
 
     const isCivilian = target.def.archetype === 'civilian';
     const isBoss =
       target.def.archetype === 'nemesis_dale' || target.def.archetype === 'nemesis_mara';
+    const feedSuffix = fedHeroes > 0 ? ' • PACK FED' : ' • +1 MEAT';
 
     if (target.injured) {
       // Blast-injured human → Legless Crawler!
       this.convertHumanByBite(target, true);
-      this.pushCallout('CRAWLER INFECTED • +35 HP', 'cyan', 2.0);
+      this.pushCallout(`CRAWLER INFECTED${feedSuffix}`, 'cyan', 2.0);
     } else if (isCivilian || (isStealth && !isBoss)) {
       // 1-hit instant silent conversion on civilians & unaware/flanked guards/snipers!
       this.convertHumanByBite(target, false);
       this.pushCallout(
         wasDropAssassination
-          ? 'DROP ASSASSINATION • +35 HP'
+          ? `DROP ASSASSINATION${feedSuffix}`
           : isCivilian
-            ? 'RECRUIT INFECTED • +35 HP'
-            : 'SILENT BITE • +35 HP',
+            ? `RECRUIT INFECTED${feedSuffix}`
+            : `SILENT BITE${feedSuffix}`,
         wasDropAssassination ? 'cyan' : 'emerald',
         1.9
       );
@@ -2546,12 +2681,12 @@ export class LevelSession {
       this.effects.spawnBiteBurst(target.pos, false);
       if (target.hp <= 0) {
         this.convertHumanByBite(target, false);
-        this.pushCallout('DEFENDER INFECTED • +35 HP', 'emerald', 1.9);
+        this.pushCallout(`DEFENDER INFECTED${feedSuffix}`, 'emerald', 1.9);
       } else {
         target.rig.setHealthBar?.(target.hp / target.maxHp, true);
         this.alertHumanToCombat(target, this.alphaPos);
         this.checkDaleEscapeTrigger(target);
-        this.pushCallout('BITE STAGGER • +35 HP', 'gold', 1.3);
+        this.pushCallout(`BITE STAGGER${feedSuffix}`, 'gold', 1.3);
       }
     }
 
@@ -2751,11 +2886,31 @@ export class LevelSession {
    */
   public actionInteract(): void {
     if (this.phase !== 'scout' && this.phase !== 'raid' && this.phase !== 'captured') return;
-    if (this.climbState) return;
+    if (this.climbState || this.localDowned) return;
 
     const found = this.findInteractTarget();
     if (!found) return;
-    const { obstacle: target, kind } = found;
+    if (found.kind === 'revive_partner') {
+      this.partnerDowned = false;
+      this.partnerDownedTimer = 0;
+      this.partnerHp = Math.max(60, Math.round(this.partnerMaxHp * 0.65));
+      sound.playScan();
+      this.effects.spawnBiteBurst(this.partnerPos, false);
+      this.pushCallout(`${this.partnerCallsign} REVIVED!`, 'cyan', 2.4);
+      this.triggerBark('ALPHA Z', 'Get up! Back in the fight!', 'alpha', 2.4);
+      this.callbacks.onCoopAction?.(
+        'revive',
+        'partner',
+        this.partnerPos.x,
+        this.partnerPos.y,
+        this.partnerPos.z
+      );
+      this.emitHUD();
+      return;
+    }
+    const target = found.obstacle;
+    if (!target) return;
+    const { kind } = found;
 
     if (kind === 'ladder') {
       const goingUp = this.alphaPos.y < 1.0;
@@ -3204,6 +3359,10 @@ export class LevelSession {
       this.biteReticle.update(rawDt, biteLock.human.pos, biteLock.isStealth, true);
     } else {
       this.biteReticle.update(rawDt, this.alphaPos, false, false);
+    }
+
+    if (this.coopActive) {
+      this.updateCoopRuntime(rawDt);
     }
 
     // Check organic Bite unlock in Block B Escape prologue when approaching the lone orderly
@@ -4392,10 +4551,33 @@ export class LevelSession {
       maxSuspicion = Math.max(maxSuspicion, h.suspicion);
 
       const visibleZombie = this.findVisibleZombieForHuman(h);
+      let spottedOnlyStealthHero = false;
       if (visibleZombie) {
-        h.state = 'combat';
-        h.cone.setAlert(true);
-        h.rig.setFlashlightColor?.(0xef4444, 3.2);
+        if (visibleZombie.zClass === 'crawler') {
+          // Legless Crawler (VENT) is ultra-stealthy: rarely triggers full compound alarms
+          spottedOnlyStealthHero = true;
+          if (h.state === 'patrol') {
+            h.state = 'investigate';
+            h.investigatePos = visibleZombie.pos.clone();
+            h.investigateTimer = 4.0;
+            h.path = [];
+          } else if (h.pos.distanceTo(visibleZombie.pos) < 3.6) {
+            h.state = 'combat';
+            h.cone.setAlert(true);
+            h.rig.setFlashlightColor?.(0xef4444, 3.2);
+          }
+        } else {
+          h.state = 'combat';
+          h.cone.setAlert(true);
+          h.rig.setFlashlightColor?.(0xef4444, 3.2);
+          if (visibleZombie.zClass === 'skittish' && h.pos.distanceTo(visibleZombie.pos) < 6.2) {
+            // TWITCH panics and flees when caught in a guard's beam!
+            visibleZombie.fleeTimer = Math.max(visibleZombie.fleeTimer, 4.2);
+            visibleZombie.fleeFromPos = h.pos.clone();
+            visibleZombie.sabotageTimer = 0;
+            visibleZombie.path = [];
+          }
+        }
       }
 
       let moveSpeed = 0;
@@ -4405,7 +4587,11 @@ export class LevelSession {
         h.cone.setAlert(true);
 
         // If an active alarm_post is close and alarm hasn't been triggered yet, sprint to trip it!
-        const nearbyAlarm = !this.alarmTriggered ? this.findNearestActiveAlarm(h.pos, 9.5) : null;
+        // Crawlers alone never trigger alarm sprints.
+        const nearbyAlarm =
+          !this.alarmTriggered && !spottedOnlyStealthHero
+            ? this.findNearestActiveAlarm(h.pos, 9.5)
+            : null;
         if (nearbyAlarm && h.def.archetype === 'guard') {
           const alarmPos = new THREE.Vector3(nearbyAlarm.def.x, 0, nearbyAlarm.def.z);
           moveSpeed = this.followNavPath(h, alarmPos, h.speed * 1.45 * slowMult, dt, 'human');
@@ -4645,9 +4831,16 @@ export class LevelSession {
       if (!z.alive || !z.active) continue;
       const d = h.pos.distanceTo(z.pos);
       if (d > maxDist) continue;
-      if (!this.hasClearLOS(h.pos, z.pos, z.zClass === 'crawler')) continue;
-      const crawlerBias = z.zClass === 'crawler' && d > 5.2 ? 4.5 : 0;
-      const score = d + crawlerBias;
+      if (!this.hasClearLOS(h.pos, z.pos, z.zClass === 'crawler' || z.zClass === 'skittish')) continue;
+      const stealthBias =
+        z.zClass === 'crawler' && d > 4.2
+          ? 6.0
+          : z.zClass === 'skittish' && d > 5.4
+            ? 4.0
+            : z.zClass === 'brute'
+              ? -2.5
+              : 0;
+      const score = d + stealthBias;
       if (score < bestScore) {
         bestScore = score;
         best = { kind: 'zombie', pos: z.pos, zombie: z };
@@ -4656,6 +4849,7 @@ export class LevelSession {
 
     const alphaDist = h.pos.distanceTo(this.alphaPos);
     if (
+      !this.localDowned &&
       alphaDist <= maxDist &&
       this.hasClearLOS(h.pos, this.alphaPos, this.isCrouching) &&
       (h.suspicion >= 0.7 || this.canHumanSeePoint(h, this.alphaPos, this.isCrouching))
@@ -4718,15 +4912,30 @@ export class LevelSession {
     } else if (target.zombie) {
       const z = target.zombie;
       z.hp -= h.damage;
+      if (z.zClass === 'skittish') {
+        // TWITCH panics and sprints away immediately when shot!
+        z.fleeTimer = 4.6;
+        z.fleeFromPos = h.pos.clone();
+        z.sabotageTimer = 0;
+        z.path = [];
+      } else if (z.alive && z.hp > 0 && !z.aggroHumanId) {
+        // Dumb-but-purposeful: Heroes retaliate against whoever shoots them!
+        z.aggroHumanId = h.id;
+      }
       if (z.hp <= 0) {
-        z.alive = false;
-        z.hp = 0;
+        if (z.zClass === 'kamikaze' && !z.detonated) {
+          this.detonateKamikaze(z);
+        } else {
+          z.alive = false;
+          z.hp = 0;
+        }
       }
     }
   }
 
   private damageAlphaZ(amount: number, fromPos?: THREE.Vector3): void {
     if (this.phase === 'defeat' || this.phase === 'victory' || this.phase === 'captured') return;
+    if (this.localDowned) return;
     this.alphaHp = Math.max(0, this.alphaHp - amount);
     const angle = this.cameraRig.addDirectionalHit(amount, fromPos, this.alphaPos);
     if (angle !== null) {
@@ -4735,6 +4944,19 @@ export class LevelSession {
     }
 
     if (this.alphaHp <= 0) {
+      // In 2P Co-Op with a standing partner, enter 25s bleed-out state so partner can revive!
+      if (this.coopActive && this.partnerConnected && !this.partnerDowned) {
+        this.localDowned = true;
+        this.localDownedTimer = 25;
+        this.crouchToggle = true;
+        this.isCrouching = true;
+        this.isSprinting = false;
+        sound.playAlert();
+        this.pushCallout('DOWNED! CALL PARTNER FOR REVIVE', 'crimson', 3.4);
+        this.triggerBark('ALPHA Z', 'I am hit! Need a hand over here!', 'alert', 3.5);
+        this.callbacks.onCoopPing?.('help', this.alphaPos.x, this.alphaPos.y, this.alphaPos.z);
+        return;
+      }
       this.phase = 'defeat';
       if (this.blueprintGridMesh) this.blueprintGridMesh.visible = false;
       sound.playDefeat();
@@ -4850,10 +5072,12 @@ export class LevelSession {
   }
 
   // =========================================================================
-  // 3-Class Horde AI (A* NavGrid Powered — Zero Stuck Zombies!)
+  // 5-Hero Specialist Pack AI (A* NavGrid Powered — Dumb-but-Purposeful!)
   // =========================================================================
 
   private updateZombies(dt: number): void {
+    const b = this.level.compoundBounds;
+
     for (const z of this.zombies) {
       if (!z.active) continue;
 
@@ -4865,6 +5089,7 @@ export class LevelSession {
       z.attackCooldown = Math.max(0, z.attackCooldown - dt);
       z.attackAnimTimer = Math.max(0, z.attackAnimTimer - dt);
       z.frenzyTimer = Math.max(0, z.frenzyTimer - dt);
+      z.fleeTimer = Math.max(0, z.fleeTimer - dt);
       z.pathTimer = Math.max(0, z.pathTimer - dt);
 
       // Drop smoothly if converted on a rooftop and steps off the edge
@@ -4881,9 +5106,12 @@ export class LevelSession {
       }
 
       const isCrawler = z.zClass === 'crawler';
+      const isTwitch = z.zClass === 'skittish';
+      const isBrute = z.zClass === 'brute';
+      const isBoomer = z.zClass === 'kamikaze';
       const speedMult = z.frenzyTimer > 0 ? 1.24 : 1.0;
 
-      // 1. Legless Crawler special: slips vents & unlatches linked gates!
+      // 1. VENT (Crawler): slips vents & unlatches linked gates silently!
       if (isCrawler) {
         for (const obs of this.obstacles) {
           if (obs.def.kind === 'vent') {
@@ -4897,8 +5125,8 @@ export class LevelSession {
                 ) {
                   this.openGate(
                     gate,
-                    'ALPHA Z',
-                    'Crawler slipped the vent and popped the security gate!'
+                    z.callsign,
+                    `${z.callsign} slipped the vent and popped the security gate!`
                   );
                 }
               }
@@ -4906,19 +5134,89 @@ export class LevelSession {
           } else if (obs.def.kind === 'gate' && !obs.isOpen) {
             const dGate = Math.hypot(obs.def.x - z.pos.x, obs.def.z - z.pos.z);
             if (dGate < 2.4) {
-              this.openGate(obs, 'ALPHA Z', 'Crawler unlatched the gate from inside!');
+              this.openGate(obs, z.callsign, `${z.callsign} unlatched the gate from inside!`);
             }
           }
         }
       }
 
-      // 2. Brute special: smashes weak wooden walls & crates!
-      if (z.zClass === 'brute') {
+      // 2. TWITCH (Scared Saboteur): flees when threatened; disables generators, alarms & lamp poles!
+      if (isTwitch) {
+        if (z.fleeTimer > 0 && z.fleeFromPos) {
+          const dx = z.pos.x - z.fleeFromPos.x;
+          const dz = z.pos.z - z.fleeFromPos.z;
+          const len = Math.max(0.01, Math.hypot(dx, dz));
+          const away = new THREE.Vector3(
+            THREE.MathUtils.clamp(z.pos.x + (dx / len) * 6.0, -this.level.mapWidth * 0.45, this.level.mapWidth * 0.45),
+            0,
+            THREE.MathUtils.clamp(z.pos.z + (dz / len) * 6.0, -this.level.mapDepth * 0.45, this.level.mapDepth * 0.45)
+          );
+          const moveSpeed = this.followNavPath(z, away, z.speed * 1.28, dt, z.zClass);
+          this.applyZombieSeparation(z, dt);
+          z.rig.group.position.copy(z.pos);
+          z.rig.group.rotation.y = z.facingYaw;
+          z.rig.update(dt, moveSpeed, moveSpeed > 0.12 ? 'move' : 'idle', this.animTime);
+          continue;
+        }
+
+        const sabTarget = this.findSabotageTarget(z);
+        if (sabTarget) {
+          const sPos = new THREE.Vector3(sabTarget.def.x, 0, sabTarget.def.z);
+          const dist = Math.hypot(sPos.x - z.pos.x, sPos.z - z.pos.z);
+          const reach = Math.max(sabTarget.def.w, sabTarget.def.d) * 0.5 + 1.55;
+          if (dist <= reach) {
+            z.facingYaw = angleLerp(
+              z.facingYaw,
+              Math.atan2(sPos.x - z.pos.x, sPos.z - z.pos.z),
+              Math.min(1, dt * 10)
+            );
+            z.sabotageTimer += dt;
+            if (z.sabotageTimer >= 1.05) {
+              z.sabotageTimer = 0;
+              this.sabotageEquipmentByHero(z, sabTarget);
+              if (z.targetObstacleId === sabTarget.def.id) {
+                z.targetObstacleId = null;
+                z.orderTarget = null;
+              }
+            }
+            z.rig.group.position.copy(z.pos);
+            z.rig.group.rotation.y = z.facingYaw;
+            z.rig.update(dt, 0, 'attack', this.animTime);
+            continue;
+          } else {
+            const moveSpeed = this.followNavPath(z, sPos, z.speed * speedMult, dt, z.zClass);
+            this.applyZombieSeparation(z, dt);
+            z.rig.group.position.copy(z.pos);
+            z.rig.group.rotation.y = z.facingYaw;
+            z.rig.update(dt, moveSpeed, moveSpeed > 0.12 ? 'move' : 'idle', this.animTime);
+            continue;
+          }
+        }
+      }
+
+      // 3. BRUCE (Heavy Breacher): immediately raises compound alarm upon entry, smashes barriers/walls/crates!
+      if (isBrute) {
+        const insideCompound =
+          z.pos.x >= b.minX - 1.2 &&
+          z.pos.x <= b.maxX + 1.2 &&
+          z.pos.z >= b.minZ - 1.2 &&
+          z.pos.z <= b.maxZ + 1.2;
+        if (insideCompound && !z.alarmAnnounced) {
+          z.alarmAnnounced = true;
+          this.alarmTriggered = true;
+          sound.playGoCode();
+          this.triggerCompoundAlert(
+            z.pos,
+            'HEAVY BREACHER IN THE YARD — SOUND ALL ALARMS!'
+          );
+          this.pushCallout(`${z.callsign} STOMPED IN — ALARM RAISED!`, 'crimson', 2.8);
+        }
+
         const breakable = this.findBruteBreakableTarget(z);
         if (breakable) {
           const bPos = new THREE.Vector3(breakable.def.x, 0, breakable.def.z);
           const dist = Math.hypot(bPos.x - z.pos.x, bPos.z - z.pos.z);
-          const reach = Math.max(breakable.def.w, breakable.def.d) * 0.5 + 1.45;
+          const reach = Math.max(breakable.def.w, breakable.def.d) * 0.5 + 1.55;
           if (dist <= reach) {
             z.facingYaw = angleLerp(
               z.facingYaw,
@@ -4938,9 +5236,41 @@ export class LevelSession {
         }
       }
 
-      // 3. Target selection
+      // 4. BOOMER (Kamikaze Detonator): blasts guard clusters, barriers, or arrival target!
+      if (isBoomer && !z.detonated) {
+        let nearbyHumans = 0;
+        let closestHumanDist = Infinity;
+        for (const h of this.humans) {
+          if (!h.alive || h.inWatchtowerId) continue;
+          const d = Math.hypot(h.pos.x - z.pos.x, h.pos.z - z.pos.z);
+          if (d < closestHumanDist) closestHumanDist = d;
+          if (d <= 2.4) nearbyHumans += 1;
+        }
+        const arrivedAtOrder =
+          z.orderTarget !== null &&
+          Math.hypot(z.orderTarget.x - z.pos.x, z.orderTarget.z - z.pos.z) < 2.2;
+        const nearBreakableTarget =
+          z.targetObstacleId !== null &&
+          this.obstacles.some(
+            (o) =>
+              o.def.id === z.targetObstacleId &&
+              !o.destroyed &&
+              Math.hypot(o.def.x - z.pos.x, o.def.z - z.pos.z) < 2.5
+          );
+        if (
+          nearbyHumans >= 2 ||
+          closestHumanDist <= 1.55 ||
+          nearBreakableTarget ||
+          (arrivedAtOrder && closestHumanDist <= 4.8)
+        ) {
+          this.detonateKamikaze(z);
+          continue;
+        }
+      }
+
+      // 5. Dumb-but-purposeful targeting: move to orderTarget & only attack in response or close proximity!
       let targetHuman: HumanEntity | null = null;
-      if (z.aggroHumanId) {
+      if (!isTwitch && z.aggroHumanId) {
         const found = this.humans.find((h) => h.id === z.aggroHumanId && h.alive && !h.inWatchtowerId);
         if (found) targetHuman = found;
         else z.aggroHumanId = null;
@@ -4955,9 +5285,9 @@ export class LevelSession {
             (o.def.kind === 'vent' || (o.def.kind === 'gate' && !o.isOpen))
         );
 
-      if (!targetHuman && !headingToLockedVent) {
-        const engageRadius = z.orderTarget ? 5.5 : 999;
-        targetHuman = this.findNearestLivingHuman(z.pos, true, engageRadius);
+      const proximityRadius = z.mood === 'ravenous' ? 6.5 : 4.5;
+      if (!isTwitch && !targetHuman && !headingToLockedVent) {
+        targetHuman = this.findNearestLivingHuman(z.pos, true, proximityRadius);
       }
 
       if (z.orderTarget && Math.hypot(z.orderTarget.x - z.pos.x, z.orderTarget.z - z.pos.z) < 1.6) {
@@ -4970,7 +5300,7 @@ export class LevelSession {
 
       if (targetHuman) {
         const dist = Math.hypot(targetHuman.pos.x - z.pos.x, targetHuman.pos.z - z.pos.z);
-        const meleeReach = z.zClass === 'brute' ? 1.85 : 1.5;
+        const meleeReach = isBrute ? 1.85 : 1.5;
 
         if (dist <= meleeReach && Math.abs(targetHuman.pos.y - z.pos.y) < 1.4) {
           z.facingYaw = angleLerp(
@@ -4979,7 +5309,7 @@ export class LevelSession {
             Math.min(1, dt * 12)
           );
           if (z.attackCooldown <= 0) {
-            z.attackCooldown = z.zClass === 'brute' ? 1.05 : 0.82;
+            z.attackCooldown = isBrute ? 1.05 : 0.82;
             z.attackAnimTimer = 0.35;
             this.zombieAttackHuman(z, targetHuman);
           }
@@ -4989,14 +5319,9 @@ export class LevelSession {
       } else if (z.orderTarget) {
         moveSpeed = this.followNavPath(z, z.orderTarget, z.speed * speedMult, dt, z.zClass);
       } else {
-        const fallbackHuman = this.findNearestLivingHuman(z.pos, true);
-        if (fallbackHuman) {
-          moveSpeed = this.followNavPath(z, fallbackHuman.pos, z.speed * speedMult, dt, z.zClass);
-        } else {
-          // Follow Alpha Z cleanly when no ground humans remain
-          if (Math.hypot(this.alphaPos.x - z.pos.x, this.alphaPos.z - z.pos.z) > 2.5) {
-            moveSpeed = this.followNavPath(z, this.alphaPos, z.speed, dt, z.zClass);
-          }
+        // After finishing order, stay near Cole (or hold) unless a threat is within proximityRadius
+        if (Math.hypot(this.alphaPos.x - z.pos.x, this.alphaPos.z - z.pos.z) > 3.2) {
+          moveSpeed = this.followNavPath(z, this.alphaPos, z.speed, dt, z.zClass);
         }
       }
 
@@ -5010,22 +5335,143 @@ export class LevelSession {
     }
   }
 
+  private findSabotageTarget(z: ZombieEntity): ObstacleRuntime | null {
+    const isActiveSab = (o: ObstacleRuntime): boolean =>
+      !o.destroyed &&
+      ((o.def.kind === 'generator' && o.generatorActive) ||
+        (o.def.kind === 'alarm_post' && o.alarmActive) ||
+        (o.def.kind === 'lamp_pole' && o.powered));
+
+    if (z.targetObstacleId) {
+      const assigned = this.obstacles.find((o) => o.def.id === z.targetObstacleId && isActiveSab(o));
+      if (assigned) return assigned;
+    }
+
+    let best: ObstacleRuntime | null = null;
+    let bestDist = 18.0;
+    for (const obs of this.obstacles) {
+      if (!isActiveSab(obs)) continue;
+      const d = Math.hypot(obs.def.x - z.pos.x, obs.def.z - z.pos.z);
+      if (d < bestDist) {
+        bestDist = d;
+        best = obs;
+      }
+    }
+    return best;
+  }
+
+  private sabotageEquipmentByHero(z: ZombieEntity, obs: ObstacleRuntime): void {
+    const pos = new THREE.Vector3(obs.def.x, 0.5, obs.def.z);
+    sound.playGateUnlock();
+    this.effects.spawnLureRipple(pos);
+
+    if (obs.def.kind === 'generator' && obs.generatorActive) {
+      obs.generatorActive = false;
+      obs.powered = false;
+      obs.handle.setGeneratorActive?.(false);
+      for (const pid of obs.def.powersIds ?? []) {
+        const tower = this.obstacles.find((o) => o.def.id === pid);
+        if (tower) this.disableWatchtower(tower, 'Power died! Breaker tripped!');
+      }
+      for (const vf of this.ventFloodlights) {
+        vf.active = false;
+        vf.cone.setVisible(false);
+      }
+      this.pushCallout(`${z.callsign} CUT THE POWER!`, 'cyan', 2.4);
+      this.triggerBark(z.callsign, 'Generator shorted out. Spotlights dark!', 'alpha', 2.8);
+    } else if (obs.def.kind === 'alarm_post' && obs.alarmActive) {
+      obs.alarmActive = false;
+      obs.handle.setGeneratorActive?.(false);
+      this.pushCallout(`${z.callsign} WIRED ALARM DEAD!`, 'cyan', 2.4);
+      this.triggerBark(z.callsign, 'Alarm box snipped silently.', 'alpha', 2.6);
+    } else if (obs.def.kind === 'lamp_pole' && obs.powered) {
+      obs.powered = false;
+      obs.destroyed = true;
+      obs.handle.setDestroyed?.();
+      this.pushCallout(`${z.callsign} KILLED A YARD LAMP!`, 'cyan', 2.0);
+    }
+    this.emitHUD();
+  }
+
+  private detonateKamikaze(z: ZombieEntity): void {
+    if (z.detonated) return;
+    z.detonated = true;
+    z.alive = false;
+    z.hp = 0;
+
+    const blastPos = z.pos.clone();
+    const radius = Math.max(4.4, z.blastRadius || 5.2);
+    this.effects.spawnExplosion(blastPos);
+    sound.playExplosion();
+    this.cameraRig.addShake(0.75);
+    this.pushCallout(`${z.callsign} DETONATED!`, 'crimson', 2.6);
+
+    // Destroy weak walls, barriers, crates, alarms, generators & chain propane
+    for (const obs of this.obstacles) {
+      if (obs.destroyed) continue;
+      const d = Math.hypot(obs.def.x - blastPos.x, obs.def.z - blastPos.z);
+      if (d > radius * 0.9) continue;
+      if (
+        obs.def.kind === 'wall_wood_weak' ||
+        obs.def.kind === 'crate' ||
+        obs.def.kind === 'barrier'
+      ) {
+        obs.destroyed = true;
+        obs.hp = 0;
+        obs.handle.setDestroyed?.();
+        this.effects.spawnWoodShatter(new THREE.Vector3(obs.def.x, 1.0, obs.def.z));
+      } else if (obs.def.kind === 'gate' && !obs.isOpen) {
+        obs.isOpen = true;
+        obs.handle.setGateOpen?.(true);
+      } else if (obs.def.kind === 'alarm_post' && obs.alarmActive) {
+        obs.alarmActive = false;
+        obs.handle.setGeneratorActive?.(false);
+      } else if (obs.def.kind === 'propane') {
+        this.detonatePropane(obs);
+      }
+    }
+
+    // Blast all living humans inside radius
+    for (const h of this.humans) {
+      if (!h.alive) continue;
+      const d = Math.hypot(h.pos.x - blastPos.x, h.pos.z - blastPos.z);
+      if (d > radius) continue;
+      if (h.inWatchtowerId) this.dropHumanFromWatchtower(h);
+      const dmg = d < radius * 0.65 ? z.damage * 1.15 : z.damage * 0.72;
+      h.hp -= dmg;
+      if (h.hp <= 0) {
+        this.heroKills.kamikaze += 1;
+        this.killHumanNoConvert(h);
+      } else {
+        this.injureHumanFromBlast(h);
+      }
+    }
+
+    // Friendly-fire hazard if Cole stands too close to Boomer!
+    if (Math.hypot(this.alphaPos.x - blastPos.x, this.alphaPos.z - blastPos.z) < 4.2) {
+      this.damageAlphaZ(28, blastPos);
+    }
+
+    this.triggerCompoundAlert(blastPos, 'BIO-BLAST IN THE COMPOUND! ALL UNITS CONVERGE!');
+    this.navGrid.markDirty();
+    this.emitHUD();
+  }
+
   private findBruteBreakableTarget(z: ZombieEntity): ObstacleRuntime | null {
+    const isBreakable = (k: ObstacleDef['kind']): boolean =>
+      k === 'wall_wood_weak' || k === 'crate' || k === 'barrier';
+
     if (z.targetObstacleId) {
       const assigned = this.obstacles.find(
-        (o) =>
-          o.def.id === z.targetObstacleId &&
-          !o.destroyed &&
-          (o.def.kind === 'wall_wood_weak' || o.def.kind === 'crate')
+        (o) => o.def.id === z.targetObstacleId && !o.destroyed && isBreakable(o.def.kind)
       );
       if (assigned) return assigned;
     }
 
     let best: ObstacleRuntime | null = null;
-    let bestDist = 4.4;
+    let bestDist = 4.6;
     for (const obs of this.obstacles) {
-      if (obs.destroyed) continue;
-      if (obs.def.kind !== 'wall_wood_weak' && obs.def.kind !== 'crate') continue;
+      if (obs.destroyed || !isBreakable(obs.def.kind)) continue;
       const d = Math.hypot(obs.def.x - z.pos.x, obs.def.z - z.pos.z);
       if (d < bestDist) {
         bestDist = d;
@@ -5045,6 +5491,7 @@ export class LevelSession {
     sound.playBite();
 
     if (h.hp <= 0) {
+      this.heroKills[z.zClass] = (this.heroKills[z.zClass] ?? 0) + 1;
       this.convertHumanByBite(h, h.injured);
     } else {
       h.rig.setHealthBar?.(h.hp / h.maxHp, true);
@@ -5381,13 +5828,16 @@ export class LevelSession {
   private findVisibleZombieForHuman(h: HumanEntity): ZombieEntity | null {
     for (const z of this.zombies) {
       if (!z.alive || !z.active) continue;
-      const lowProfile = z.zClass === 'crawler';
+      const isCrawler = z.zClass === 'crawler';
+      const isTwitch = z.zClass === 'skittish';
+      const lowProfile = isCrawler || isTwitch;
       if (lowProfile) {
         const d = h.pos.distanceTo(z.pos);
         const inVentLight = this.ventFloodlights.some(
           (vf) => vf.active && Math.hypot(z.pos.x - vf.target.x, z.pos.z - vf.target.z) < 3.4
         );
-        if (d > 4.8 && !inVentLight) continue;
+        const stealthLimit = isCrawler ? 4.2 : 5.4;
+        if (d > stealthLimit && !inVentLight) continue;
       }
       if (this.canHumanSeePoint(h, z.pos, lowProfile)) {
         return z;
@@ -5469,10 +5919,25 @@ export class LevelSession {
   }
 
   private findInteractTarget(): {
-    obstacle: ObstacleRuntime;
+    obstacle: ObstacleRuntime | null;
     kind: Exclude<InteractKind, null>;
     label: string;
   } | null {
+    // 0. Co-Op Revive Partner (highest priority when partner is downed nearby!)
+    if (this.coopActive && this.partnerConnected && this.partnerDowned && !this.localDowned) {
+      const dp = Math.hypot(
+        this.partnerPos.x - this.alphaPos.x,
+        this.partnerPos.z - this.alphaPos.z
+      );
+      if (dp <= 2.9 && Math.abs(this.partnerPos.y - this.alphaPos.y) < 1.8) {
+        return {
+          obstacle: null,
+          kind: 'revive_partner',
+          label: `REVIVE ${this.partnerCallsign}`,
+        };
+      }
+    }
+
     const elevated = this.alphaPos.y >= 1.0;
 
     // 1. Highest priority: Ladders (climb up from ground, climb down from roof/watchtower!)
@@ -5960,7 +6425,43 @@ export class LevelSession {
       alarmTriggered: this.alarmTriggered,
       nemesisBitten: this.nemesisBitten,
       nemesisEscaped: this.nemesisEscaped,
+      heroKills: { ...this.heroKills },
     };
+  }
+
+  private buildDeployedHeroHUD(): DeployedHeroHUD[] {
+    if (this.zombies.length > 0) {
+      return this.zombies
+        .filter((z) => !z.convertedInRaid)
+        .map((z) => ({
+          id: z.zClass,
+          callsign: z.callsign,
+          hp: Math.max(0, Math.ceil(z.hp)),
+          maxHp: Math.max(1, Math.ceil(z.maxHp)),
+          hunger: Math.round(z.hunger),
+          mood: z.mood,
+          alive: z.alive,
+          state: !z.alive ? 'KO' : z.fleeTimer > 0 ? 'FLEE' : z.active ? 'ACTIVE' : 'STAGED',
+        }));
+    }
+    const list: DeployedHeroHUD[] = [];
+    for (const cls of ZOMBIE_CLASS_ORDER) {
+      if ((this.deployedSquad[cls] ?? 0) <= 0) continue;
+      const hero = this.save.heroes?.[cls];
+      const spec = ZOMBIE_CLASSES[cls];
+      const eff = hero ? getHeroEffectiveStats(hero) : null;
+      list.push({
+        id: cls,
+        callsign: hero?.callsign ?? spec.defaultCallsign,
+        hp: eff?.maxHp ?? spec.maxHp,
+        maxHp: eff?.maxHp ?? spec.maxHp,
+        hunger: Math.round(hero?.hunger ?? 85),
+        mood: eff?.mood ?? 'fed',
+        alive: true,
+        state: 'STAGED',
+      });
+    }
+    return list;
   }
 
   public getHUDState(): MissionHUDState {
@@ -5969,9 +6470,12 @@ export class LevelSession {
     const goBCount = this.zombies.filter((z) => z.alive && !z.active && z.goCode === 'B').length;
 
     const biteLock =
-      this.phase === 'scout' || this.phase === 'raid' ? this.findBiteTarget() : null;
+      (this.phase === 'scout' || this.phase === 'raid') && !this.localDowned
+        ? this.findBiteTarget()
+        : null;
     const interactLock =
-      this.phase === 'scout' || this.phase === 'raid' || this.phase === 'captured'
+      (this.phase === 'scout' || this.phase === 'raid' || this.phase === 'captured') &&
+      !this.localDowned
         ? this.findInteractTarget()
         : null;
 
@@ -5982,6 +6486,29 @@ export class LevelSession {
 
     const alarmsRemaining = this.countActiveAlarms();
     const humansRemaining = this.countHumansRemaining();
+
+    const coopInfo: CoopHUDInfo | null = this.coopActive
+      ? {
+          active: true,
+          isHost: this.coopIsHost,
+          roomCode: this.coopHudOverride?.roomCode ?? '',
+          partnerConnected: this.partnerConnected,
+          partnerCallsign: this.partnerCallsign,
+          partnerHp: Math.ceil(this.partnerHp),
+          partnerMaxHp: this.partnerMaxHp,
+          partnerDowned: this.partnerDowned,
+          partnerDownedTimer: Math.ceil(this.partnerDownedTimer),
+          localDowned: this.localDowned,
+          localDownedTimer: Math.ceil(this.localDownedTimer),
+          voiceMode: this.coopHudOverride?.voiceMode ?? 'ptt',
+          voiceConnected: this.coopHudOverride?.voiceConnected ?? false,
+          voiceError: this.coopHudOverride?.voiceError ?? null,
+          pingMs: this.coopHudOverride?.pingMs ?? 0,
+          localSpeaking: this.coopHudOverride?.localSpeaking ?? false,
+          partnerSpeaking: this.coopHudOverride?.partnerSpeaking ?? false,
+          pttActive: this.coopHudOverride?.pttActive ?? false,
+        }
+      : null;
 
     return {
       phase: this.phase,
@@ -6074,6 +6601,9 @@ export class LevelSession {
             )
           )
         : undefined,
+      bioFeedEarned: this.bioFeedEarned,
+      deployedHeroes: this.buildDeployedHeroHUD(),
+      coop: coopInfo,
     };
   }
 
@@ -6139,6 +6669,24 @@ export class LevelSession {
       });
     }
 
+    if (this.coopActive && this.partnerConnected) {
+      blips.push({
+        dx: this.partnerPos.x - px,
+        dz: this.partnerPos.z - pz,
+        kind: 'partner',
+        yaw: this.partnerYaw,
+        alerted: this.partnerDowned,
+      });
+    }
+
+    if (this.coopPingPos && this.coopPingTimer > 0) {
+      blips.push({
+        dx: this.coopPingPos.x - px,
+        dz: this.coopPingPos.z - pz,
+        kind: 'ping',
+      });
+    }
+
     return {
       playerYaw: this.cameraRig.getForwardYaw(),
       playerX: px,
@@ -6152,6 +6700,333 @@ export class LevelSession {
       })),
       blips,
     };
+  }
+
+  // =========================================================================
+  // 2P Co-Op Runtime (Partner Operative Rig, 3D Pings, Revive & State Sync)
+  // =========================================================================
+
+  public enableCoop(isHost: boolean, partnerCallsign = 'RECON-2'): void {
+    this.coopActive = true;
+    this.coopIsHost = isHost;
+    this.partnerCallsign = partnerCallsign;
+    this.partnerConnected = true;
+    this.partnerPos.set(this.level.playerSpawn.x + 1.8, 0, this.level.playerSpawn.z);
+    this.ensureCoopVisuals();
+    this.emitHUD();
+  }
+
+  private ensureCoopVisuals(): void {
+    if (!this.partnerRig || !this.partnerRig.group.parent) {
+      this.partnerRig = createCoopPartnerMesh();
+      this.partnerRig.group.position.copy(this.partnerPos);
+      this.entityGroup.add(this.partnerRig.group);
+    }
+    if (!this.partnerRingMesh || !this.partnerRingMesh.parent) {
+      const geo = new THREE.RingGeometry(0.55, 0.78, 24);
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.72,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      this.partnerRingMesh = new THREE.Mesh(geo, mat);
+      this.partnerRingMesh.rotation.x = -Math.PI / 2;
+      this.partnerRingMesh.position.set(this.partnerPos.x, 0.08, this.partnerPos.z);
+      this.entityGroup.add(this.partnerRingMesh);
+    }
+    if (!this.coopPingMesh || !this.coopPingMesh.parent) {
+      const geo = new THREE.CylinderGeometry(0.14, 0.28, 3.6, 10);
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0xfacc15,
+        transparent: true,
+        opacity: 0.78,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      this.coopPingMesh = new THREE.Mesh(geo, mat);
+      this.coopPingMesh.visible = false;
+      this.entityGroup.add(this.coopPingMesh);
+    }
+  }
+
+  public setCoopHUDInfo(info: CoopHUDInfo | null): void {
+    this.coopHudOverride = info;
+    if (info?.active) {
+      this.coopActive = true;
+      this.coopIsHost = info.isHost;
+      this.partnerConnected = info.partnerConnected;
+      this.partnerCallsign = info.partnerCallsign || 'RECON-2';
+      this.ensureCoopVisuals();
+    }
+  }
+
+  public updatePartnerState(state: {
+    x: number;
+    y: number;
+    z: number;
+    yaw: number;
+    hp: number;
+    maxHp: number;
+    downed: boolean;
+    downedTimer: number;
+    crouching: boolean;
+    sprinting: boolean;
+    connected: boolean;
+    callsign?: string;
+  }): void {
+    if (!this.coopActive) this.enableCoop(this.coopIsHost, state.callsign ?? 'RECON-2');
+    this.ensureCoopVisuals();
+    this.partnerPos.set(state.x, state.y, state.z);
+    this.partnerYaw = state.yaw;
+    this.partnerHp = state.hp;
+    this.partnerMaxHp = state.maxHp || 100;
+    this.partnerDowned = state.downed;
+    this.partnerDownedTimer = state.downedTimer;
+    this.partnerCrouching = state.crouching;
+    this.partnerSprinting = state.sprinting;
+    this.partnerConnected = state.connected;
+    if (state.callsign) this.partnerCallsign = state.callsign;
+  }
+
+  public applyPartnerReviveLocal(): void {
+    if (!this.localDowned) return;
+    this.localDowned = false;
+    this.localDownedTimer = 0;
+    this.alphaHp = Math.max(60, Math.round(this.alphaMaxHp * 0.65));
+    sound.playScan();
+    this.pushCallout(`${this.partnerCallsign} REVIVED YOU!`, 'cyan', 2.6);
+    this.emitHUD();
+  }
+
+  public triggerLocalPing(kind: CoopPingKind): void {
+    if (!this.coopActive) return;
+    const ping = this.findCrosshairPingTarget();
+    const pos = ping ? ping.pos : this.alphaPos.clone();
+    this.spawnCoopPing(kind, pos.x, pos.y, pos.z, 'YOU');
+    this.callbacks.onCoopPing?.(kind, pos.x, pos.y, pos.z);
+  }
+
+  public spawnCoopPing(
+    kind: CoopPingKind,
+    x: number,
+    y: number,
+    z: number,
+    sender = 'PARTNER'
+  ): void {
+    this.ensureCoopVisuals();
+    const colorMap: Record<CoopPingKind, number> = {
+      spot: 0xfacc15,
+      breach: 0xf97316,
+      sync_go: 0x4ade80,
+      help: 0xef4444,
+    };
+    const labelMap: Record<CoopPingKind, string> = {
+      spot: 'SPOT TARGET',
+      breach: 'BREACH HERE',
+      sync_go: 'SYNC GO!',
+      help: 'NEED REVIVE!',
+    };
+    const hex = colorMap[kind] ?? 0xfacc15;
+    this.coopPingPos = new THREE.Vector3(x, y, z);
+    this.coopPingTimer = 6.0;
+    if (this.coopPingMesh) {
+      this.coopPingMesh.visible = true;
+      this.coopPingMesh.position.set(x, y + 1.8, z);
+      (this.coopPingMesh.material as THREE.MeshBasicMaterial).color.setHex(hex);
+    }
+    this.effects.spawnCommandBeacon(this.coopPingPos, hex);
+    sound.playScan();
+    this.pushCallout(
+      `${sender}: ${labelMap[kind]}`,
+      kind === 'help' ? 'crimson' : kind === 'sync_go' ? 'emerald' : 'gold',
+      2.2
+    );
+  }
+
+  public getLocalCoopPose(): {
+    x: number;
+    y: number;
+    z: number;
+    yaw: number;
+    hp: number;
+    maxHp: number;
+    downed: boolean;
+    downedTimer: number;
+    crouching: boolean;
+    sprinting: boolean;
+  } {
+    return {
+      x: this.alphaPos.x,
+      y: this.alphaPos.y,
+      z: this.alphaPos.z,
+      yaw: this.alphaFacingYaw,
+      hp: Math.ceil(this.alphaHp),
+      maxHp: this.alphaMaxHp,
+      downed: this.localDowned,
+      downedTimer: this.localDownedTimer,
+      crouching: this.isCrouching,
+      sprinting: this.isSprinting,
+    };
+  }
+
+  public applyCoopAction(kind: string, targetId: string, _x: number, _y: number, _z: number): void {
+    if (kind === 'revive') {
+      this.applyPartnerReviveLocal();
+    } else if (kind === 'bite' && targetId) {
+      const h = this.humans.find((u) => u.id === targetId && u.alive);
+      if (h) this.convertHumanByBite(h, h.injured);
+    } else if (kind === 'go_a') {
+      this.triggerGoA();
+    } else if (kind === 'go_b') {
+      this.triggerGoB();
+    }
+  }
+
+  public getWorldSyncSnapshot(): string {
+    return JSON.stringify({
+      ba: this.baseAlerted ? 1 : 0,
+      at: this.alarmTriggered ? 1 : 0,
+      h: this.humans.map((u) => [
+        u.id,
+        u.alive ? 1 : 0,
+        Math.round(u.hp),
+        Math.round(u.pos.x * 10) / 10,
+        Math.round(u.pos.z * 10) / 10,
+        u.state,
+      ]),
+      z: this.zombies.map((u) => [
+        u.id,
+        u.alive ? 1 : 0,
+        u.active ? 1 : 0,
+        Math.round(u.hp),
+        Math.round(u.pos.x * 10) / 10,
+        Math.round(u.pos.z * 10) / 10,
+      ]),
+      o: this.obstacles
+        .filter((o) => o.destroyed || o.isOpen || !o.alarmActive || !o.powered)
+        .map((o) => [
+          o.def.id,
+          o.destroyed ? 1 : 0,
+          o.isOpen ? 1 : 0,
+          o.alarmActive ? 1 : 0,
+          o.powered ? 1 : 0,
+        ]),
+    });
+  }
+
+  public applyWorldSyncSnapshot(json: string): void {
+    if (!json || this.coopIsHost) return;
+    try {
+      const data = JSON.parse(json) as {
+        ba?: number;
+        at?: number;
+        h?: [string, number, number, number, number, HumanEntity['state']][];
+        o?: [string, number, number, number, number][];
+      };
+      if (typeof data.ba === 'number') this.baseAlerted = data.ba === 1;
+      if (typeof data.at === 'number') this.alarmTriggered = data.at === 1;
+      if (Array.isArray(data.h)) {
+        for (const [id, alive, hp, x, z, state] of data.h) {
+          const u = this.humans.find((hh) => hh.id === id);
+          if (!u) continue;
+          if (alive === 0 && u.alive) {
+            this.killHumanNoConvert(u);
+          } else {
+            u.hp = hp;
+            u.pos.x = THREE.MathUtils.lerp(u.pos.x, x, 0.45);
+            u.pos.z = THREE.MathUtils.lerp(u.pos.z, z, 0.45);
+            u.state = state;
+          }
+        }
+      }
+      if (Array.isArray(data.o)) {
+        for (const [id, destroyed, isOpen, alarmActive, powered] of data.o) {
+          const obs = this.obstacles.find((oo) => oo.def.id === id);
+          if (!obs) continue;
+          if (destroyed === 1 && !obs.destroyed) {
+            obs.destroyed = true;
+            obs.handle.setDestroyed?.();
+          }
+          if (isOpen === 1 && !obs.isOpen) {
+            obs.isOpen = true;
+            obs.handle.setGateOpen?.(true);
+          }
+          if (alarmActive === 0 && obs.alarmActive) {
+            obs.alarmActive = false;
+            obs.handle.setGeneratorActive?.(false);
+          }
+          if (powered === 0 && obs.powered) {
+            obs.powered = false;
+            obs.generatorActive = false;
+            obs.handle.setGeneratorActive?.(false);
+          }
+        }
+      }
+    } catch {
+      // ignore malformed snapshot packet
+    }
+  }
+
+  private updateCoopRuntime(dt: number): void {
+    if (this.localDowned) {
+      this.localDownedTimer = Math.max(0, this.localDownedTimer - dt);
+      if (this.localDownedTimer <= 0 || this.partnerDowned) {
+        this.localDowned = false;
+        this.phase = 'defeat';
+        if (this.blueprintGridMesh) this.blueprintGridMesh.visible = false;
+        sound.playDefeat();
+        this.triggerBark('ALPHA Z', 'Both operatives down. Pulling back to Haven.', 'alert', 3.6);
+      }
+    }
+
+    if (this.partnerRig) {
+      this.partnerRig.group.visible = this.partnerConnected;
+      if (this.partnerConnected) {
+        const prev = this.partnerRig.group.position;
+        const speed = prev.distanceTo(this.partnerPos) / Math.max(0.016, dt);
+        prev.lerp(this.partnerPos, Math.min(1, dt * 14));
+        this.partnerRig.group.rotation.y = angleLerp(
+          this.partnerRig.group.rotation.y,
+          this.partnerYaw,
+          Math.min(1, dt * 14)
+        );
+        const anim: RigAnimState = this.partnerDowned
+          ? 'injured'
+          : speed > 0.25
+            ? this.partnerCrouching
+              ? 'crouch'
+              : 'move'
+            : this.partnerCrouching
+              ? 'crouch'
+              : 'idle';
+        this.partnerRig.update(dt, Math.min(8, speed), anim, this.animTime);
+      }
+    }
+
+    if (this.partnerRingMesh) {
+      this.partnerRingMesh.visible = this.partnerConnected;
+      if (this.partnerConnected) {
+        this.partnerRingMesh.position.set(
+          this.partnerPos.x,
+          this.partnerPos.y + 0.08,
+          this.partnerPos.z
+        );
+        const mat = this.partnerRingMesh.material as THREE.MeshBasicMaterial;
+        mat.color.setHex(this.partnerDowned ? 0xef4444 : 0x38bdf8);
+        const pulse = this.partnerDowned ? 1.15 + Math.sin(this.animTime * 8) * 0.2 : 1.0;
+        this.partnerRingMesh.scale.setScalar(pulse);
+      }
+    }
+
+    if (this.coopPingTimer > 0) {
+      this.coopPingTimer = Math.max(0, this.coopPingTimer - dt);
+      if (this.coopPingMesh) {
+        this.coopPingMesh.visible = this.coopPingTimer > 0;
+        this.coopPingMesh.rotation.y += dt * 2.2;
+      }
+    }
   }
 
   private emitHUD(): void {

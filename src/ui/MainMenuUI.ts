@@ -7,6 +7,7 @@ export interface MainMenuCallbacks {
   onNewCampaign: () => void;
   onSelectArchiveLevel: (levelId: string) => void;
   onUpdateSettings: (settings: GameSettings) => void;
+  onOpenCoop?: () => void;
 }
 
 type ActiveModal = 'none' | 'settings' | 'archive' | 'confirm_new';
@@ -102,7 +103,17 @@ export class MainMenuUI {
       : 0;
     const totalStrongholds = this.levels.filter((l) => !l.isStragglerHunt).length;
 
-    // Brand new player: ONLY ALPHA Z title + ONE prominent emerald START STORY button + tiny gear icon!
+    // Brand new player: START STORY + CO-OP 2P; returning player: CONTINUE + CO-OP 2P + NEW + ARCHIVE
+    const coopBtnHtml = `
+        <button type="button" class="az-btn az-btn-coop" data-action="open-coop">
+          <span style="display:inline-flex;align-items:center;gap:8px;">
+            ${iconSvg('coop', 15)}
+            <span>CO-OP 2P</span>
+          </span>
+          <span class="az-mono" style="font-size:10px;opacity:0.85;">VOICE</span>
+        </button>
+    `;
+
     const buttonsHtml = !introSeen
       ? `
         <button type="button" class="az-btn az-btn-go" data-action="continue" style="min-height:50px;">
@@ -111,6 +122,7 @@ export class MainMenuUI {
           </span>
           ${iconSvg('play', 16)}
         </button>
+        ${coopBtnHtml}
       `
       : `
         <button type="button" class="az-btn az-btn-go" data-action="continue">
@@ -124,6 +136,7 @@ export class MainMenuUI {
               : ''
           }
         </button>
+        ${coopBtnHtml}
 
         <button type="button" class="az-btn" data-action="new">
           <span>NEW</span>
@@ -163,6 +176,9 @@ export class MainMenuUI {
 
     this.root.querySelector('[data-action="continue"]')?.addEventListener('click', () => {
       this.callbacks.onContinue();
+    });
+    this.root.querySelector('[data-action="open-coop"]')?.addEventListener('click', () => {
+      this.callbacks.onOpenCoop?.();
     });
     this.root.querySelector('[data-action="new"]')?.addEventListener('click', () => {
       this.openModal('confirm_new');

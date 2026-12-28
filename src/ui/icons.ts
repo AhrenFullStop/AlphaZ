@@ -3,7 +3,9 @@ import type { StoryBeat, ZombieClass } from '../types';
 export type IconName =
   | 'normie'
   | 'crawler'
+  | 'skittish'
   | 'brute'
+  | 'kamikaze'
   | 'bite'
   | 'shoot'
   | 'eye'
@@ -52,7 +54,13 @@ export type IconName =
   | 'alert'
   | 'radio'
   | 'preview'
-  | 'close';
+  | 'close'
+  | 'mic'
+  | 'mic_off'
+  | 'ping'
+  | 'meat'
+  | 'revive'
+  | 'coop';
 
 const SVG_PATHS: Record<IconName, string> = {
   normie:
@@ -61,8 +69,14 @@ const SVG_PATHS: Record<IconName, string> = {
   crawler:
     '<circle cx="17.5" cy="9.5" r="2.4" fill="currentColor"/><path d="M4 16.5c2.2-.3 4.4-1.2 6.8-2.4l3.5-1.6c1.2-.5 2.5.1 2.9 1.3l.9 2.7h2.4v2h-3.8l-1-2.5-2.1 1.1 1.2 2.4h-2.3l-1.5-2.5-2.4.9C6.8 18.6 5.2 18.5 3.5 18L4 16.5z" fill="currentColor"/>',
 
+  skittish:
+    '<circle cx="14.5" cy="6.8" r="2.2" fill="currentColor"/><path d="M12.5 9.8l-3.8 1.9c-1.1.6-1.5 1.9-1 3l.7 1.6-2.9 1.9 1.1 1.8 4.4-2.5c.8-.5 1.2-1.4.9-2.3l-.5-1.4 2.2-.8 1.5 2.7 3 .6.4-2-2.2-.5-1.7-3.1c-.4-.7-1.3-1.2-2.1-.9z" fill="currentColor"/><path d="M4 5.5l2.5 2.5-1.5 1.5L7.5 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
+
   brute:
     '<circle cx="12" cy="4.8" r="2.3" fill="currentColor"/><path d="M5.2 8.2C6 7.4 7.5 7 9.2 7h5.6c1.7 0 3.2.4 4 1.2l1.4 4.8-2.5.8-.9-3.2v5.4l.8 5h-3.2l-.9-4h-3l-.9 4H6.4l.8-5v-5.4l-.9 3.2-2.5-.8 1.4-4.8z" fill="currentColor"/><path d="M9.6 8.4L12 12l2.4-3.6" fill="none" stroke="#0b1224" stroke-width="1.4" stroke-linecap="round"/>',
+
+  kamikaze:
+    '<circle cx="12" cy="13.5" r="6.2" fill="currentColor"/><path d="M12 7.3V4.5M16.5 8.8l2-2M7.5 8.8l-2-2M12 2.5l1.2 1.8L12 5.2l-1.2-.9L12 2.5z" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="10" cy="12.8" r="1.1" fill="#0b1224"/><circle cx="14" cy="12.8" r="1.1" fill="#0b1224"/><path d="M9.5 16h5" stroke="#0b1224" stroke-width="1.6" stroke-linecap="round"/>',
 
   bite:
     '<path d="M4 9.5C6.5 6.8 9.2 6 12 6s5.5.8 8 3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M7.2 8.2l1.6 5.4 1.6-4.6M16.8 8.2l-1.6 5.4-1.6-4.6" fill="currentColor"/><path d="M5.5 15.8C7.6 17.6 9.8 18.2 12 18.2s4.4-.6 6.5-2.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
@@ -222,6 +236,24 @@ const SVG_PATHS: Record<IconName, string> = {
 
   close:
     '<path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
+
+  mic:
+    '<rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5M8.5 21.5h7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+
+  mic_off:
+    '<rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor" opacity="0.45"/><path d="M5.5 11.5a6.5 6.5 0 0 0 10.6 5M12 18v3.5M8.5 21.5h7M4 4l16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+
+  ping:
+    '<circle cx="12" cy="10" r="3" fill="currentColor"/><path d="M12 2.5C7.8 2.5 4.5 5.8 4.5 10c0 5.2 7.5 11.5 7.5 11.5S19.5 15.2 19.5 10c0-4.2-3.3-7.5-7.5-7.5z" fill="none" stroke="currentColor" stroke-width="2"/>',
+
+  meat:
+    '<path d="M18.2 5.8c-2.2-2.2-6-1.8-8.6.8L5.4 10.8c-1.8 1.8-1.8 4.7 0 6.5l1.3 1.3c1.8 1.8 4.7 1.8 6.5 0l4.2-4.2c2.6-2.6 3-6.4.8-8.6z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="14.5" cy="9.5" r="2.1" fill="currentColor"/>',
+
+  revive:
+    '<path d="M12 4.5v15M4.5 12h15" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="3 2.5"/>',
+
+  coop:
+    '<circle cx="8.5" cy="7.5" r="2.6" fill="currentColor"/><circle cx="15.8" cy="8.5" r="2.3" fill="currentColor" opacity="0.85"/><path d="M3.5 18.5v-2.2c0-2.1 1.7-3.8 3.8-3.8h2.4c2.1 0 3.8 1.7 3.8 3.8v2.2M13.5 18.5v-1.8c0-1.6 1.3-3 3-3h1.2c1.6 0 2.8 1.3 2.8 3v1.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
 };
 
 export function iconSvg(name: IconName, size = 18, className = ''): string {
@@ -232,19 +264,25 @@ export function iconSvg(name: IconName, size = 18, className = ''): string {
 export const CLASS_COLOR: Record<ZombieClass, string> = {
   normie: '#4ade80',
   crawler: '#38bdf8',
+  skittish: '#a78bfa',
   brute: '#f97316',
+  kamikaze: '#ef4444',
 };
 
 export const CLASS_NAME: Record<ZombieClass, string> = {
-  normie: 'Normie',
-  crawler: 'Crawler',
-  brute: 'Brute',
+  normie: 'Hound',
+  crawler: 'Vent',
+  skittish: 'Twitch',
+  brute: 'Bruce',
+  kamikaze: 'Boomer',
 };
 
 export const CLASS_TAG: Record<ZombieClass, string> = {
-  normie: 'SWARM',
-  crawler: 'VENTS',
-  brute: 'BREACH',
+  normie: 'STRIKER',
+  crawler: 'STEALTH',
+  skittish: 'SABOTEUR',
+  brute: 'BREACHER',
+  kamikaze: 'VOLATILE',
 };
 
 export function classIcon(cls: ZombieClass, size = 18, className = ''): string {

@@ -75,15 +75,18 @@ export class DebriefUI {
           </div>`
         : '';
 
+    const heroUnlockHtml = summary.unlockedHeroClass
+      ? `<div class="az-tag" style="padding:6px 10px;border-color:var(--az-cyan);color:var(--az-cyan);background:rgba(12,74,110,0.42);gap:7px;">
+          ${classIcon(summary.unlockedHeroClass, 16)}
+          <span>HERO JOINED PACK: ${esc(summary.unlockedHeroClass.toUpperCase())}</span>
+        </div>`
+      : '';
+
+    const bioFeed = summary.bioFeedGained ?? 0;
     const recruitChips: string[] = [];
-    if (summary.gainedNormies > 0) {
+    if (bioFeed > 0) {
       recruitChips.push(
-        `<span class="az-tag az-mono" style="color:var(--az-emerald);border-color:rgba(74,222,128,0.4);">${classIcon('normie', 12)} +${summary.gainedNormies}</span>`
-      );
-    }
-    if (summary.gainedCrawlers > 0) {
-      recruitChips.push(
-        `<span class="az-tag az-mono" style="color:var(--az-cyan);border-color:rgba(56,189,248,0.4);">${classIcon('crawler', 12)} +${summary.gainedCrawlers}</span>`
+        `<span class="az-tag az-mono" style="color:#fca5a5;border-color:rgba(248,113,113,0.45);">${iconSvg('meat', 12)} +${bioFeed} MEAT</span>`
       );
     }
     if (summary.bonusSuppliesLooted > 0) {
@@ -113,6 +116,7 @@ export class DebriefUI {
 
         <div class="az-debrief-body">
           ${badgesHtml}
+          ${heroUnlockHtml}
           ${featureUnlockHtml}
           ${weaponUnlockHtml}
 
@@ -121,7 +125,7 @@ export class DebriefUI {
             <div class="az-stat-tile">
               <span style="color:var(--az-emerald);">${iconSvg('bite', 18)}</span>
               <span class="az-stat-val az-mono">${totalTurned}</span>
-              <span class="az-stat-lbl">TURNED</span>
+              <span class="az-stat-lbl">BITTEN</span>
             </div>
             <div class="az-stat-tile">
               <span style="color:var(--az-lamp);">${iconSvg('shoot', 18)}</span>
@@ -129,30 +133,27 @@ export class DebriefUI {
               <span class="az-stat-lbl">SHOT</span>
             </div>
             <div class="az-stat-tile">
-              <span style="color:var(--az-cyan);">${classIcon('crawler', 18)}</span>
-              <span class="az-stat-val az-mono">${summary.crawlersCreatedFromBlast}</span>
-              <span class="az-stat-lbl">BLAST</span>
+              <span style="color:#f87171;">${iconSvg('meat', 18)}</span>
+              <span class="az-stat-val az-mono">+${bioFeed}</span>
+              <span class="az-stat-lbl">MEAT</span>
             </div>
             <div class="az-stat-tile">
               <span style="color:${summary.zombiesLost > 0 ? 'var(--az-crimson)' : 'var(--az-ink-muted)'};">${iconSvg('skull', 18)}</span>
               <span class="az-stat-val az-mono">${summary.zombiesLost}</span>
-              <span class="az-stat-lbl">LOST</span>
+              <span class="az-stat-lbl">KO'D</span>
             </div>
           </div>
 
-          <!-- Visual Supply - Upkeep Ledger Bar -->
+          <!-- Visual Supply + Mutagen Ledger Bar -->
           <div class="az-ledger-bar">
             <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
               <span class="az-mono" style="display:inline-flex;align-items:center;gap:4px;font-weight:800;color:var(--az-brass);">
                 ${iconSvg('crate', 15)} +${summary.suppliesEarned}
               </span>
-              <span class="az-mono" style="font-weight:800;color:#fca5a5;">−${summary.upkeepPaid}</span>
-              <span class="az-mono" style="font-weight:900;color:${net >= 0 ? 'var(--az-emerald)' : 'var(--az-crimson)'};">
-                = ${net >= 0 ? '+' : ''}${net}
-              </span>
               ${
-                summary.unfedLost > 0
-                  ? `<span class="az-tag az-mono" style="color:#fecaca;border-color:var(--az-crimson);">−${summary.unfedLost} UNFED</span>`
+                summary.upkeepPaid > 0
+                  ? `<span class="az-mono" style="font-weight:800;color:#fca5a5;">−${summary.upkeepPaid}</span>
+                     <span class="az-mono" style="font-weight:900;color:${net >= 0 ? 'var(--az-emerald)' : 'var(--az-crimson)'};">= ${net >= 0 ? '+' : ''}${net}</span>`
                   : ''
               }
             </div>

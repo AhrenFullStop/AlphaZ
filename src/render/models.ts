@@ -18,7 +18,13 @@ import {
   createToonGradientMap,
   createWoodPlankTexture,
 } from './textures';
-import { getAlphaZRigSpec, getHumanRigSpec, getZombieRigSpec, wrapWithRiggedGLB } from './gltfRig';
+import {
+  getAlphaZRigSpec,
+  getCoopPartnerRigSpec,
+  getHumanRigSpec,
+  getZombieRigSpec,
+  wrapWithRiggedGLB,
+} from './gltfRig';
 
 export type RigAnimState =
   | 'idle'
@@ -828,6 +834,10 @@ function createAlphaZProceduralMesh(): AnimatedRig {
  * - 'crawler': NO LEGS — torn dark coverall torso at y ~ 0.24 dragging swiftly on sculpted arms!
  * - 'brute': massive V-tapered hulking build in vivid orange hi-vis vest (#f97316) + reflective stripes!
  */
+export function createCoopPartnerMesh(): AnimatedRig {
+  return wrapWithRiggedGLB(createAlphaZProceduralMesh(), getCoopPartnerRigSpec());
+}
+
 export function createZombieMesh(zClass: ZombieClass): AnimatedRig {
   return wrapWithRiggedGLB(createZombieProceduralMesh(zClass), getZombieRigSpec(zClass));
 }
@@ -838,16 +848,28 @@ function createZombieProceduralMesh(zClass: ZombieClass): AnimatedRig {
   }
 
   const isBrute = zClass === 'brute';
+  const isSkittish = zClass === 'skittish';
+  const isKamikaze = zClass === 'kamikaze';
   const group = new THREE.Group();
   const root = new THREE.Group();
   group.add(root);
 
-  const scale = isBrute ? 1.36 : 0.98;
-  const skinMat = makeToonMat(isBrute ? 0xa5b09a : 0x94a38f);
-  const eyeColor = isBrute ? 0xf97316 : 0x4ade80;
+  const scale = isBrute ? 1.36 : isSkittish ? 0.86 : isKamikaze ? 1.06 : 0.98;
+  const skinMat = makeToonMat(
+    isBrute ? 0xa5b09a : isKamikaze ? 0x9b6464 : isSkittish ? 0x8d88a8 : 0x94a38f
+  );
+  const eyeColor = isBrute
+    ? 0xf97316
+    : isKamikaze
+      ? 0xef4444
+      : isSkittish
+        ? 0xa78bfa
+        : 0x4ade80;
   const eyeMat = new THREE.MeshBasicMaterial({ color: eyeColor });
 
-  const torsoMat = makeToonMat(isBrute ? 0x9ea894 : 0x9c8062);
+  const torsoMat = makeToonMat(
+    isBrute ? 0x9ea894 : isKamikaze ? 0x7f1d1d : isSkittish ? 0x3b3554 : 0x9c8062
+  );
   const pantsMat = makeToonMat(isBrute ? 0x3b4d5e : 0x446082);
   const shoeMat = makeToonMat(isBrute ? 0x62442c : 0x3c3732);
 

@@ -1,6 +1,10 @@
 // Shared immutable contracts for ALPHA Z — 5/5 Story, Living Far Cry Outposts, Verticality & Clash-of-Clans Drop Overhaul.
 
-export type ZombieClass = 'normie' | 'crawler' | 'brute';
+export type ZombieClass = 'normie' | 'crawler' | 'skittish' | 'brute' | 'kamikaze';
+export type HeroMood = 'fed' | 'hungry' | 'starving' | 'ravenous';
+export type CoopPingKind = 'spot' | 'breach' | 'sync_go' | 'help';
+export type VoiceMode = 'open' | 'ptt' | 'muted';
+
 export type HumanArchetype =
   | 'civilian'
   | 'guard'
@@ -42,8 +46,11 @@ export interface StoryBeat {
 export interface ZombieClassSpec {
   id: ZombieClass;
   name: string;
+  defaultCallsign: string;
   shortTag: string;
   role: string;
+  pros: string;
+  cons: string;
   color: string;
   hexColor: number;
   maxHp: number;
@@ -53,6 +60,26 @@ export interface ZombieClassSpec {
   evolveMutagenCost: number;
   canBreakWalls: boolean;
   canCrawlVents: boolean;
+  canSabotageEquipment: boolean;
+  isKamikaze: boolean;
+  raisesImmediateAlarm: boolean;
+  stealthNoiseMult: number;
+  unlockStrongholdId: string;
+  upgradeCostSupplies: [number, number];
+  upgradeCostMutagen: [number, number];
+  ravenousMutagenCost: number;
+}
+
+export interface HeroZombieState {
+  id: ZombieClass;
+  callsign: string;
+  unlocked: boolean;
+  level: 1 | 2 | 3;
+  /** 0..100 satiety; >=70 well-fed, 35..69 hungry, <35 starving (or RAVENOUS if mutation unlocked!) */
+  hunger: number;
+  ravenousUnlocked: boolean;
+  raidsCompleted: number;
+  kills: number;
 }
 
 export interface AlphaUpgradeSpec {
@@ -193,7 +220,9 @@ export interface LevelDef {
 export interface HordeCounts {
   normie: number;
   crawler: number;
+  skittish: number;
   brute: number;
+  kamikaze: number;
 }
 
 export interface StrongholdRecord {
@@ -236,8 +265,11 @@ export interface SaveState {
   introSeen: boolean;
   supplies: number;
   mutagen: number;
+  bioFeed: number;
   c4Stock: number;
   roster: HordeCounts;
+  heroes: Record<ZombieClass, HeroZombieState>;
+  selectedHeroes: ZombieClass[];
   upgrades: string[];
   unlockedWeapons: WeaponId[];
   equippedWeapon: WeaponId;
@@ -250,7 +282,7 @@ export interface SaveState {
 
 /**
  * Clash-of-Clans style direct drop order:
- * Drop any zombie class ANYWHERE along the outer perimeter (dropPos) and optionally aim at a scanned target!
+ * Drop any Hero Zombie ANYWHERE along the outer perimeter (dropPos) and optionally aim at a scanned target!
  */
 export interface BlueprintOrder {
   id: string;
@@ -299,6 +331,8 @@ export interface RaidSummary {
   survivingSquad: HordeCounts;
   gainedNormies: number;
   gainedCrawlers: number;
+  bioFeedGained?: number;
+  unlockedHeroClass?: ZombieClass;
   bonusSuppliesLooted: number;
   spottedDuringScout: boolean;
   alarmTriggered: boolean;
@@ -324,6 +358,7 @@ export type InteractKind =
   | 'armory'
   | 'ladder'
   | 'plant_c4'
+  | 'revive_partner'
   | null;
 
 export interface RadarBlip {
@@ -336,7 +371,11 @@ export interface RadarBlip {
     | 'nemesis'
     | 'normie'
     | 'crawler'
+    | 'skittish'
     | 'brute'
+    | 'kamikaze'
+    | 'partner'
+    | 'ping'
     | 'alarm'
     | 'cache'
     | 'beacon';
@@ -365,6 +404,38 @@ export interface TacticalCallout {
   id: number;
   text: string;
   tone: 'emerald' | 'gold' | 'crimson' | 'cyan';
+}
+
+export interface CoopHUDInfo {
+  active: boolean;
+  roomCode: string;
+  isHost: boolean;
+  partnerConnected: boolean;
+  partnerCallsign: string;
+  partnerHp: number;
+  partnerMaxHp: number;
+  partnerDowned: boolean;
+  partnerDownedTimer: number;
+  partnerSpeaking: boolean;
+  localDowned: boolean;
+  localDownedTimer: number;
+  localSpeaking: boolean;
+  voiceMode: VoiceMode;
+  voiceConnected: boolean;
+  voiceError: string | null;
+  pingMs: number;
+  pttActive?: boolean;
+}
+
+export interface DeployedHeroHUD {
+  id: ZombieClass;
+  callsign: string;
+  hp: number;
+  maxHp: number;
+  hunger: number;
+  mood: HeroMood;
+  alive: boolean;
+  state: string;
 }
 
 export interface MissionHUDState {
@@ -443,6 +514,9 @@ export interface MissionHUDState {
   objectiveMode?: 'escape' | 'capture';
   escapeDistanceM?: number;
   playerRank?: number;
+  bioFeedEarned?: number;
+  deployedHeroes?: DeployedHeroHUD[];
+  coop?: CoopHUDInfo | null;
 }
 
 export interface InputState {

@@ -4,7 +4,9 @@ import type { BlueprintOrder, ZombieClass } from '../types';
 const CLASS_HEX: Record<ZombieClass, number> = {
   normie: 0x4ade80,
   crawler: 0x38bdf8,
+  skittish: 0xa78bfa,
   brute: 0xf97316,
+  kamikaze: 0xef4444,
 };
 
 interface ParticleSlot {

@@ -5,13 +5,15 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host",
-    "build": "tsc --noEmit && vite build",
+    "build": "vite build && tsc --noEmit",
     "preview": "vite preview --host"
   },
   "dependencies": {
+    "@purrnet/cheetah": "^0.55.0",
     "three": "^0.170.0"
   },
   "devDependencies": {
+    "@purrnet/vite": "^0.55.0",
     "@types/three": "^0.170.0",
     "typescript": "^5.7.2",
     "vite": "^6.0.5"

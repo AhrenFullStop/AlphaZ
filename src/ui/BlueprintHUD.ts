@@ -25,7 +25,7 @@ export interface BlueprintHUDCallbacks {
   onExecuteHeist: () => void;
 }
 
-const CLASSES: ZombieClass[] = ['normie', 'crawler', 'brute'];
+const CLASSES: ZombieClass[] = ['normie', 'crawler', 'skittish', 'brute', 'kamikaze'];
 
 const GO_CODES: Array<{ id: GoCode; label: string; color: string }> = [
   { id: 'start', label: 'NOW', color: '#4ade80' },
@@ -296,34 +296,45 @@ export class BlueprintHUD {
     const ord = state.orders
       .map((o) => `${o.id}:${o.zombieClass}:${o.count}:${o.goCode}:${o.targetLabel ?? ''}`)
       .join(',');
-    return `${Math.round(state.scoutedPercent)}|${state.baseAlerted}|${u.normie},${u.crawler},${u.brute}|${ord}|${this.selection.zombieClass}|${this.selection.goCode}|${this.selection.targetObstacleId ?? ''}`;
+    return `${Math.round(state.scoutedPercent)}|${state.baseAlerted}|${u.normie},${u.crawler},${u.skittish},${u.brute},${u.kamikaze}|${ord}|${this.selection.zombieClass}|${this.selection.goCode}|${this.selection.targetObstacleId ?? ''}`;
   }
 
   private renderChrome(state: MissionHUDState): void {
     const totalUnassigned =
       state.stagedUnassigned.normie +
       state.stagedUnassigned.crawler +
-      state.stagedUnassigned.brute;
+      state.stagedUnassigned.skittish +
+      state.stagedUnassigned.brute +
+      state.stagedUnassigned.kamikaze;
     const hasHordeAtAll = totalUnassigned > 0 || state.orders.length > 0;
 
-    const classesHtml = CLASSES.map((cls) => {
-      const avail = state.stagedUnassigned[cls];
-      const active = this.selection.zombieClass === cls;
-      const color = CLASS_COLOR[cls];
-      return `
-        <button
-          type="button"
-          class="az-dock-chip ${active ? 'az-active' : ''}"
-          data-class-id="${cls}"
-          title="${CLASS_NAME[cls]}"
-          style="${active ? `border-color:${color};color:${color};background:rgba(255,255,255,0.08);` : `color:${color};`}"
-          ${avail <= 0 ? 'disabled' : ''}
-        >
-          ${classIcon(cls, 18)}
-          <span class="az-mono">${avail}</span>
-        </button>
-      `;
-    }).join('');
+    const deployedClasses = CLASSES.filter(
+      (cls) =>
+        (state.stagedUnassigned[cls] ?? 0) > 0 ||
+        state.orders.some((o) => o.zombieClass === cls)
+    );
+
+    const classesHtml = deployedClasses
+      .map((cls) => {
+        const avail = state.stagedUnassigned[cls] ?? 0;
+        const active = this.selection.zombieClass === cls;
+        const color = CLASS_COLOR[cls];
+        return `
+          <button
+            type="button"
+            class="az-dock-chip ${active ? 'az-active' : ''}"
+            data-class-id="${cls}"
+            title="${CLASS_NAME[cls]}"
+            style="${active ? `border-color:${color};color:${color};background:rgba(255,255,255,0.08);` : `color:${color};`}"
+            ${avail <= 0 ? 'disabled' : ''}
+          >
+            ${classIcon(cls, 16)}
+            <span class="az-mono" style="font-size:10px;">${CLASS_NAME[cls]}</span>
+            <span class="az-mono">${avail}</span>
+          </button>
+        `;
+      })
+      .join('');
 
     const goCodesHtml = GO_CODES.map((g) => {
       const active = this.selection.goCode === g.id;
