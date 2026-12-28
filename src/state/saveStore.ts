@@ -98,6 +98,7 @@ export interface ApplyRaidResultParams {
   nemesisBitten?: boolean;
   nemesisEscaped?: boolean;
   heroKills?: Partial<Record<ZombieClass, number>>;
+  bonusComboXp?: number;
 }
 
 export function createZeroHorde(): HordeCounts {
@@ -166,8 +167,7 @@ function createInitialState(): SaveState {
       hudLayout: cloneHudLayout(),
     },
     worldMapNodeId: 'haven_base',
-    colosseumTier: 0,
-    colosseumWins: 0,
+    activeConvoyLevelId: 'hunt_overpass',
     lastRadioTicker: 'PA BLOCK B: Specimen Zero is sedated and contained. Hold the north fence.',
   };
 }
@@ -228,9 +228,8 @@ function cloneState(state: SaveState): SaveState {
     settings: { ...state.settings, hudLayout: cloneHudLayout(state.settings.hudLayout) },
     lastRadioTicker: state.lastRadioTicker,
     discoveredHeroes: [...(state.discoveredHeroes ?? [])],
-    worldMapNodeId: state.worldMapNodeId ?? 'haven_base',
-    colosseumTier: state.colosseumTier ?? 0,
-    colosseumWins: state.colosseumWins ?? 0,
+    worldMapNodeId: state.worldMapNodeId === 'the_pit' ? 'haven_base' : state.worldMapNodeId ?? 'haven_base',
+    activeConvoyLevelId: state.activeConvoyLevelId ?? 'hunt_overpass',
     overworldPos: state.overworldPos ? { ...state.overworldPos } : undefined,
   };
 }
@@ -392,9 +391,14 @@ export class SaveStore {
         discoveredHeroes: Array.isArray(parsed.discoveredHeroes)
           ? parsed.discoveredHeroes.filter((id): id is ZombieClass => ZOMBIE_CLASS_ORDER.includes(id as ZombieClass))
           : [],
-        worldMapNodeId: typeof parsed.worldMapNodeId === 'string' && parsed.worldMapNodeId.length > 0 ? parsed.worldMapNodeId : 'haven_base',
-        colosseumTier: typeof parsed.colosseumTier === 'number' && Number.isFinite(parsed.colosseumTier) ? Math.max(0, Math.min(3, Math.floor(parsed.colosseumTier))) : 0,
-        colosseumWins: typeof parsed.colosseumWins === 'number' && Number.isFinite(parsed.colosseumWins) ? Math.max(0, Math.floor(parsed.colosseumWins)) : 0,
+        worldMapNodeId:
+          typeof parsed.worldMapNodeId === 'string' && parsed.worldMapNodeId.length > 0 && parsed.worldMapNodeId !== 'the_pit'
+            ? parsed.worldMapNodeId
+            : 'haven_base',
+        activeConvoyLevelId:
+          typeof parsed.activeConvoyLevelId === 'string' && parsed.activeConvoyLevelId.length > 0
+            ? parsed.activeConvoyLevelId
+            : 'hunt_overpass',
         overworldPos:
           parsed.overworldPos && typeof parsed.overworldPos.x === 'number' && typeof parsed.overworldPos.z === 'number'
             ? { x: parsed.overworldPos.x, z: parsed.overworldPos.z }
@@ -707,43 +711,14 @@ export class SaveStore {
     return { leveledUp: hero.level > prevLevel, newLevel: hero.level };
   }
 
-  /** Record a victory in The Pit Colosseum, awarding XP, supplies, mutagen, meat, and ladder progression. */
-  recordColosseumResult(params: {
-    won: boolean;
-    tierIndex: number;
-    participants: ZombieClass[];
-    xpPerHero: number;
-    supplies: number;
-    mutagen: number;
-    bioFeed: number;
-    recruitedHero?: ZombieClass | null;
-  }): { leveledHeroes: ZombieClass[]; recruitedNew: boolean } {
-    const leveledHeroes: ZombieClass[] = [];
-    for (const cls of params.participants) {
-      const hero = this.state.heroes[cls];
-      if (!hero || !hero.unlocked) continue;
-      const prevLv = hero.level;
-      hero.xp = Math.max(HERO_XP_THRESHOLDS[hero.level], hero.xp ?? 0) + Math.max(0, Math.floor(params.xpPerHero));
-      const nextLv = getHeroLevelFromXp(hero.xp);
-      if (nextLv > hero.level) hero.level = nextLv;
-      if (hero.level > prevLv) leveledHeroes.push(cls);
-      if (params.won) hero.battlesWon = (hero.battlesWon ?? 0) + 1;
-      hero.hunger = Math.max(15, Math.min(100, hero.hunger - (params.won ? 12 : 18)));
-    }
-    this.state.supplies += Math.max(0, Math.floor(params.supplies));
-    this.state.mutagen += Math.max(0, Math.floor(params.mutagen));
-    this.state.bioFeed = Math.min(15, this.state.bioFeed + Math.max(0, Math.floor(params.bioFeed)));
-    if (params.won) {
-      this.state.colosseumWins = (this.state.colosseumWins ?? 0) + 1;
-      this.state.colosseumTier = Math.min(3, Math.max(this.state.colosseumTier ?? 0, params.tierIndex + 1));
-    }
-    let recruitedNew = false;
-    if (params.recruitedHero) {
-      recruitedNew = this.rescueHero(params.recruitedHero);
-    }
+  /** Rotate the active Roaming Patrol Convoy encounter across Haven Valley roads. */
+  rotateActiveConvoy(): void {
+    const convoys = ['hunt_overpass', 'hunt_gas_station', 'hunt_canal'];
+    const cur = this.state.activeConvoyLevelId ?? convoys[0];
+    const idx = convoys.indexOf(cur);
+    this.state.activeConvoyLevelId = convoys[(idx + 1) % convoys.length];
     this.persist();
     this.notify();
-    return { leveledHeroes, recruitedNew };
   }
 
   /** Persist the player's last on-foot position in the valley. */
@@ -875,8 +850,11 @@ export class SaveStore {
     const soloRun = deployedTotal === 0;
     const zombiesLost = Math.max(0, deployedTotal - survivingTotal);
 
+    const bonusComboXp = Math.max(0, Math.floor(params.bonusComboXp ?? 0));
+    const isConvoyRaid = Boolean(this.state.activeConvoyLevelId && level.id === this.state.activeConvoyLevelId);
+
     // Biting humans feeds your deployed Heroes AND banks Fresh Meat (bioFeed) for Haven Lair!
-    const bioFeedGained = Math.max(0, Math.floor(humansBitten));
+    const bioFeedGained = Math.max(0, Math.floor(humansBitten)) + (victory && isConvoyRaid ? 2 : 0);
     this.state.bioFeed = Math.min(25, this.state.bioFeed + bioFeedGained);
 
     // Apply post-raid hunger dynamics:
@@ -893,8 +871,9 @@ export class SaveStore {
         const hKills = Math.max(0, Math.floor(params.heroKills?.[cls] ?? 0));
         if (victory) hero.raidsCompleted += 1;
         hero.kills += hKills;
-        // Award Pokémon-style Battle XP for deploying in Outpost combat!
-        const raidXp = (victory ? 45 : 15) + hKills * 18 + (surviving[cls] > 0 ? 15 : 0);
+        // Award Battle XP for deploying in Outpost combat + tag-team combos + convoy bonus!
+        const convoyXp = victory && isConvoyRaid ? 35 : 0;
+        const raidXp = (victory ? 45 : 15) + hKills * 18 + (surviving[cls] > 0 ? 15 : 0) + bonusComboXp + convoyXp;
         hero.xp = Math.max(HERO_XP_THRESHOLDS[hero.level], hero.xp ?? 0) + raidXp;
         const nextLv = getHeroLevelFromXp(hero.xp);
         if (nextLv > hero.level) hero.level = nextLv;
@@ -912,8 +891,9 @@ export class SaveStore {
     if (victory) {
       const replayScale = !level.isStragglerHunt && wasClearedBefore ? 0.5 : 1;
       const baseSupplies = Math.round(level.rewardSupplies * replayScale);
-      suppliesEarned = (soloRun ? Math.round(baseSupplies * 1.25) : baseSupplies) + bonusSuppliesLooted;
-      mutagenEarned = Math.round(level.rewardMutagen * replayScale) + Math.min(18, humansBitten * 3);
+      const convoySup = isConvoyRaid ? 20 : 0;
+      suppliesEarned = (soloRun ? Math.round(baseSupplies * 1.25) : baseSupplies) + bonusSuppliesLooted + convoySup;
+      mutagenEarned = Math.round(level.rewardMutagen * replayScale) + Math.min(18, humansBitten * 3) + (isConvoyRaid ? 6 : 0);
     } else if (retreated) {
       suppliesEarned = Math.min(20, humansBitten * 4 + humansShot * 2) + bonusSuppliesLooted;
       mutagenEarned = Math.min(12, humansBitten * 3);
@@ -1102,6 +1082,10 @@ export class SaveStore {
     const radioHeadline = victory
       ? level.radioAftermath
       : `${level.shortName.toUpperCase()}: Perimeter contact repelled. Alarms tightened.`;
+
+    if (victory || level.isStragglerHunt) {
+      this.rotateActiveConvoy();
+    }
 
     this.state.roster = deriveRosterFromHeroes(this.state.heroes);
     this.state.supplies = nextSupplies;

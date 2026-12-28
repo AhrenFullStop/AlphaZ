@@ -27,8 +27,8 @@ let cachedRustedSteel: THREE.CanvasTexture | null = null;
 export function createToonGradientMap(): THREE.DataTexture {
   if (cachedToonGradient) return cachedToonGradient;
 
-  // 3 crisp stepped bands: lifted cool shadow -> rich midtone -> crisp highlight
-  const bands = [122, 198, 255];
+  // 4 crisp stepped graphic-novel cel bands: deep ink shadow -> cool slate -> midtone -> sunlit pop
+  const bands = [92, 152, 214, 255];
   const data = new Uint8Array(new ArrayBuffer(bands.length * 4));
   for (let i = 0; i < bands.length; i++) {
     const v = bands[i];

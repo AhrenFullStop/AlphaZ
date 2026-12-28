@@ -8,7 +8,6 @@ import {
   getHeroMoodMeta,
   getHeroXpProgress,
 } from '../data/classes';
-import { STRAIN_COLOR, STRAIN_TYPE_BY_CLASS } from '../data/colosseumMoves';
 import { heroPortraitSvg } from './heroPortraits';
 import type {
   AlphaUpgradeSpec,
@@ -42,8 +41,6 @@ export interface LairHubCallbacks {
   onHeroLabFocus?: (zClass: ZombieClass | null, cosmeticId: string) => void;
   /** Drag-rotate the 3D Hero showcase (radians). */
   onOrbitHero?: (dxRad: number) => void;
-  /** Enter The Pit turn-based Zombie Colosseum. */
-  onEnterColosseum?: () => void;
   /** Persist Cole's traveled route node on the Region World Map. */
   onMoveWorldNode?: (nodeId: string) => void;
   /** Open Options > Move the buttons customizer. */
@@ -54,10 +51,10 @@ export interface LairHubCallbacks {
 
 const UNLOCK_LABELS: Record<ZombieClass, string> = {
   normie: 'ESCAPE BLOCK B',
-  crawler: 'OUTPOST ZERO OR THE PIT T1',
-  skittish: 'MILLBROOK OR THE PIT T2',
-  brute: 'PINECREST OR THE PIT T3',
-  kamikaze: 'SUBSTATION OR THE PIT T3',
+  crawler: 'CAPTURE OUTPOST ZERO',
+  skittish: 'CAPTURE MILLBROOK',
+  brute: 'CAPTURE PINECREST',
+  kamikaze: 'CAPTURE SUBSTATION',
 };
 
 function esc(text: string): string {
@@ -271,14 +268,6 @@ export class LairHubUI {
             <span>PACK ${unlockedHeroes.length}/5</span>
           </button>
           ${
-            this.callbacks.onEnterColosseum
-              ? `<button type="button" class="az-tab-btn az-tab-pit" data-action="enter-colosseum" title="The Pit — Turn-Based Zombie Colosseum">
-                  ${iconSvg('skull', 14)}
-                  <span>THE PIT</span>
-                </button>`
-              : ''
-          }
-          ${
             benchUnlocked
               ? `<button type="button" class="az-tab-btn ${this.activeTab === 'mutagen_bench' ? 'az-active' : ''}" data-tab="mutagen_bench">
                   ${iconSvg('bench', 14)}
@@ -342,16 +331,13 @@ export class LairHubUI {
         <button type="button" class="az-station-tag" data-station-tag="workbench" style="--st-c:#38bdf8;left:78%;top:48%;">
           ${iconSvg('bench', 12)}<span>WORKBENCH</span>
         </button>
-        <button type="button" class="az-station-tag" data-station-tag="colosseum" style="--st-c:#f97316;left:58%;top:22%;">
-          ${iconSvg('skull', 12)}<span>THE PIT ARENA</span>
-        </button>
         <div class="az-garage-hint">BOARDROOM HUB • TAP ANY 3D STATION</div>
       </div>
     `;
   }
 
   public updateStationTags(
-    points: Array<{ id: 'heroes' | 'war_table' | 'workbench' | 'colosseum'; x: number; y: number; visible: boolean }>
+    points: Array<{ id: 'heroes' | 'war_table' | 'workbench'; x: number; y: number; visible: boolean }>
   ): void {
     if (!this.visible || this.activeTab !== 'garage') return;
     const stage = this.root.querySelector<HTMLElement>('[data-garage-stage]');
@@ -386,8 +372,6 @@ export class LairHubUI {
           if (this.save?.unlockedFeatures.lairHub || this.save?.unlockedFeatures.mutagenBench) {
             this.setTab('mutagen_bench');
           }
-        } else if (st === 'colosseum') {
-          this.callbacks.onEnterColosseum?.();
         }
       });
     });
@@ -441,12 +425,16 @@ export class LairHubUI {
       })
       .join('');
 
+    const convoyId = this.save.activeConvoyLevelId ?? '';
+    const sec2Unlocked = allStrongholds.some((l) => l.region === 2 && visibleIds.has(l.id));
+
     const strongholdPinsHtml = allStrongholds
       .map((lvl) => {
         const rec = this.save?.records[lvl.id];
         const cleared = Boolean(rec?.cleared);
         const unlocked = visibleIds.has(lvl.id);
         const isSel = selected?.id === lvl.id;
+        const isConvoy = convoyId === lvl.id;
         const label = lvl.shortName || lvl.name;
 
         if (!unlocked) {
@@ -466,15 +454,17 @@ export class LairHubUI {
           `;
         }
 
-        const nodeText = rec?.bestGrade ? rec.bestGrade : `${lvl.order}`;
+        const nodeText = cleared ? (rec?.bestGrade ? rec.bestGrade : '✓') : `${lvl.order}`;
         return `
           <button
             type="button"
-            class="az-map-pin ${cleared ? 'az-cleared' : ''} ${isSel ? 'az-selected' : ''}"
+            class="az-map-pin ${cleared ? 'az-cleared' : 'az-hostile'} ${isSel ? 'az-selected' : ''} ${isConvoy ? 'az-pin-has-convoy' : ''}"
             style="left:${lvl.mapPin.x}%;top:${lvl.mapPin.y}%;"
             data-pin-id="${esc(lvl.id)}"
-            title="${esc(lvl.name)}"
+            title="${esc(lvl.name)}${isConvoy ? ' — Patrol Convoy Active' : ''}"
           >
+            ${!cleared ? `<span class="az-pin-smoke" aria-hidden="true"><i></i><i></i></span>` : ''}
+            ${isConvoy ? `<span class="az-pin-convoy" title="Patrol Convoy: Bonus XP & Meat">CONVOY</span>` : ''}
             <div class="az-pin-head">
               <span>${esc(nodeText)}</span>
               ${lvl.nemesisId ? `<span class="az-pin-skull">${iconSvg('skull', 10)}</span>` : ''}
@@ -490,17 +480,19 @@ export class LairHubUI {
         const rec = this.save?.records[lvl.id];
         const cleared = Boolean(rec?.cleared);
         const isSel = selected?.id === lvl.id;
+        const isConvoy = convoyId === lvl.id;
         const label = lvl.shortName || lvl.name;
         return `
           <button
             type="button"
-            class="az-map-pin az-hunt ${cleared ? 'az-cleared' : ''} ${isSel ? 'az-selected' : ''}"
+            class="az-map-pin az-hunt ${cleared ? 'az-cleared' : ''} ${isSel ? 'az-selected' : ''} ${isConvoy ? 'az-pin-has-convoy' : ''}"
             style="left:${lvl.mapPin.x}%;top:${lvl.mapPin.y}%;"
             data-pin-id="${esc(lvl.id)}"
-            title="${esc(lvl.name)}"
+            title="${esc(lvl.name)}${isConvoy ? ' — Patrol Convoy Active' : ''}"
           >
+            ${isConvoy ? `<span class="az-pin-convoy" title="Patrol Convoy: Bonus XP & Meat">CONVOY</span>` : ''}
             <div class="az-pin-head">
-              <span>+</span>
+              <span>${cleared ? '✓' : '+'}</span>
             </div>
             <span class="az-pin-name">${esc(label)}</span>
           </button>
@@ -510,47 +502,25 @@ export class LairHubUI {
 
     return `
       <div class="az-wartable-map">
+        <img class="az-wm-bg" src="./art/haven_valley_map.jpg" alt="" aria-hidden="true" />
+        ${!sec2Unlocked ? `<div class="az-wm-fog-sec2" aria-hidden="true"></div>` : ''}
         <svg class="az-wartable-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-          <g stroke="rgba(148,163,184,0.08)" stroke-width="0.25">
-            <line x1="20" y1="0" x2="20" y2="100" />
-            <line x1="40" y1="0" x2="40" y2="100" />
-            <line x1="60" y1="0" x2="60" y2="100" />
-            <line x1="80" y1="0" x2="80" y2="100" />
-            <line x1="0" y1="25" x2="100" y2="25" />
-            <line x1="0" y1="50" x2="100" y2="50" />
-            <line x1="0" y1="75" x2="100" y2="75" />
-          </g>
-          <g fill="none" stroke="rgba(226,232,240,0.08)" stroke-width="0.35">
-            <ellipse cx="17" cy="24" rx="16" ry="11" />
-            <ellipse cx="17" cy="24" rx="10" ry="6.5" />
-            <ellipse cx="82" cy="54" rx="15" ry="13" />
-            <ellipse cx="82" cy="54" rx="9" ry="7.5" />
-            <ellipse cx="52" cy="18" rx="18" ry="8" />
-          </g>
-          <path d="M 38 100 Q 43 76 50 56 T 60 18 Q 62 8 64 0" fill="none" stroke="rgba(14,76,94,0.52)" stroke-width="4.2" stroke-linecap="round" />
-          <path d="M 38 100 Q 43 76 50 56 T 60 18 Q 62 8 64 0" fill="none" stroke="rgba(56,189,248,0.22)" stroke-width="0.8" />
-          <g fill="none" stroke="rgba(251,191,36,0.16)" stroke-linecap="round">
-            <path d="M 0 86 Q 22 72 34 52 T 66 20 L 100 10" stroke-width="1.2" />
-            <path d="M 24 62 Q 46 66 78 52 L 100 50" stroke-width="0.7" />
-            <path d="M 21 24 Q 44 26 70 22" stroke-width="0.65" stroke-dasharray="1.8 1.2" />
-          </g>
-          <path d="M 46 0 Q 44 36 47 64 T 49 100" fill="none" stroke="rgba(239,68,68,0.38)" stroke-width="0.55" stroke-dasharray="2.4 1.8" />
-          <line x1="38" y1="87" x2="64" y2="87" stroke="rgba(249,115,22,0.75)" stroke-width="0.95" stroke-dasharray="2.0 1.4" />
-          <line x1="38" y1="87" x2="21" y2="66" stroke="rgba(74,222,128,0.65)" stroke-width="0.9" />
+          <path d="M 46 0 Q 44 36 47 64 T 49 100" fill="none" stroke="rgba(239,68,68,0.46)" stroke-width="0.6" stroke-dasharray="2.4 1.8" />
+          <line x1="38" y1="87" x2="21" y2="66" stroke="rgba(74,222,128,0.75)" stroke-width="0.95" />
           ${territoryGlows}
           ${routeSegments}
         </svg>
 
         <svg class="az-compass-rose" viewBox="0 0 40 40" width="38" height="38" aria-hidden="true">
-          <circle cx="20" cy="22" r="14" fill="rgba(8,13,22,0.72)" stroke="rgba(253,230,138,0.48)" stroke-width="1.2" />
-          <line x1="20" y1="10" x2="20" y2="34" stroke="rgba(253,230,138,0.45)" stroke-width="1.1" />
-          <line x1="8" y1="22" x2="32" y2="22" stroke="rgba(253,230,138,0.35)" stroke-width="1.0" />
-          <polygon points="20,9 16.5,20 23.5,20" fill="rgba(253,230,138,0.82)" />
-          <text x="20" y="6.8" font-size="7.5" font-weight="900" fill="rgba(253,230,138,0.9)" text-anchor="middle">N</text>
+          <circle cx="20" cy="22" r="14" fill="rgba(8,13,22,0.78)" stroke="rgba(253,230,138,0.56)" stroke-width="1.2" />
+          <line x1="20" y1="10" x2="20" y2="34" stroke="rgba(253,230,138,0.48)" stroke-width="1.1" />
+          <line x1="8" y1="22" x2="32" y2="22" stroke="rgba(253,230,138,0.38)" stroke-width="1.0" />
+          <polygon points="20,9 16.5,20 23.5,20" fill="rgba(253,230,138,0.9)" />
+          <text x="20" y="6.8" font-size="7.5" font-weight="900" fill="rgba(253,230,138,0.95)" text-anchor="middle">N</text>
         </svg>
 
         <div class="az-region-stamp" style="left:10px;top:7px;">SEC-1 // QUARANTINE</div>
-        <div class="az-region-stamp" style="right:10px;top:7px;color:rgba(249,115,22,0.62);">SEC-2 // CONTAINMENT</div>
+        <div class="az-region-stamp" style="right:10px;top:7px;color:rgba(249,115,22,0.78);">SEC-2 // CONTAINMENT</div>
 
         <button
           type="button"
@@ -563,17 +533,6 @@ export class LairHubUI {
           <span class="az-pin-name">BOARDROOM</span>
         </button>
 
-        <button
-          type="button"
-          class="az-map-pin az-pin-pit ${this.activeWorldNode === 'the_pit' ? 'az-selected' : ''}"
-          style="left:64%;top:87%;"
-          data-world-node="the_pit"
-          title="The Pit — Turn-Based Zombie Colosseum"
-        >
-          <div class="az-pin-head">${iconSvg('skull', 12)}</div>
-          <span class="az-pin-name">THE PIT</span>
-        </button>
-
         ${strongholdPinsHtml}
         ${huntPinsHtml}
 
@@ -581,13 +540,11 @@ export class LairHubUI {
       </div>
 
       ${
-        this.activeWorldNode === 'the_pit'
-          ? this.renderColosseumDossier()
-          : this.activeWorldNode === 'haven_base'
-            ? this.renderBoardroomDossier()
-            : selected
-              ? this.renderTargetCard(selected)
-              : ''
+        this.activeWorldNode === 'haven_base'
+          ? this.renderBoardroomDossier()
+          : selected
+            ? this.renderTargetCard(selected)
+            : ''
       }
     `;
   }
@@ -595,10 +552,7 @@ export class LairHubUI {
   private renderColePawn(strongholds: LevelDef[], hunts: LevelDef[]): string {
     let px = 38;
     let py = 87;
-    if (this.activeWorldNode === 'the_pit') {
-      px = 64;
-      py = 87;
-    } else if (this.activeWorldNode !== 'haven_base') {
+    if (this.activeWorldNode !== 'haven_base') {
       const found =
         strongholds.find((l) => l.id === this.activeWorldNode) ??
         hunts.find((l) => l.id === this.activeWorldNode);
@@ -615,58 +569,22 @@ export class LairHubUI {
     `;
   }
 
-  private renderColosseumDossier(): string {
-    if (!this.save) return '';
-    const tier = Math.min(4, (this.save.colosseumTier ?? 0) + 1);
-    const wins = this.save.colosseumWins ?? 0;
-    const picks = this.save.selectedHeroes.filter((c) => this.save?.heroes[c]?.unlocked).slice(0, MAX_HERO_DEPLOY_SOLO);
-    return `
-      <aside class="az-plate az-target-card az-dossier-pit">
-        <div class="az-target-body">
-          <div class="az-dossier-kicker" style="color:#fb923c;">TURN-BASED BIO-ARENA</div>
-          <h2 style="margin:0;font-size:17px;font-weight:900;letter-spacing:0.06em;">THE PIT COLOSSEUM</h2>
-          <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:4px;">
-            <span class="az-tag" style="color:#fb923c;border-color:rgba(249,115,22,0.5);">TIER ${tier}/4</span>
-            <span class="az-tag" style="color:#4ade80;border-color:rgba(74,222,128,0.45);">${wins} WINS</span>
-          </div>
-          <p class="az-dossier-desc">Command your 2-Zombie squad from the stands in Pokémon-style turn-based bouts. Earn Battle XP, level up fighters (Lv 1→5), and DOMINATE weakened wild specialists to recruit them!</p>
-          <div class="az-pit-mini-squad">
-            ${picks
-              .map((cls) => {
-                const h = this.save!.heroes[cls];
-                const xp = getHeroXpProgress(h);
-                const col = STRAIN_COLOR[STRAIN_TYPE_BY_CLASS[cls]];
-                return `<div class="az-pms-chip" style="border-color:${col};">
-                  ${heroPortraitSvg(cls, 28)}
-                  <div><b>${esc(h.callsign)}</b> <span class="az-mono">LV${h.level}</span><div class="az-pms-xp"><i style="width:${Math.round(xp.ratio * 100)}%;background:${col};"></i></div></div>
-                </div>`;
-              })
-              .join('')}
-          </div>
-        </div>
-        <button type="button" class="az-btn az-btn-go az-launch-btn" data-action="enter-colosseum" style="width:100%;">
-          ${iconSvg('skull', 16)}<span>ENTER THE PIT</span>
-        </button>
-      </aside>
-    `;
-  }
-
   private renderBoardroomDossier(): string {
     if (!this.save) return '';
     const unlocked = this.unlockedHeroClasses();
     return `
       <aside class="az-plate az-target-card az-dossier-base">
         <div class="az-target-body">
-          <div class="az-dossier-kicker" style="color:#4ade80;">HOME BASE • SAFE ZONE</div>
+          <div class="az-dossier-kicker" style="color:#4ade80;">HOME BASE &bull; SAFE ZONE</div>
           <h2 style="margin:0;font-size:17px;font-weight:900;letter-spacing:0.06em;">HAVEN BOARDROOM</h2>
-          <p class="az-dossier-desc">Inspect your 3D Zombie Squad on the turntable, unlock branching skill trees & 3D cosmetics, stock gear at Mags' market, or tap any destination on the Region Map to travel.</p>
-          <div class="az-pit-mini-squad">
+          <p class="az-dossier-desc">Inspect your 3D Zombie Squad on the turntable, unlock branching skill trees &amp; 3D cosmetics, stock gear at Mags' market, or tap any destination across Haven Valley. Hit the pulsing amber <strong>CONVOY</strong> pin for bonus XP &amp; meat.</p>
+          <div class="az-mini-squad">
             ${unlocked
-              .slice(0, 3)
               .map((cls) => {
                 const h = this.save!.heroes[cls];
-                const col = STRAIN_COLOR[STRAIN_TYPE_BY_CLASS[cls]];
-                return `<div class="az-pms-chip" style="border-color:${col};">${heroPortraitSvg(cls, 26)}<div><b>${esc(h.callsign)}</b> <span class="az-mono">LV${h.level}</span></div></div>`;
+                const col = CLASS_COLOR[cls];
+                const xp = getHeroXpProgress(h);
+                return `<div class="az-pms-chip" style="border-color:${col};">${heroPortraitSvg(cls, 28)}<b>${esc(h.callsign)}</b><span class="az-mono az-pms-lv">LV${h.level}</span><div class="az-pms-xp"><i style="width:${Math.round(xp.ratio * 100)}%;background:${col};"></i></div></div>`;
               })
               .join('')}
           </div>
@@ -715,7 +633,7 @@ export class LairHubUI {
             title="${esc(hero.callsign)} (${esc(this.nameOf(cls))}) • ${moodMeta.label} (${Math.round(hero.hunger)}%)"
           >
             <span class="az-hpc-top">
-              <span style="color:${color};display:flex;">${classIcon(cls, 15)}</span>
+              <span class="az-hpc-port" style="border-color:${color};">${heroPortraitSvg(cls, 20)}</span>
               <span class="az-hpc-name">${esc(hero.callsign)}</span>
               ${picked ? `<span class="az-hpc-slot az-mono">${slotIdx === 0 ? 'A' : 'B'}</span>` : `<span class="az-hpc-lv az-mono">L${hero.level}</span>`}
             </span>
@@ -985,7 +903,7 @@ export class LairHubUI {
         <div class="az-lab-stage" data-lab-stage>
           <div class="az-lab-strip">${strip}</div>
           <div class="az-lab-nameplate" style="--hc:${color};">
-            <div class="az-lab-nm">${esc(hero.callsign)} <span class="az-mono">LV${hero.level}</span> <span class="az-strain-pill" style="background:${STRAIN_COLOR[STRAIN_TYPE_BY_CLASS[cls]]};">${STRAIN_TYPE_BY_CLASS[cls]}</span></div>
+            <div class="az-lab-nm">${esc(hero.callsign)} <span class="az-mono">LV${hero.level}</span> <span class="az-role-pill" style="background:${CLASS_COLOR[cls]};">${esc(CLASS_TAG[cls])}</span></div>
             <div class="az-lab-role" style="color:${color};">${esc(spec.shortTag)} &bull; ${Math.round(getHeroXpProgress(hero).ratio * 100)}% XP</div>
             <button type="button" class="az-lab-deploy ${deployed ? 'az-on' : ''}" data-toggle-hero="${cls}" style="--hc:${color};">
               ${deployed ? `DEPLOYED · SLOT ${slotIdx === 0 ? 'A' : 'B'}` : 'BENCHED · TAP TO DEPLOY'}
@@ -1205,9 +1123,6 @@ export class LairHubUI {
       this.callbacks.onOpenCoop?.();
     });
 
-    this.root.querySelectorAll('[data-action="enter-colosseum"]').forEach((el) => {
-      el.addEventListener('click', () => this.callbacks.onEnterColosseum?.());
-    });
     this.root.querySelector('[data-action="move-buttons"]')?.addEventListener('click', () => {
       this.callbacks.onOpenButtonCustomizer?.();
     });

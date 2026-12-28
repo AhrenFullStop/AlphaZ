@@ -423,12 +423,21 @@ export class DynamicLightingRig {
     this.hemiLight.color.setHex(p.hemiSky);
     this.hemiLight.groundColor.setHex(p.hemiGround);
     this.hemiLight.intensity = p.hemiInt;
+    this.hemiLight.userData.baseIntensity = p.hemiInt;
     this.moonLight.color.setHex(p.moonColor);
     this.moonLight.intensity = p.moonInt;
     this.warmBounceLight.color.setHex(p.bounceColor);
     this.warmBounceLight.intensity = p.bounceInt;
     this.rainMaterial.color.setHex(p.rainColor);
     this.rainMaterial.opacity = p.rainOpacity;
+  }
+
+  /** Dims ambient hemisphere fill when a compound generator is cut during a raid. */
+  public setBlackout(active: boolean): void {
+    const base = typeof this.hemiLight.userData.baseIntensity === 'number'
+      ? this.hemiLight.userData.baseIntensity
+      : 1.45;
+    this.hemiLight.intensity = active ? base * 0.72 : base;
   }
 
   /**

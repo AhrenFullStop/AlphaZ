@@ -234,6 +234,9 @@ export class FpsViewmodel {
   private readonly shotgunFlashMats: THREE.MeshBasicMaterial[] = [];
 
   private readonly c4Clacker = new THREE.Group();
+  private readonly binocularsRig = new THREE.Group();
+  private readonly orderArmGroup = new THREE.Group();
+  private readonly slashSmears: Array<{ mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial }> = [];
 
   // Zero-alloc pre-allocated shell pools
   private readonly brassShells: ShellSlot[] = [];
@@ -263,6 +266,11 @@ export class FpsViewmodel {
   private aimBlend = 0;
   private crouchBlend = 0;
   private sprintBlend = 0;
+  private lensActive = false;
+  private lensBlend = 0;
+  private companionOrderSlot: 'A' | 'B' | null = null;
+  private orderArmBlend = 0;
+  private orderSnapTimer = 0;
 
   private swayX = 0;
   private swayY = 0;
@@ -360,9 +368,18 @@ export class FpsViewmodel {
     this.buildPistolRig();
     this.buildShotgunRig();
     this.buildC4Clacker();
+    this.buildBinocularsRig();
+    this.buildOrderArmRig();
     this.initShellPools();
 
-    this.root.add(this.handsRig, this.pistolRig, this.shotgunRig, this.c4Clacker);
+    this.root.add(
+      this.handsRig,
+      this.pistolRig,
+      this.shotgunRig,
+      this.c4Clacker,
+      this.binocularsRig,
+      this.orderArmGroup
+    );
     this.setAmmo(12, 12);
     this.drawWatch('shadow');
     this.applyWeaponVisibility('none');
@@ -657,6 +674,29 @@ export class FpsViewmodel {
     this.leftArmGroup.add(this.buildForearm(-1, true));
     this.rightArmGroup.add(this.buildForearm(1, false));
     this.handsRig.add(this.leftArmGroup, this.rightArmGroup);
+
+    // Two pre-allocated additive claw-slash smear arcs for punchy bites (ZERO alloc on attack!)
+    const smearGeo = new THREE.PlaneGeometry(0.28, 0.065);
+    const smearAngles = [
+      { z: 0.58, y: -0.02, col: 0x86efac },
+      { z: -0.44, y: 0.03, col: 0xfef08a },
+    ];
+    for (const cfg of smearAngles) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: cfg.col,
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(smearGeo, mat);
+      mesh.position.set(0, cfg.y, -0.34);
+      mesh.rotation.z = cfg.z;
+      mesh.visible = false;
+      this.handsRig.add(mesh);
+      this.slashSmears.push({ mesh, mat });
+    }
   }
 
   private buildPistolRig(): void {
@@ -951,6 +991,88 @@ export class FpsViewmodel {
     this.c4Clacker.visible = false;
   }
 
+  private buildBinocularsRig(): void {
+    const bodyMat = new THREE.MeshStandardMaterial({
+      color: 0x1b222c,
+      roughness: 0.72,
+      metalness: 0.25,
+    });
+    const metalMat = new THREE.MeshStandardMaterial({
+      color: 0x475569,
+      roughness: 0.36,
+      metalness: 0.76,
+    });
+    const lensRimMat = new THREE.MeshBasicMaterial({ color: 0x34d399 });
+    const glassMat = new THREE.MeshBasicMaterial({
+      color: 0x34d399,
+      transparent: true,
+      opacity: 0.08,
+      depthWrite: false,
+    });
+    const gripMat = new THREE.MeshStandardMaterial({
+      map: this.fabricTex,
+      color: 0x4b5d47,
+      roughness: 0.88,
+    });
+
+    for (const s of [-1, 1]) {
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.044, 0.14, 14, 1, true), bodyMat);
+      barrel.rotation.x = Math.PI * 0.5;
+      barrel.position.set(s * 0.062, 0, -0.02);
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(0.033, 0.0026, 8, 22), lensRimMat);
+      rim.position.set(s * 0.062, 0, 0.052);
+      const lens = new THREE.Mesh(new THREE.CircleGeometry(0.030, 18), glassMat);
+      lens.position.set(s * 0.062, 0, 0.051);
+      const thumbGrip = new THREE.Mesh(new RoundedBoxGeometry(0.042, 0.05, 0.064, 2, 0.008), gripMat);
+      thumbGrip.position.set(s * 0.108, -0.024, -0.01);
+      thumbGrip.rotation.z = s * 0.25;
+      this.binocularsRig.add(barrel, rim, lens, thumbGrip);
+    }
+    const bridge = new THREE.Mesh(new RoundedBoxGeometry(0.072, 0.022, 0.048, 2, 0.004), metalMat);
+    bridge.position.set(0, 0.008, -0.015);
+    const dial = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.03, 10), metalMat);
+    dial.rotation.x = Math.PI * 0.5;
+    dial.position.set(0, 0.02, -0.015);
+    this.binocularsRig.add(bridge, dial);
+    this.binocularsRig.position.set(0, -0.24, -0.26);
+    this.binocularsRig.visible = false;
+  }
+
+  private buildOrderArmRig(): void {
+    const sleeveMat = new THREE.MeshStandardMaterial({
+      map: this.fabricTex,
+      color: 0x3b4d38,
+      roughness: 0.88,
+    });
+    const skinMat = new THREE.MeshStandardMaterial({
+      map: this.skinTex,
+      roughness: 0.72,
+    });
+    const cuffGlowMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+
+    const sleeve = new THREE.Mesh(new RoundedBoxGeometry(0.058, 0.054, 0.22, 2, 0.012), sleeveMat);
+    sleeve.position.set(0, -0.006, 0.11);
+    const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.029, 0.0036, 8, 20), cuffGlowMat);
+    cuff.position.set(0, -0.004, 0.0);
+    cuff.name = '__order_cuff__';
+    const palm = new THREE.Mesh(new RoundedBoxGeometry(0.048, 0.034, 0.064, 2, 0.008), skinMat);
+    palm.position.set(0, -0.004, -0.03);
+    // Crisp two-finger tactical pointing gesture!
+    const fingerGeo = new THREE.CylinderGeometry(0.007, 0.008, 0.072, 7);
+    fingerGeo.rotateX(Math.PI * 0.5);
+    const idxFinger = new THREE.Mesh(fingerGeo, skinMat);
+    idxFinger.position.set(-0.01, 0.008, -0.088);
+    const midFinger = new THREE.Mesh(fingerGeo, skinMat);
+    midFinger.position.set(0.008, 0.007, -0.084);
+    const curlHand = new THREE.Mesh(new RoundedBoxGeometry(0.03, 0.022, 0.026, 1, 0.005), skinMat);
+    curlHand.position.set(0.018, -0.012, -0.054);
+
+    this.orderArmGroup.add(sleeve, cuff, palm, idxFinger, midFinger, curlHand);
+    this.orderArmGroup.userData.cuffMat = cuffGlowMat;
+    this.orderArmGroup.position.set(-0.28, -0.30, -0.30);
+    this.orderArmGroup.visible = false;
+  }
+
   private spawnShellCasing(isShotgun: boolean): void {
     const pool = isShotgun ? this.hullShells : this.brassShells;
     const slot = isShotgun
@@ -1011,21 +1133,27 @@ export class FpsViewmodel {
     const prevPistol = this.pistolRig.visible;
     const prevShotgun = this.shotgunRig.visible;
     const prevClacker = this.c4Clacker.visible;
+    const prevBinoc = this.binocularsRig.visible;
+    const prevOrder = this.orderArmGroup.visible;
     const prevPFlash = this.pistolFlashGroup.visible;
     const prevSFlash = this.shotgunFlashGroup.visible;
     const prevLaser = this.pistolLaser.visible;
     const prevBrass = this.brassShells[0]?.mesh.visible ?? false;
     const prevHull = this.hullShells[0]?.mesh.visible ?? false;
+    const prevSmears = this.slashSmears.map((s) => s.mesh.visible);
 
     this.handsRig.visible = true;
     this.pistolRig.visible = true;
     this.shotgunRig.visible = true;
     this.c4Clacker.visible = true;
+    this.binocularsRig.visible = true;
+    this.orderArmGroup.visible = true;
     this.pistolFlashGroup.visible = true;
     this.shotgunFlashGroup.visible = true;
     this.pistolLaser.visible = true;
     if (this.brassShells[0]) this.brassShells[0].mesh.visible = true;
     if (this.hullShells[0]) this.hullShells[0].mesh.visible = true;
+    for (const s of this.slashSmears) s.mesh.visible = true;
 
     renderer.compile(this.scene, this.camera);
 
@@ -1033,11 +1161,16 @@ export class FpsViewmodel {
     this.pistolRig.visible = prevPistol;
     this.shotgunRig.visible = prevShotgun;
     this.c4Clacker.visible = prevClacker;
+    this.binocularsRig.visible = prevBinoc;
+    this.orderArmGroup.visible = prevOrder;
     this.pistolFlashGroup.visible = prevPFlash;
     this.shotgunFlashGroup.visible = prevSFlash;
     this.pistolLaser.visible = prevLaser;
     if (this.brassShells[0]) this.brassShells[0].mesh.visible = prevBrass;
     if (this.hullShells[0]) this.hullShells[0].mesh.visible = prevHull;
+    this.slashSmears.forEach((s, i) => {
+      s.mesh.visible = prevSmears[i];
+    });
   }
 
   public setStealthState(suspicion: number, inShadow: boolean, alerted: boolean): void {
@@ -1048,6 +1181,22 @@ export class FpsViewmodel {
 
   public setScanning(scanning: boolean): void {
     this.scanning = scanning;
+  }
+
+  public setLensActive(active: boolean): void {
+    this.lensActive = active;
+  }
+
+  public setCompanionOrdering(slot: 'A' | 'B' | null): void {
+    this.companionOrderSlot = slot;
+    if (slot) {
+      const cuffMat = this.orderArmGroup.userData.cuffMat as THREE.MeshBasicMaterial | undefined;
+      if (cuffMat) cuffMat.color.setHex(slot === 'A' ? 0x38bdf8 : 0xf59e0b);
+    }
+  }
+
+  public triggerOrderSnap(): void {
+    this.orderSnapTimer = 0.24;
   }
 
   public triggerBite(): void {
@@ -1119,6 +1268,10 @@ export class FpsViewmodel {
     this.aimBlend += (aimTarget - this.aimBlend) * (1 - Math.exp(-16 * step));
     this.crouchBlend += ((isCrouching ? 1 : 0) - this.crouchBlend) * (1 - Math.exp(-11 * step));
     this.sprintBlend += ((isSprinting && !isAiming ? 1 : 0) - this.sprintBlend) * (1 - Math.exp(-10 * step));
+    this.lensBlend += ((this.lensActive ? 1 : 0) - this.lensBlend) * (1 - Math.exp(-14 * step));
+    this.orderSnapTimer = Math.max(0, this.orderSnapTimer - step);
+    const orderTarget = this.companionOrderSlot || this.orderSnapTimer > 0 ? 1 : 0;
+    this.orderArmBlend += (orderTarget - this.orderArmBlend) * (1 - Math.exp(-16 * step));
 
     const swayDecay = Math.exp(-12 * step);
     this.swayX *= swayDecay;
@@ -1164,7 +1317,40 @@ export class FpsViewmodel {
     const flashNorm = flashOn ? this.flashTimer / 0.068 : 0;
     this.flashLight.intensity = flashOn ? (this.activeWeapon === 'shotgun' ? 8.5 : 5.2) * flashNorm : 0;
 
-    this.root.position.set(bx + this.swayX, by + this.swayY - this.crouchBlend * 0.028 + swapDropY, 0);
+    // Tuck active weapon/hands down smoothly when raising 3D Recon Binoculars!
+    const lensDropY = -this.lensBlend * 0.24;
+    this.root.position.set(bx + this.swayX, by + this.swayY - this.crouchBlend * 0.028 + swapDropY + lensDropY, 0);
+
+    // 3D Recon Binoculars rise directly into view
+    if (this.lensBlend > 0.02) {
+      this.binocularsRig.visible = true;
+      this.binocularsRig.position.set(
+        0,
+        THREE.MathUtils.lerp(-0.24, -0.085, this.lensBlend) - lensDropY,
+        THREE.MathUtils.lerp(-0.26, -0.22, this.lensBlend)
+      );
+      this.binocularsRig.rotation.set(THREE.MathUtils.lerp(0.45, -0.06, this.lensBlend), 0, 0);
+    } else {
+      this.binocularsRig.visible = false;
+    }
+
+    // Two-finger left-hand companion command arm (visible even with pistol/shotgun equipped!)
+    if (this.orderArmBlend > 0.02) {
+      this.orderArmGroup.visible = true;
+      const snapThrust = this.orderSnapTimer > 0 ? Math.sin((this.orderSnapTimer / 0.24) * Math.PI) : 0;
+      this.orderArmGroup.position.set(
+        THREE.MathUtils.lerp(-0.34, -0.135, this.orderArmBlend),
+        THREE.MathUtils.lerp(-0.28, -0.125, this.orderArmBlend) - lensDropY + snapThrust * 0.032,
+        THREE.MathUtils.lerp(-0.18, -0.27, this.orderArmBlend) - snapThrust * 0.09
+      );
+      this.orderArmGroup.rotation.set(
+        THREE.MathUtils.lerp(0.42, 0.06, this.orderArmBlend) - snapThrust * 0.22,
+        -0.14,
+        -0.08
+      );
+    } else {
+      this.orderArmGroup.visible = false;
+    }
 
     if (this.handsRig.visible) {
       const biteP = this.biteTimer > 0 ? 1 - this.biteTimer / this.biteDuration : 0;
@@ -1196,6 +1382,21 @@ export class FpsViewmodel {
         0.28 - slashSweep * 0.52,
         -0.18 + slashSweep * 0.45
       );
+
+      // Animate crossed additive claw-slash smear arcs during lunge bite!
+      const showSmear = this.biteTimer > 0 && biteP > 0.12 && biteP < 0.88;
+      for (let i = 0; i < this.slashSmears.length; i++) {
+        const sm = this.slashSmears[i];
+        sm.mesh.visible = showSmear;
+        if (showSmear) {
+          sm.mat.opacity = Math.sin(((biteP - 0.12) / 0.76) * Math.PI) * 0.72;
+          const dir = i === 0 ? 1 : -1;
+          sm.mesh.position.x = dir * (biteP - 0.5) * 0.16;
+          sm.mesh.scale.set(0.85 + biteT * 0.65, 1.0, 1);
+        }
+      }
+    } else {
+      for (const sm of this.slashSmears) sm.mesh.visible = false;
     }
 
     if (this.pistolRig.visible) {

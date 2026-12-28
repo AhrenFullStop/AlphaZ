@@ -16,6 +16,7 @@ import {
   pickRandom,
 } from '../data/dialogue';
 import { sound } from '../render/audio';
+import { triggerHaptic } from '../ui/haptics';
 import { FpsViewmodel } from '../render/fpsViewmodel';
 import { EffectsManager, FogOfWarGrid } from '../render/effects';
 import {
@@ -98,6 +99,7 @@ export interface MissionResultPayload {
   nemesisBitten?: boolean;
   nemesisEscaped?: boolean;
   heroKills?: Partial<Record<ZombieClass, number>>;
+  bonusComboXp?: number;
 }
 
 export interface LevelSessionCallbacks {
@@ -140,6 +142,12 @@ interface ObstacleRuntime {
   sweepCenter: number;
   towerDeckY: number;
   scanned?: boolean;
+  cageOpened?: boolean;
+  fireTimer?: number;
+  hazardMeshes?: THREE.Object3D[];
+  radioBeaconMeshes?: THREE.Object3D[];
+  captiveSwayObj?: THREE.Object3D | null;
+  oilFireObj?: THREE.Object3D | null;
 }
 
 interface PlantedC4 {
@@ -201,6 +209,10 @@ interface HumanEntity {
   radioCalloutTimer?: number;
   announcedFlank?: boolean;
   buddyMissingReported?: boolean;
+  // v9.0 Riot Heavy & Comms Officer state
+  shieldBroken?: boolean;
+  officerRadioTimer?: number;
+  officerRadioCalled?: boolean;
 }
 
 interface ZombieEntity {
@@ -235,6 +247,7 @@ interface ZombieEntity {
   detonated: boolean;
   aggroHumanId: string | null;
   convertedInRaid: boolean;
+  isFeralAlly?: boolean;
   // A* cached pathing
   path: Vec2[];
   pathIndex: number;
@@ -465,6 +478,24 @@ function getArchetypeStats(archetype: HumanArchetype): {
         fireInterval: 0.78,
         defaultName: 'Pyro Tech',
       };
+    case 'heavy':
+      return {
+        hp: 145,
+        speed: 2.3,
+        damage: 24,
+        fireRange: 10.5,
+        fireInterval: 1.35,
+        defaultName: 'Riot Heavy',
+      };
+    case 'officer':
+      return {
+        hp: 65,
+        speed: 3.1,
+        damage: 15,
+        fireRange: 15.0,
+        fireInterval: 1.0,
+        defaultName: 'Comms Officer',
+      };
     case 'nemesis_dale':
       return {
         hp: 145,
@@ -681,6 +712,18 @@ export class LevelSession {
   private victoryDelayTimer = -1;
   private completed = false;
   private disposed = false;
+  private warmupGroup: THREE.Group | null = null;
+
+  // v9.0 Blackout Panic & 2-Zombie Tag-Team Combos
+  private blackoutActive = false;
+  private lastBlackoutTime = -99;
+  private lastBreachTime = -99;
+  private lastLureTime = -99;
+  private bonusComboXp = 0;
+  private comboSeq = 1;
+  private comboBannerTimer = 0;
+  private activeComboBanner: { id: number; title: string; subtitle: string; color: string } | null = null;
+  private readonly comboCooldowns = new Map<string, number>();
 
   // Dry comedy bark toast
   private activeBark: ActiveBark | null = null;
@@ -1353,6 +1396,17 @@ export class LevelSession {
         handle.spotlightPivot.rotation.y = sweepCenter;
       }
 
+      const hazardMeshes: THREE.Object3D[] = [];
+      const radioBeaconMeshes: THREE.Object3D[] = [];
+      let captiveSwayObj: THREE.Object3D | null = null;
+      let oilFireObj: THREE.Object3D | null = null;
+      handle.group.traverse((child) => {
+        if (child.userData?.hazardBlink) hazardMeshes.push(child);
+        if (child.userData?.radioBeacon) radioBeaconMeshes.push(child);
+        if (child.userData?.captiveSway) captiveSwayObj = child;
+        if (child.userData?.oilFireGroup) oilFireObj = child;
+      });
+
       this.obstacles.push({
         def,
         handle,
@@ -1370,6 +1424,12 @@ export class LevelSession {
         sweepSpeed: 0.55 + (this.obstacles.length % 3) * 0.12,
         sweepCenter,
         towerDeckY,
+        cageOpened: false,
+        fireTimer: 0,
+        hazardMeshes,
+        radioBeaconMeshes,
+        captiveSwayObj,
+        oilFireObj,
       });
     }
 
@@ -1757,10 +1817,36 @@ export class LevelSession {
 
     const warmHuman = this.humans[0];
     if (warmHuman) warmHuman.rig.setHealthBar?.(0.5, true);
+    const warmOilFires = this.obstacles
+      .map((o) => o.oilFireObj)
+      .filter((obj): obj is THREE.Object3D => Boolean(obj))
+      .map((obj) => ({ obj, prev: obj.visible }));
+    for (const f of warmOilFires) f.obj.visible = true;
+
+    // Pre-compile hero + feral normie meshes (kept hidden in scene so Three.js retains shader programs)
+    if (!this.warmupGroup) {
+      this.warmupGroup = new THREE.Group();
+      this.warmupGroup.name = '__warmup_zombies__';
+      const warmClasses = new Set<ZombieClass>([
+        ...ZOMBIE_CLASS_ORDER.filter((c) => this.deployedSquad[c] > 0),
+        'normie',
+      ]);
+      for (const cls of warmClasses) {
+        const cosmetic = this.save.heroes?.[cls]?.equippedCosmetic ?? 'default';
+        const rig = createZombieMesh(cls, cosmetic);
+        rig.group.position.set(0, -50, 0);
+        this.warmupGroup.add(rig.group);
+      }
+      this.scene.add(this.warmupGroup);
+    }
+    this.warmupGroup.visible = true;
+
     this.effects.setWarmUpVisible(true);
     renderer.compile(this.scene, this.cameraRig.camera);
     this.fpsViewmodel.warmUp(renderer);
     this.effects.setWarmUpVisible(false);
+    this.warmupGroup.visible = false;
+    for (const f of warmOilFires) f.obj.visible = f.prev;
     if (warmHuman) warmHuman.rig.setHealthBar?.(1, false);
 
     renderer.shadowMap.needsUpdate = true;
@@ -2102,7 +2188,7 @@ export class LevelSession {
    * Assigns each deployed specialist to its ideal compound entry & sabotage/breach target.
    */
   public autoPlan(): void {
-    if (this.phase !== 'blueprint') return;
+    if (this.phase !== 'blueprint' && this.phase !== 'scout') return;
 
     this.clearPreviewGhosts();
     this.orders = [];
@@ -2201,8 +2287,10 @@ export class LevelSession {
     }
 
     sound.playClick();
-    this.effects.setBlueprintArrows(this.orders);
-    this.triggerBark('ALPHA Z', 'Slots A & B plotted. Tap a Hero Avatar to aim or move drop.', 'alpha', 3.2);
+    if (this.phase === 'blueprint') {
+      this.effects.setBlueprintArrows(this.orders);
+      this.triggerBark('ALPHA Z', 'Slots A & B plotted. Tap a Hero Avatar to aim or move drop.', 'alpha', 3.2);
+    }
     this.emitHUD();
   }
 
@@ -2292,7 +2380,7 @@ export class LevelSession {
           dropPos: fallbackDrop,
           targetPos: gate ? { x: gate.def.x, z: gate.def.z } : { x: 0, z: 0 },
           targetObstacleId: gate?.def.id,
-          goCode: 'start',
+          goCode: !this.orders.some((o) => o.goCode === 'A') ? 'A' : 'B',
         });
         this.stagedUnassigned[cls] = 0;
       }
@@ -2648,8 +2736,10 @@ export class LevelSession {
       this.executeHeist();
     }
     this.aimOrderSlot = slot;
+    this.fpsViewmodel.setCompanionOrdering(slot);
     this.updateAimOrderTarget();
     sound.playClick();
+    triggerHaptic('tick');
     this.emitHUD();
   }
 
@@ -2668,6 +2758,8 @@ export class LevelSession {
     this.aimOrderPos = null;
     this.aimOrderHumanId = null;
     this.aimOrderObstacleId = null;
+    this.fpsViewmodel.setCompanionOrdering(null);
+    this.effects.setAimOrderArc(false, this.alphaPos, this.alphaPos, 0x38bdf8, false, this.animTime);
 
     if (this.phase === 'scout' && this.zombies.length === 0 && this.totalDeployedAtStart > 0) {
       this.autoPlan();
@@ -2691,6 +2783,9 @@ export class LevelSession {
       this.emitHUD();
       return;
     }
+
+    this.fpsViewmodel.triggerOrderSnap();
+    triggerHaptic('lock');
 
     // Release after Hold: direct companion to live looked-at target!
     if (slot === 'A') this.goAFired = true;
@@ -2728,10 +2823,20 @@ export class LevelSession {
   }
 
   private updateAimOrderTarget(): void {
-    if (!this.aimOrderSlot) return;
+    if (!this.aimOrderSlot) {
+      this.effects.setAimOrderArc(false, this.alphaPos, this.alphaPos, 0x38bdf8, false, this.animTime);
+      return;
+    }
     const camPos = this.cameraRig.camera.position;
     const dir = new THREE.Vector3();
     this.cameraRig.getForwardVector(dir);
+    const arcColor = this.aimOrderSlot === 'A' ? 0x38bdf8 : 0xf59e0b;
+    const right = new THREE.Vector3(-dir.z, 0, dir.x).normalize();
+    const handFrom = new THREE.Vector3(
+      camPos.x - right.x * 0.28 + dir.x * 0.55,
+      camPos.y - 0.24 + dir.y * 0.55,
+      camPos.z - right.z * 0.28 + dir.z * 0.55
+    );
 
     // 1. Check living guard/civilian near reticle
     let bestHuman: HumanEntity | null = null;
@@ -2753,10 +2858,11 @@ export class LevelSession {
       this.aimOrderHumanId = bestHuman.id;
       this.aimOrderObstacleId = null;
       this.aimOrderLabel = bestHuman.name.toUpperCase();
+      this.effects.setAimOrderArc(true, handFrom, this.aimOrderPos, arcColor, true, this.animTime);
       return;
     }
 
-    // 2. Check tactical obstacle (alarm, generator, lamp, weak_wall, vent, gate, propane)
+    // 2. Check tactical obstacle (alarm, generator, lamp, weak_wall, vent, gate, propane, feral_cage, oil_slick)
     let bestObs: ObstacleRuntime | null = null;
     let bestObsScore = 0.97;
     for (const o of this.obstacles) {
@@ -2769,11 +2875,13 @@ export class LevelSession {
         k !== 'wall_wood_weak' &&
         k !== 'vent' &&
         k !== 'gate' &&
-        k !== 'propane'
+        k !== 'propane' &&
+        k !== 'feral_cage' &&
+        k !== 'oil_slick'
       ) {
         continue;
       }
-      const to = new THREE.Vector3(o.def.x - camPos.x, o.def.h * 0.5 - camPos.y, o.def.z - camPos.z);
+      const to = new THREE.Vector3(o.def.x - camPos.x, Math.max(0.5, o.def.h * 0.5) - camPos.y, o.def.z - camPos.z);
       const d = to.length();
       if (d > 48 || d < 1.0) continue;
       to.divideScalar(d);
@@ -2788,6 +2896,7 @@ export class LevelSession {
       this.aimOrderHumanId = null;
       this.aimOrderObstacleId = bestObs.def.id;
       this.aimOrderLabel = (bestObs.def.tagLabel ?? bestObs.def.kind.replace(/_/g, ' ')).toUpperCase();
+      this.effects.setAimOrderArc(true, handFrom, this.aimOrderPos, arcColor, true, this.animTime);
       return;
     }
 
@@ -2809,6 +2918,7 @@ export class LevelSession {
     this.aimOrderHumanId = null;
     this.aimOrderObstacleId = null;
     this.aimOrderLabel = 'MOVE HERE';
+    this.effects.setAimOrderArc(true, handFrom, this.aimOrderPos, arcColor, false, this.animTime);
   }
 
   /** Toggle Far Cry 3 Recon Binoculars / Tactical Lens (zooms 30°, auto-tags enemies & sabotage targets). */
@@ -2854,7 +2964,7 @@ export class LevelSession {
     }
     if (biteLock && this.biteUnlocked) {
       return {
-        label: biteLock.isStealth ? 'STEALTH BITE' : 'STRIKE',
+        label: biteLock.isStealth ? 'AMBUSH' : 'STRIKE',
         kind: biteLock.isStealth ? 'stealth_bite' : 'bite',
       };
     }
@@ -3243,6 +3353,31 @@ export class LevelSession {
       !companionAssisting &&
       target.slowTimer <= 0;
 
+    // Riot Heavy frontal 120° Ballistic Shield blocks frontal bites unless flanked or shield-broken!
+    if (
+      target.def.archetype === 'heavy' &&
+      !target.shieldBroken &&
+      !target.injured &&
+      !companionAssisting
+    ) {
+      const toAttX = this.alphaPos.x - target.pos.x;
+      const toAttZ = this.alphaPos.z - target.pos.z;
+      const distAtt = Math.max(0.1, Math.hypot(toAttX, toAttZ));
+      const dotFront = (toAttX / distAtt) * Math.sin(target.facingYaw) + (toAttZ / distAtt) * Math.cos(target.facingYaw);
+      if (dotFront > 0.5) {
+        this.alphaPos.x += (toAttX / distAtt) * 2.4;
+        this.alphaPos.z += (toAttZ / distAtt) * 2.4;
+        this.clampToMap(this.alphaPos, 0.8);
+        this.damageAlphaZ(14, target.pos);
+        this.cameraRig.addShake(0.42);
+        sound.playShieldRicochet();
+        triggerHaptic('heavy');
+        this.pushCallout('RIOT SHIELD — ATTACK FROM BEHIND!', 'crimson', 2.2);
+        this.emitHUD();
+        return;
+      }
+    }
+
     // FAR CRY 3 TACTICAL RISK-REWARD:
     // Running straight at an alerted, combat-ready armed guard's face gets PARRY-SHOVED & blasted!
     // Use stealth, flanking, shadows, or Companion A/B distractions to secure clean bites!
@@ -3263,6 +3398,10 @@ export class LevelSession {
       this.emitHUD();
       return;
     }
+
+    // Punchy tactile stealth hit-stop + haptics on clean bites!
+    this.hitstopTimer = isStealth ? 0.105 : 0.035;
+    triggerHaptic('bite');
 
     // Modest +12 HP heal ONLY on clean stealth/assisted bites (prevents infinite face-tanking!)
     if (isStealth || isCivilianPre || companionAssisting || target.injured) {
@@ -3310,6 +3449,11 @@ export class LevelSession {
     } else if (isCivilian || ((isStealth || companionAssisting) && !isBoss)) {
       // 1-hit instant silent conversion on civilians & unaware/flanked guards/snipers!
       this.convertHumanByBite(target, false);
+      if (isStealth && (this.blackoutActive || this.missionElapsedSec - this.lastBlackoutTime <= 10)) {
+        this.triggerCombo('blackout_ambush', 'BLACKOUT AMBUSH', '+30 XP • DARKNESS TAKEDOWN', 30, '#38bdf8');
+      } else if (this.missionElapsedSec - this.lastBreachTime <= 8) {
+        this.triggerCombo('wallbreach_flank', 'WALLBREACH FLANK', '+30 XP • BREACH & BITE', 30, '#f97316');
+      }
       this.pushCallout(
         wasDropAssassination
           ? `DROP ASSASSINATION${feedSuffix}`
@@ -3340,7 +3484,7 @@ export class LevelSession {
 
   public actionShoot(
     forcedTarget?: {
-      kind: 'propane' | 'human' | 'tower' | 'wood' | 'lamp';
+      kind: 'propane' | 'human' | 'tower' | 'wood' | 'lamp' | 'feral_cage' | 'oil_slick';
       pos: THREE.Vector3;
       human?: HumanEntity;
       obstacle?: ObstacleRuntime;
@@ -3400,7 +3544,12 @@ export class LevelSession {
         aimTarget.pos.z - this.alphaPos.z
       );
       hitPoint = aimTarget.pos.clone();
-      hitPoint.y = aimTarget.kind === 'tower' ? 4.4 : aimTarget.pos.y + (isHeadshot ? 1.54 : 1.15);
+      hitPoint.y =
+        aimTarget.kind === 'tower'
+          ? 4.4
+          : aimTarget.kind === 'oil_slick'
+            ? 0.1
+            : aimTarget.pos.y + (isHeadshot ? 1.54 : 1.15);
     } else {
       hitPoint = new THREE.Vector3(
         this.alphaPos.x + Math.sin(this.alphaFacingYaw) * range * 0.7,
@@ -3426,6 +3575,10 @@ export class LevelSession {
       if (aimTarget.kind === 'propane' && aimTarget.obstacle) {
         this.detonatePropane(aimTarget.obstacle);
         this.pushCallout('PROPANE DETONATED!', 'crimson', 1.8);
+      } else if (aimTarget.kind === 'oil_slick' && aimTarget.obstacle) {
+        this.igniteOilSlick(aimTarget.obstacle);
+      } else if (aimTarget.kind === 'feral_cage' && aimTarget.obstacle) {
+        this.openFeralCage(aimTarget.obstacle);
       } else if (aimTarget.kind === 'lamp' && aimTarget.obstacle) {
         this.shootOutLampPole(aimTarget.obstacle);
       } else if (aimTarget.kind === 'tower' && aimTarget.obstacle) {
@@ -3525,6 +3678,7 @@ export class LevelSession {
       closest.path = [];
       this.triggerBark(closest.name.toUpperCase(), pickRandom(GUARD_LURE_BARKS), 'human', 3.0);
     }
+    this.lastLureTime = this.missionElapsedSec;
   }
 
   /**
@@ -3641,24 +3795,9 @@ export class LevelSession {
       this.effects.spawnLureRipple(new THREE.Vector3(target.def.x, 0.2, target.def.z));
       this.triggerBark('ALPHA Z', 'Alarm box wired dead. No reinforcements from this post.', 'alpha', 3.0);
     } else if (kind === 'generator' && target.generatorActive) {
-      target.generatorActive = false;
-      target.handle.setGeneratorActive?.(false);
-      sound.playGateUnlock();
-      this.effects.spawnLureRipple(new THREE.Vector3(target.def.x, 0.2, target.def.z));
-      this.squadBoard.reportDarkenedLight(new THREE.Vector3(target.def.x, 0, target.def.z));
-
-      for (const pid of target.def.powersIds ?? []) {
-        const tower = this.obstacles.find((o) => o.def.id === pid);
-        if (tower) {
-          this.disableWatchtower(tower, 'Generator cut out! Climbing down to reset the breaker!');
-        }
-      }
-      for (const vf of this.ventFloodlights) {
-        vf.active = false;
-        vf.cone.setVisible(false);
-      }
-
-      this.triggerBark('ALPHA Z', 'Generator killed. Floodlights dark.', 'alpha', 2.6);
+      this.triggerBlackout(target);
+    } else if (kind === 'feral_cage' && !target.cageOpened) {
+      this.openFeralCage(target);
     } else if (kind === 'gate' && !target.isOpen) {
       this.openGate(target, 'ALPHA Z', 'Gate latch popped open.');
     } else if (kind === 'plant_c4' && this.c4Available > 0) {
@@ -3703,6 +3842,8 @@ export class LevelSession {
     const charges = [...this.plantedC4];
     this.plantedC4 = [];
     this.fpsViewmodel.triggerDetonate();
+    this.lastBreachTime = this.missionElapsedSec;
+    let c4HitHumans = 0;
 
     for (const c4 of charges) {
       this.c4Group.remove(c4.mesh);
@@ -3710,11 +3851,11 @@ export class LevelSession {
       sound.playExplosion();
       this.cameraRig.addShake(0.65);
 
-      // Destroy barriers/gates/generators/alarms/propane within 4.5m
+      // Destroy barriers/gates/generators/alarms/propane/cages/oil within 4.8m
       for (const obs of this.obstacles) {
         if (obs.destroyed) continue;
         const d = Math.hypot(obs.def.x - c4.pos.x, obs.def.z - c4.pos.z);
-        if (d > 4.6) continue;
+        if (d > 4.8) continue;
 
         if (obs.def.kind === 'wall_wood_weak' || obs.def.kind === 'crate') {
           obs.destroyed = true;
@@ -3725,17 +3866,16 @@ export class LevelSession {
           obs.isOpen = true;
           obs.handle.setGateOpen?.(true);
         } else if (obs.def.kind === 'generator' && obs.generatorActive) {
-          obs.generatorActive = false;
-          obs.handle.setGeneratorActive?.(false);
-          for (const pid of obs.def.powersIds ?? []) {
-            const tower = this.obstacles.find((o) => o.def.id === pid);
-            if (tower) this.disableWatchtower(tower, 'Generator blew! Coming down!');
-          }
+          this.triggerBlackout(obs);
         } else if (obs.def.kind === 'alarm_post' && obs.alarmActive) {
           obs.alarmActive = false;
           obs.handle.setGeneratorActive?.(false);
         } else if (obs.def.kind === 'propane') {
           this.detonatePropane(obs);
+        } else if (obs.def.kind === 'feral_cage' && !obs.cageOpened) {
+          this.openFeralCage(obs);
+        } else if (obs.def.kind === 'oil_slick') {
+          this.igniteOilSlick(obs);
         }
       }
 
@@ -3754,6 +3894,7 @@ export class LevelSession {
         }
         if (h.inWatchtowerId) this.dropHumanFromWatchtower(h);
         this.injureHumanFromBlast(h);
+        c4HitHumans += 1;
       }
 
       // Mild splash damage if Alpha Z stands too close
@@ -3762,6 +3903,10 @@ export class LevelSession {
       }
 
       this.triggerCompoundAlert(c4.pos, 'Breach charge! Wall just blew open!');
+    }
+
+    if (c4HitHumans > 0 && this.missionElapsedSec - this.lastLureTime <= 9) {
+      this.triggerCombo('bait_and_blast', 'BAIT & BLAST', '+25 XP • LURED INTO TRAP', 25, '#facc15');
     }
 
     this.navGrid.markDirty();
@@ -4138,6 +4283,11 @@ export class LevelSession {
       this.inShadow,
       this.baseAlerted || this.alarmTriggered
     );
+    this.fpsViewmodel.setLensActive(this.isLensActive);
+    if (this.comboBannerTimer > 0) {
+      this.comboBannerTimer = Math.max(0, this.comboBannerTimer - rawDt);
+      if (this.comboBannerTimer <= 0) this.activeComboBanner = null;
+    }
     this.fpsViewmodel.update(
       rawDt,
       this.lastMoveMag * (this.isSprinting ? 7.6 : this.isCrouching ? 4.4 : 5.6),
@@ -4759,6 +4909,9 @@ export class LevelSession {
   // =========================================================================
 
   private updateObstacles(dt: number): void {
+    const hazardOn = Math.floor(this.animTime * 1.6) % 2 === 0;
+    const beaconScale = 0.78 + (Math.sin(this.animTime * 4.4) * 0.5 + 0.5) * 0.5;
+
     for (const obs of this.obstacles) {
       if (obs.def.kind === 'watchtower' && obs.powered && obs.handle.spotlightPivot) {
         obs.sweepAngle =
@@ -4766,11 +4919,201 @@ export class LevelSession {
         obs.handle.spotlightPivot.rotation.y = obs.sweepAngle;
       }
 
+      if (obs.hazardMeshes?.length) {
+        for (const m of obs.hazardMeshes) m.visible = hazardOn;
+      }
+      if (obs.radioBeaconMeshes?.length) {
+        for (const m of obs.radioBeaconMeshes) {
+          m.scale.setScalar(obs.destroyed || (obs.def.kind === 'alarm_post' && !obs.alarmActive) ? 1 : beaconScale);
+        }
+      }
+      if (obs.captiveSwayObj && !obs.cageOpened) {
+        obs.captiveSwayObj.rotation.y = Math.sin(this.animTime * 2.6 + obs.def.x) * 0.25;
+        obs.captiveSwayObj.rotation.z = Math.sin(this.animTime * 4.2 + obs.def.z) * 0.08;
+      }
+
       if (obs.def.kind === 'propane' && !obs.destroyed && obs.fuseTimer > 0) {
         obs.fuseTimer -= dt;
         if (obs.fuseTimer <= 0) {
           this.detonatePropane(obs);
         }
+      }
+
+      if (obs.def.kind === 'oil_slick' && !obs.destroyed && (obs.fireTimer ?? 0) > 0) {
+        obs.fireTimer = Math.max(0, (obs.fireTimer ?? 0) - dt);
+        if (obs.oilFireObj) {
+          const flk = 0.86 + Math.sin(this.animTime * 19 + obs.def.x) * 0.16;
+          obs.oilFireObj.scale.set(1, flk, 1);
+        }
+        const burnR = Math.max(obs.def.w, obs.def.d) * 0.5 + 0.6;
+        for (const h of this.humans) {
+          if (!h.alive || h.inWatchtowerId || h.rooftopBuildingId) continue;
+          const d = Math.hypot(h.pos.x - obs.def.x, h.pos.z - obs.def.z);
+          if (d <= burnR) {
+            h.shieldBroken = true;
+            h.hp -= 18 * dt;
+            if (h.hp <= 0) {
+              this.killHumanNoConvert(h);
+              if (this.missionElapsedSec - this.lastLureTime <= 9) {
+                this.triggerCombo('bait_and_blast', 'BAIT & BLAST', '+25 XP • TORCHED IN OIL FIRE', 25, '#facc15');
+              }
+            } else {
+              h.rig.setHealthBar?.(h.hp / h.maxHp, true);
+              if (h.state !== 'panic' && h.state !== 'injured') {
+                h.state = 'panic';
+                h.path = [];
+                this.triggerBark(h.name.toUpperCase(), 'Fire! Get out of the fuel!', 'human', 2.4);
+              }
+            }
+          }
+        }
+        if (obs.fireTimer <= 0) {
+          obs.destroyed = true;
+          obs.handle.setDestroyed?.();
+        }
+      }
+    }
+  }
+
+  private triggerCombo(
+    key: string,
+    title: string,
+    subtitle: string,
+    xp: number,
+    color: string
+  ): void {
+    const last = this.comboCooldowns.get(key) ?? -99;
+    if (this.missionElapsedSec - last < 6.0) return;
+    this.comboCooldowns.set(key, this.missionElapsedSec);
+    this.bonusComboXp += xp;
+    this.activeComboBanner = { id: ++this.comboSeq, title, subtitle, color };
+    this.comboBannerTimer = 2.6;
+    sound.playComboStinger();
+    triggerHaptic('combo');
+  }
+
+  private triggerBlackout(genObs: ObstacleRuntime): void {
+    if (!genObs.generatorActive) return;
+    genObs.generatorActive = false;
+    genObs.powered = false;
+    genObs.handle.setGeneratorActive?.(false);
+    this.blackoutActive = true;
+    this.lastBlackoutTime = this.missionElapsedSec;
+    this.lighting.setBlackout(true);
+    sound.playPowerDown();
+    triggerHaptic('heavy');
+    const gPos = new THREE.Vector3(genObs.def.x, 0.3, genObs.def.z);
+    this.effects.spawnLureRipple(gPos);
+    this.squadBoard.reportDarkenedLight(gPos);
+
+    for (const pid of genObs.def.powersIds ?? []) {
+      const tower = this.obstacles.find((o) => o.def.id === pid);
+      if (tower) {
+        this.disableWatchtower(tower, 'Power died! Breaker tripped!');
+      }
+    }
+    for (const o of this.obstacles) {
+      if (o.def.kind === 'lamp_pole' && o.powered && !o.destroyed) {
+        const d = Math.hypot(o.def.x - genObs.def.x, o.def.z - genObs.def.z);
+        if (d <= 36) {
+          o.powered = false;
+          o.handle.setGeneratorActive?.(false);
+        }
+      }
+    }
+    for (const vf of this.ventFloodlights) {
+      vf.active = false;
+      vf.cone.setVisible(false);
+    }
+    this.pushCallout('COMPOUND BLACKOUT! VISION −38%', 'cyan', 2.4);
+    this.triggerBark('RADIO', "Power's out! Eyes up, check the perimeter!", 'human', 3.4);
+  }
+
+  private openFeralCage(obs: ObstacleRuntime, _byHero?: ZombieEntity): void {
+    if (obs.cageOpened || obs.destroyed) return;
+    obs.cageOpened = true;
+    obs.destroyed = true;
+    obs.handle.setGateOpen?.(true);
+    this.navGrid.markDirty();
+    sound.playPadlockSnap();
+    sound.playGoCode();
+    triggerHaptic('heavy');
+
+    const spawnPos = new THREE.Vector3(obs.def.x, 0, obs.def.z);
+    this.effects.spawnWoodShatter(new THREE.Vector3(obs.def.x, 1.1, obs.def.z));
+    this.effects.spawnLureRipple(spawnPos);
+
+    let nearestHuman: HumanEntity | null = null;
+    let nearestDist = Infinity;
+    let guardsNear10 = false;
+    for (const h of this.humans) {
+      if (!h.alive || h.inWatchtowerId) continue;
+      const d = Math.hypot(h.pos.x - obs.def.x, h.pos.z - obs.def.z);
+      if (d < nearestDist) {
+        nearestDist = d;
+        nearestHuman = h;
+      }
+      if (d <= 10) guardsNear10 = true;
+      if (d <= 14 && h.state === 'patrol') {
+        h.state = 'investigate';
+        h.investigatePos = spawnPos.clone();
+        h.investigateTimer = 6.0;
+        h.path = [];
+      }
+    }
+
+    const feral = this.spawnZombieUnit(
+      'normie',
+      spawnPos,
+      'start',
+      nearestHuman ? nearestHuman.pos.clone() : null,
+      null,
+      true,
+      true
+    );
+    feral.isFeralAlly = true;
+    feral.callsign = 'FERAL';
+    feral.speed *= 1.28;
+    feral.frenzyTimer = 15.0;
+    if (nearestHuman) {
+      feral.aggroHumanId = nearestHuman.id;
+    }
+
+    this.pushCallout('FERAL CAGE UNLEASHED!', 'emerald', 2.2);
+    this.triggerBark('ALPHA Z', 'Loose feral in the yard—let it tear through them!', 'alpha', 2.8);
+    if (guardsNear10) {
+      this.triggerCombo('cage_chaos', 'CAGE CHAOS', '+30 XP • FERAL AMBUSH', 30, '#4ade80');
+    }
+  }
+
+  private igniteOilSlick(obs: ObstacleRuntime): void {
+    if (obs.destroyed || (obs.fireTimer ?? 0) > 0) return;
+    obs.fireTimer = 12.0;
+    obs.handle.setGeneratorActive?.(true);
+    sound.playFireWhoosh();
+    const oPos = new THREE.Vector3(obs.def.x, 0.3, obs.def.z);
+    this.effects.spawnBiteBurst(oPos, false);
+    this.effects.spawnLureRipple(oPos);
+    this.pushCallout('OIL SLICK IGNITED!', 'gold', 2.0);
+
+    // Chain-ignite nearby propane & oil slicks within 4.5m!
+    for (const other of this.obstacles) {
+      if (other.destroyed || other === obs) continue;
+      const d = Math.hypot(other.def.x - obs.def.x, other.def.z - obs.def.z);
+      if (d > 4.5) continue;
+      if (other.def.kind === 'propane') {
+        this.detonatePropane(other);
+      } else if (other.def.kind === 'oil_slick' && !(other.fireTimer && other.fireTimer > 0)) {
+        this.igniteOilSlick(other);
+      }
+    }
+
+    for (const h of this.humans) {
+      if (!h.alive || h.inWatchtowerId) continue;
+      const d = Math.hypot(h.pos.x - obs.def.x, h.pos.z - obs.def.z);
+      if (d <= 4.5 && (this.missionElapsedSec - this.lastLureTime <= 9 || h.state === 'investigate')) {
+        this.triggerCombo('bait_and_blast', 'BAIT & BLAST', '+25 XP • FUEL TRAP', 25, '#facc15');
+        break;
       }
     }
   }
@@ -4814,12 +5157,20 @@ export class LevelSession {
 
     for (const other of this.obstacles) {
       if (other.destroyed || other === obs) continue;
-      if (other.def.kind === 'wall_wood_weak' || other.def.kind === 'crate') {
-        const d = Math.hypot(other.def.x - origin.x, other.def.z - origin.z);
-        if (d < 4.8) {
+      const d = Math.hypot(other.def.x - origin.x, other.def.z - origin.z);
+      if (d < 4.8) {
+        if (other.def.kind === 'wall_wood_weak' || other.def.kind === 'crate') {
           this.damageBreakableObstacle(other, 999);
+        } else if (other.def.kind === 'oil_slick') {
+          this.igniteOilSlick(other);
+        } else if (other.def.kind === 'feral_cage' && !other.cageOpened) {
+          this.openFeralCage(other);
         }
       }
+    }
+
+    if (injuredCount > 0 && this.missionElapsedSec - this.lastLureTime <= 9) {
+      this.triggerCombo('bait_and_blast', 'BAIT & BLAST', '+25 XP • LURED TO PROPANE', 25, '#facc15');
     }
 
     const alphaDist = Math.hypot(this.alphaPos.x - origin.x, this.alphaPos.z - origin.z);
@@ -4963,6 +5314,41 @@ export class LevelSession {
       h.attackAnimTimer = Math.max(0, h.attackAnimTimer - dt);
       h.slowTimer = Math.max(0, h.slowTimer - dt);
       h.pathTimer = Math.max(0, h.pathTimer - dt);
+
+      // Comms Officer QRF call (even if alarm boxes are disabled — kill/flank the Officer first!)
+      if (
+        h.def.archetype === 'officer' &&
+        h.state === 'combat' &&
+        !h.officerRadioCalled &&
+        !h.injured
+      ) {
+        h.officerRadioTimer = (h.officerRadioTimer ?? 0) + dt;
+        if (h.officerRadioTimer >= 4.5) {
+          h.officerRadioCalled = true;
+          sound.playAlert();
+          this.triggerBark(h.name.toUpperCase(), 'Officer calling in QRF squad!', 'alert', 3.6);
+          this.pushCallout('QRF REINFORCEMENTS INBOUND!', 'crimson', 2.4);
+          const b = this.level.compoundBounds;
+          const gate = this.obstacles.find((o) => o.def.kind === 'gate');
+          const baseX = gate ? gate.def.x : 0;
+          const baseZ = Math.min(this.level.mapDepth * 0.44, b.maxZ + 2.5);
+          (['guard', 'guard'] as HumanArchetype[]).forEach((arch, idx) => {
+            const qrf = this.spawnHuman({
+              id: `qrf_${Date.now()}_${idx}`,
+              archetype: arch,
+              name: 'QRF Trooper',
+              patrol: [
+                { x: baseX + (idx === 0 ? -2.2 : 2.2), z: baseZ },
+                { x: h.pos.x, z: h.pos.z },
+              ],
+              visionRange: 12,
+              visionHalfAngleDeg: 38,
+            });
+            this.alertHumanToCombat(qrf, this.alphaPos);
+            this.humansTotal += 1;
+          });
+        }
+      }
 
       if (h.injured) {
         this.hideSniperLaser(h.id);
@@ -5797,6 +6183,7 @@ export class LevelSession {
 
   private injureHumanFromBlast(h: HumanEntity): void {
     if (!h.alive) return;
+    h.shieldBroken = true;
     h.injured = true;
     h.state = 'injured';
     h.hp = Math.min(h.hp, 24);
@@ -5870,6 +6257,20 @@ export class LevelSession {
 
   private damageHumanByGunfire(h: HumanEntity, dmg: number): void {
     if (!h.alive) return;
+    if (h.def.archetype === 'heavy' && !h.shieldBroken && !h.injured) {
+      const toAttX = this.alphaPos.x - h.pos.x;
+      const toAttZ = this.alphaPos.z - h.pos.z;
+      const dist = Math.max(0.1, Math.hypot(toAttX, toAttZ));
+      const dotFront = (toAttX / dist) * Math.sin(h.facingYaw) + (toAttZ / dist) * Math.cos(h.facingYaw);
+      if (dotFront > 0.5) {
+        sound.playShieldRicochet();
+        triggerHaptic('tick');
+        this.effects.spawnWoodShatter(new THREE.Vector3(h.pos.x + Math.sin(h.facingYaw) * 0.45, h.pos.y + 1.1, h.pos.z + Math.cos(h.facingYaw) * 0.45));
+        this.pushCallout('SHIELD BLOCKED — FLANK OR BREACH!', 'gold', 1.8);
+        this.alertHumanToCombat(h, this.alphaPos);
+        return;
+      }
+    }
     h.hp -= dmg;
     if (h.hp <= 0) {
       this.humansShot += 1;
@@ -6066,7 +6467,12 @@ export class LevelSession {
             if (z.attackCooldown <= 0) {
               z.attackCooldown = 0.85;
               z.attackAnimTimer = 0.45;
-              this.damageBreakableObstacle(breakable, z.damage * 1.45);
+              this.lastBreachTime = this.missionElapsedSec;
+              if (breakable.def.kind === 'feral_cage') {
+                this.openFeralCage(breakable, z);
+              } else {
+                this.damageBreakableObstacle(breakable, z.damage * 1.45);
+              }
             }
             z.rig.group.position.copy(z.pos);
             z.rig.group.rotation.y = z.facingYaw;
@@ -6206,18 +6612,7 @@ export class LevelSession {
     this.effects.spawnLureRipple(pos);
 
     if (obs.def.kind === 'generator' && obs.generatorActive) {
-      obs.generatorActive = false;
-      obs.powered = false;
-      obs.handle.setGeneratorActive?.(false);
-      for (const pid of obs.def.powersIds ?? []) {
-        const tower = this.obstacles.find((o) => o.def.id === pid);
-        if (tower) this.disableWatchtower(tower, 'Power died! Breaker tripped!');
-      }
-      for (const vf of this.ventFloodlights) {
-        vf.active = false;
-        vf.cone.setVisible(false);
-      }
-      this.pushCallout(`${z.callsign} CUT THE POWER!`, 'cyan', 2.4);
+      this.triggerBlackout(obs);
       this.triggerBark(z.callsign, 'Generator shorted out. Spotlights dark!', 'alpha', 2.8);
     } else if (obs.def.kind === 'alarm_post' && obs.alarmActive) {
       obs.alarmActive = false;
@@ -6299,7 +6694,7 @@ export class LevelSession {
 
   private findBruteBreakableTarget(z: ZombieEntity): ObstacleRuntime | null {
     const isBreakable = (k: ObstacleDef['kind']): boolean =>
-      k === 'wall_wood_weak' || k === 'crate' || k === 'barrier';
+      k === 'wall_wood_weak' || k === 'crate' || k === 'barrier' || k === 'feral_cage';
 
     if (z.targetObstacleId) {
       const assigned = this.obstacles.find(
@@ -6326,6 +6721,9 @@ export class LevelSession {
     if (z.zClass === 'crawler') {
       h.slowTimer = 3.0;
     }
+    if (z.zClass === 'brute') {
+      h.shieldBroken = true;
+    }
 
     h.hp -= z.damage;
     sound.playBite();
@@ -6333,6 +6731,11 @@ export class LevelSession {
     if (h.hp <= 0) {
       this.heroKills[z.zClass] = (this.heroKills[z.zClass] ?? 0) + 1;
       this.convertHumanByBite(h, h.injured);
+      if (z.isFeralAlly) {
+        this.triggerCombo('cage_chaos', 'CAGE CHAOS', '+30 XP • FERAL TAKEDOWN', 30, '#4ade80');
+      } else if (this.blackoutActive || this.missionElapsedSec - this.lastBlackoutTime <= 10) {
+        this.triggerCombo('blackout_ambush', 'BLACKOUT AMBUSH', '+30 XP • DARKNESS STRIKE', 30, '#38bdf8');
+      }
     } else {
       h.rig.setHealthBar?.(h.hp / h.maxHp, true);
       this.alertHumanToCombat(h, z.pos);
@@ -6462,7 +6865,7 @@ export class LevelSession {
     if (obs.destroyed) return false;
     const k = obs.def.kind;
     if (k === 'gate' && obs.isOpen) return false;
-    if (k === 'ladder' || k === 'alarm_post' || k === 'lamp_pole') return false;
+    if (k === 'ladder' || k === 'alarm_post' || k === 'lamp_pole' || k === 'oil_slick') return false;
     if (isCrawler && (k === 'vent' || k === 'fence_chainlink' || k === 'hedge')) {
       return false;
     }
@@ -6602,7 +7005,8 @@ export class LevelSession {
     const ptIllum = this.computePointIllumination(pt);
     const lightRangeMult = 0.42 + ptIllum * 0.68; // 0.51 in pitch dark -> 1.10 under floodlight
     const crouchMult = this.isProne && pt === this.alphaPos ? 0.42 : targetIsCrouching ? 0.6 : 1.0;
-    const effectiveRange = h.visionRange * lightRangeMult * crouchMult;
+    const blackoutMult = this.blackoutActive && !this.getContainingBuilding(pt) ? 0.62 : 1.0;
+    const effectiveRange = h.visionRange * lightRangeMult * crouchMult * blackoutMult;
     if (dist > effectiveRange) return false;
     if (dist < 0.75 && Math.abs(pt.y - h.pos.y) < 1.6) {
       return this.hasClearLOS(h.pos, pt, targetIsCrouching);
@@ -6752,7 +7156,7 @@ export class LevelSession {
             : h.def.archetype === 'civilian'
               ? 'TURN CIVILIAN'
               : isStealth
-                ? 'STEALTH BITE'
+                ? 'AMBUSH'
                 : 'BITE';
         best = { human: h, isStealth, label };
       }
@@ -6836,6 +7240,8 @@ export class LevelSession {
         offer(obs, 'alarm', 'CUT ALARM', 3, d);
       } else if (obs.def.kind === 'generator' && obs.generatorActive && d < 2.95) {
         offer(obs, 'generator', 'CUT POWER', 4, d);
+      } else if (obs.def.kind === 'feral_cage' && !obs.cageOpened && d < Math.max(3.1, reach)) {
+        offer(obs, 'feral_cage', 'UNLOCK CAGE', 4, d);
       } else if (obs.def.kind === 'gate' && !obs.isOpen && d < Math.max(3.0, reach)) {
         offer(obs, 'gate', 'OPEN GATE', 5, d);
       } else if (
@@ -6913,7 +7319,7 @@ export class LevelSession {
   private findShootAssistTarget(
     range: number
   ): {
-    kind: 'propane' | 'human' | 'tower' | 'wood' | 'lamp';
+    kind: 'propane' | 'human' | 'tower' | 'wood' | 'lamp' | 'feral_cage' | 'oil_slick';
     pos: THREE.Vector3;
     human?: HumanEntity;
     obstacle?: ObstacleRuntime;
@@ -6924,14 +7330,14 @@ export class LevelSession {
 
     let bestScore = Infinity;
     let best: {
-      kind: 'propane' | 'human' | 'tower' | 'wood' | 'lamp';
+      kind: 'propane' | 'human' | 'tower' | 'wood' | 'lamp' | 'feral_cage' | 'oil_slick';
       pos: THREE.Vector3;
       human?: HumanEntity;
       obstacle?: ObstacleRuntime;
     } | null = null;
 
     const consider = (
-      kind: 'propane' | 'human' | 'tower' | 'wood' | 'lamp',
+      kind: 'propane' | 'human' | 'tower' | 'wood' | 'lamp' | 'feral_cage' | 'oil_slick',
       pos: THREE.Vector3,
       priorityBias: number,
       human?: HumanEntity,
@@ -6956,6 +7362,10 @@ export class LevelSession {
       if (obs.destroyed) continue;
       if (obs.def.kind === 'propane') {
         consider('propane', new THREE.Vector3(obs.def.x, 0.8, obs.def.z), -1.8, undefined, obs);
+      } else if (obs.def.kind === 'oil_slick' && !(obs.fireTimer && obs.fireTimer > 0)) {
+        consider('oil_slick', new THREE.Vector3(obs.def.x, 0.2, obs.def.z), -0.8, undefined, obs);
+      } else if (obs.def.kind === 'feral_cage' && !obs.cageOpened) {
+        consider('feral_cage', new THREE.Vector3(obs.def.x, 1.15, obs.def.z), -0.6, undefined, obs);
       } else if (obs.def.kind === 'lamp_pole' && obs.powered) {
         consider('lamp', new THREE.Vector3(obs.def.x, 5.2, obs.def.z), 2.2, undefined, obs);
       } else if (obs.def.kind === 'watchtower' && obs.powered) {
@@ -6976,14 +7386,14 @@ export class LevelSession {
   private findScopeReticleTarget(
     range: number
   ): {
-    kind: 'propane' | 'human' | 'tower' | 'wood' | 'lamp';
+    kind: 'propane' | 'human' | 'tower' | 'wood' | 'lamp' | 'feral_cage' | 'oil_slick';
     pos: THREE.Vector3;
     human?: HumanEntity;
     obstacle?: ObstacleRuntime;
   } | null {
     let bestScreenDist = 0.11;
     let best: {
-      kind: 'propane' | 'human' | 'tower' | 'wood' | 'lamp';
+      kind: 'propane' | 'human' | 'tower' | 'wood' | 'lamp' | 'feral_cage' | 'oil_slick';
       pos: THREE.Vector3;
       human?: HumanEntity;
       obstacle?: ObstacleRuntime;
@@ -7018,6 +7428,30 @@ export class LevelSession {
         if (sd <= bestScreenDist) {
           bestScreenDist = sd;
           best = { kind: 'propane', pos: probe.clone(), obstacle: obs };
+        }
+      } else if (obs.def.kind === 'oil_slick' && !(obs.fireTimer && obs.fireTimer > 0)) {
+        const d = Math.hypot(obs.def.x - this.alphaPos.x, obs.def.z - this.alphaPos.z);
+        if (d > range) continue;
+        probe.set(obs.def.x, 0.2, obs.def.z);
+        if (!this.hasClearLOS(this.alphaPos, probe, false)) continue;
+        const scr = this.cameraRig.worldToScreen(probe);
+        if (!scr.visible) continue;
+        const sd = Math.hypot(scr.x - 0.5, scr.y - 0.5);
+        if (sd <= bestScreenDist) {
+          bestScreenDist = sd;
+          best = { kind: 'oil_slick', pos: probe.clone(), obstacle: obs };
+        }
+      } else if (obs.def.kind === 'feral_cage' && !obs.cageOpened) {
+        const d = Math.hypot(obs.def.x - this.alphaPos.x, obs.def.z - this.alphaPos.z);
+        if (d > range) continue;
+        probe.set(obs.def.x, 1.15, obs.def.z);
+        if (!this.hasClearLOS(this.alphaPos, probe, false)) continue;
+        const scr = this.cameraRig.worldToScreen(probe);
+        if (!scr.visible) continue;
+        const sd = Math.hypot(scr.x - 0.5, scr.y - 0.5);
+        if (sd <= bestScreenDist) {
+          bestScreenDist = sd;
+          best = { kind: 'feral_cage', pos: probe.clone(), obstacle: obs };
         }
       } else if (obs.def.kind === 'lamp_pole' && obs.powered) {
         const d = Math.hypot(obs.def.x - this.alphaPos.x, obs.def.z - this.alphaPos.z);
@@ -7330,6 +7764,7 @@ export class LevelSession {
       nemesisBitten: this.nemesisBitten,
       nemesisEscaped: this.nemesisEscaped,
       heroKills: { ...this.heroKills },
+      bonusComboXp: this.bonusComboXp,
     };
   }
 
@@ -7614,6 +8049,8 @@ export class LevelSession {
           objectiveText: objText,
         };
       })(),
+      activeComboBanner: this.activeComboBanner ? { ...this.activeComboBanner } : null,
+      blackoutActive: this.blackoutActive,
     };
   }
 
@@ -8061,6 +8498,11 @@ export class LevelSession {
     this.clearGroup(this.powerLineGroup);
     this.clearGroup(this.c4Group);
     this.clearGroup(this.envGroup);
+    if (this.warmupGroup) {
+      this.clearGroup(this.warmupGroup);
+      this.scene.remove(this.warmupGroup);
+      this.warmupGroup = null;
+    }
 
     this.effects.dispose();
     this.fogOfWar.dispose();

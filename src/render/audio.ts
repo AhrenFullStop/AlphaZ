@@ -206,7 +206,7 @@ export class SoundEngine {
 
   /** Smoothly adjusts dark stealth-tension sub-bass drone (0 = calm shadow, 1 = hunted). */
   public setTensionLevel(level: number): void {
-    if (!this.enabled || !this.ctx) return;
+    if (!this.enabled || !this.ctx || !Number.isFinite(level)) return;
     const clamped = Math.max(0, Math.min(1, level));
     if (clamped > 0.05 && !this.tensionStarted) {
       this.ensureTensionDrone();
@@ -756,7 +756,7 @@ export class SoundEngine {
       freqEnd: 310,
       q: 2.0,
     });
-    // 2. Low feral vocal grunt
+    // 2. Low feral vocal grunt + sub-bass impact punch
     this.playTone({
       type: 'sawtooth',
       startFreq: 165,
@@ -768,6 +768,15 @@ export class SoundEngine {
       filterQ: 2.2,
       saturate: true,
       reverb: 0.3,
+    });
+    this.playTone({
+      type: 'sine',
+      startFreq: 124,
+      endFreq: 36,
+      duration: 0.16,
+      gain: 0.36,
+      attack: 0.002,
+      saturate: true,
     });
   }
 
@@ -934,7 +943,7 @@ export class SoundEngine {
     });
   }
 
-  /** Gritty rain-slick asphalt bootstep */
+  /** Gritty rain-slick asphalt & gravel bootstep */
   public playFootstep(crouching = false): void {
     const p = 0.88 + Math.random() * 0.24;
     this.playNoise({
@@ -945,6 +954,17 @@ export class SoundEngine {
       freqEnd: 210 * p,
       q: 1.1,
       reverb: crouching ? 0.12 : 0.25,
+    });
+    // Crisp wet gravel crunch layer
+    this.playNoise({
+      duration: crouching ? 0.036 : 0.055,
+      delay: 0.012,
+      gain: crouching ? 0.025 : 0.06,
+      white: true,
+      filterType: 'highpass',
+      freqStart: 2400 * p,
+      freqEnd: 1400 * p,
+      q: 0.8,
     });
     this.playTone({
       type: 'sine',
@@ -1037,6 +1057,154 @@ export class SoundEngine {
       gain: 0.038,
       attack: 0.002,
       reverb: 0.35,
+    });
+  }
+
+  /** Sharp padlock snap + spring twang when freeing a Feral Cage */
+  public playPadlockSnap(): void {
+    this.playNoise({
+      duration: 0.055,
+      gain: 0.34,
+      white: true,
+      filterType: 'bandpass',
+      freqStart: 3200,
+      freqEnd: 950,
+      q: 2.6,
+      saturate: true,
+      reverb: 0.32,
+    });
+    this.playTone({
+      type: 'square',
+      startFreq: 1840,
+      endFreq: 640,
+      duration: 0.09,
+      delay: 0.015,
+      gain: 0.14,
+      filterFreq: 2600,
+      reverb: 0.38,
+    });
+    this.playTone({
+      type: 'triangle',
+      startFreq: 420,
+      endFreq: 190,
+      duration: 0.18,
+      delay: 0.04,
+      gain: 0.16,
+      reverb: 0.42,
+    });
+  }
+
+  /** Descending turbine pitch sweep + hum cutoff on generator Blackout */
+  public playPowerDown(): void {
+    this.playTone({
+      type: 'sawtooth',
+      startFreq: 360,
+      endFreq: 34,
+      duration: 1.05,
+      gain: 0.24,
+      filterType: 'lowpass',
+      filterFreq: 900,
+      saturate: true,
+      reverb: 0.55,
+    });
+    this.playTone({
+      type: 'sine',
+      startFreq: 180,
+      endFreq: 28,
+      duration: 1.15,
+      gain: 0.28,
+      reverb: 0.45,
+    });
+    this.playNoise({
+      duration: 0.55,
+      gain: 0.22,
+      filterType: 'bandpass',
+      freqStart: 1200,
+      freqEnd: 110,
+      q: 2.2,
+      reverb: 0.5,
+    });
+  }
+
+  /** High-Q metallic ping + zip when bullets ricochet off a Riot Heavy's shield */
+  public playShieldRicochet(): void {
+    const p = 0.9 + Math.random() * 0.25;
+    this.playTone({
+      type: 'triangle',
+      startFreq: 2850 * p,
+      endFreq: 1180 * p,
+      duration: 0.14,
+      gain: 0.22,
+      attack: 0.002,
+      reverb: 0.42,
+    });
+    this.playNoise({
+      duration: 0.07,
+      gain: 0.26,
+      white: true,
+      filterType: 'bandpass',
+      freqStart: 3800 * p,
+      freqEnd: 1500 * p,
+      q: 4.5,
+      reverb: 0.35,
+    });
+  }
+
+  /** Punchy brass/synth chord sting on 2-Zombie Tag-Team Combos */
+  public playComboStinger(): void {
+    const chord = [293.66, 440, 587.33];
+    chord.forEach((f, i) => {
+      this.playTone({
+        type: 'sawtooth',
+        startFreq: f,
+        endFreq: f * 1.01,
+        duration: 0.42,
+        delay: i * 0.04,
+        gain: 0.14,
+        attack: 0.01,
+        filterType: 'lowpass',
+        filterFreq: 1950,
+        reverb: 0.52,
+      });
+    });
+    this.playTone({
+      type: 'sine',
+      startFreq: 146.83,
+      endFreq: 73.42,
+      duration: 0.28,
+      gain: 0.28,
+      attack: 0.004,
+    });
+  }
+
+  /** Bandpass flame whoosh + warm crackle when igniting oil slicks */
+  public playFireWhoosh(): void {
+    this.playNoise({
+      duration: 0.62,
+      gain: 0.34,
+      filterType: 'bandpass',
+      freqStart: 280,
+      freqEnd: 1150,
+      q: 0.85,
+      saturate: true,
+      reverb: 0.48,
+    });
+    this.playNoise({
+      duration: 0.45,
+      delay: 0.12,
+      gain: 0.2,
+      white: true,
+      filterType: 'highpass',
+      freqStart: 1800,
+      freqEnd: 900,
+    });
+    this.playTone({
+      type: 'sine',
+      startFreq: 98,
+      endFreq: 42,
+      duration: 0.38,
+      gain: 0.24,
+      attack: 0.01,
     });
   }
 }

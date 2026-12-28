@@ -4,7 +4,6 @@ import './ui/styles.css';
 import { ALPHA_UPGRADES, ZOMBIE_CLASSES, ZOMBIE_CLASS_ORDER } from './data/classes';
 import { ALL_LEVELS, getLevelById } from './data/levels';
 import { LevelSession, type MissionResultPayload } from './engine/LevelSession';
-import { ColosseumSession } from './engine/ColosseumSession';
 import { CoopManager } from './net/CoopManager';
 import { preloadCharacterModels } from './render/gltfRig';
 import { sound } from './render/audio';
@@ -25,12 +24,13 @@ import type {
 } from './types';
 import { BlueprintHUD } from './ui/BlueprintHUD';
 import { ButtonCustomizerUI } from './ui/ButtonCustomizerUI';
-import { ColosseumHUD } from './ui/ColosseumHUD';
 import { CoopLobbyUI } from './ui/CoopLobbyUI';
 import { DebriefUI } from './ui/DebriefUI';
+import { preloadHeroPortraits } from './ui/heroPortraits';
 import { LairHubUI } from './ui/LairHubUI';
 import { MainMenuUI } from './ui/MainMenuUI';
 import { RaidHUD } from './ui/RaidHUD';
+import { setHapticsEnabled } from './ui/haptics';
 import { InputController } from './ui/TouchControls';
 import { StoryUI, preloadStoryArt } from './ui/StoryUI';
 
@@ -89,9 +89,11 @@ function triggerMissionFadeIn(): void {
 
 preloadCharacterModels();
 void preloadStoryArt();
+preloadHeroPortraits();
 const initialSave = saveStore.getState();
 applyRendererQuality(initialSave.settings.quality);
 sound.setEnabled(initialSave.settings.soundEnabled);
+setHapticsEnabled(initialSave.settings.soundEnabled);
 
 // Unlock Web Audio on first touch/click (iOS Safari requirement)
 const unlockAudioOnce = (): void => {
@@ -119,7 +121,6 @@ const ZERO_SQUAD: HordeCounts = { normie: 0, crawler: 0, skittish: 0, brute: 0, 
 let currentScreen: AppScreen = 'main_menu';
 let currentLairTab: LairTab = 'war_table';
 let activeSession: LevelSession | null = null;
-let activeColosseum: ColosseumSession | null = null;
 let activeLevel: LevelDef | null = null;
 let lastDeployedSquad: HordeCounts = { ...ZERO_SQUAD };
 let lastPhase: MissionPhase | null = null;
@@ -242,30 +243,6 @@ const buttonCustomizerUI = new ButtonCustomizerUI(uiLayer, {
   },
 });
 
-const colosseumHUD = new ColosseumHUD(uiLayer, {
-  onSelectTier: (tierIdx) => {
-    activeColosseum?.selectTier(tierIdx);
-  },
-  onStartBout: () => {
-    activeColosseum?.startBout();
-  },
-  onUseMove: (moveId) => {
-    activeColosseum?.useMove(moveId);
-  },
-  onSwap: () => {
-    activeColosseum?.swapFighter();
-  },
-  onFeed: () => {
-    activeColosseum?.feedActiveFighter();
-  },
-  onDominate: () => {
-    activeColosseum?.dominateEnemy();
-  },
-  onExit: () => {
-    activeColosseum?.exitArena();
-  },
-});
-
 const mainMenuUI = new MainMenuUI(uiLayer, {
   onContinue: () => {
     sound.playClick();
@@ -287,6 +264,7 @@ const mainMenuUI = new MainMenuUI(uiLayer, {
     saveStore.updateSettings(settings);
     applyRendererQuality(settings.quality);
     sound.setEnabled(settings.soundEnabled);
+    setHapticsEnabled(settings.soundEnabled);
     inputController.setInvertCameraX(settings.invertCameraX);
     if (activeSession) {
       activeSession.setQuality(settings.quality);
@@ -401,10 +379,6 @@ const lairHubUI = new LairHubUI(uiLayer, {
   onOrbitHero: (dx) => {
     lairScene.orbitHeroShowcase(dx);
   },
-  onEnterColosseum: () => {
-    sound.playGateUnlock();
-    enterColosseum();
-  },
   onMoveWorldNode: (nodeId) => {
     sound.playClick();
     saveStore.setWorldMapNodeId(nodeId);
@@ -420,9 +394,6 @@ const lairHubUI = new LairHubUI(uiLayer, {
     else if (st === 'workbench') {
       const f = saveStore.getState().unlockedFeatures;
       if (f.lairHub || f.mutagenBench) lairHubUI.setTab('mutagen_bench');
-    } else if (st === 'colosseum') {
-      sound.playGateUnlock();
-      enterColosseum();
     }
   },
 });
@@ -712,18 +683,10 @@ function disposeActiveSession(): void {
   lastHudProne = null;
 }
 
-function disposeActiveColosseum(): void {
-  if (activeColosseum) {
-    activeColosseum.dispose();
-    activeColosseum = null;
-  }
-}
-
 function hideAllUI(): void {
   storyUI.hide();
   mainMenuUI.hide();
   lairHubUI.hide();
-  colosseumHUD.hide();
   raidHUD.hide();
   blueprintHUD.hide();
   debriefUI.hide();
@@ -733,7 +696,6 @@ function hideAllUI(): void {
 
 function enterMainMenu(): void {
   disposeActiveSession();
-  disposeActiveColosseum();
   hideAllUI();
   currentScreen = 'main_menu';
   inputController.setActive(false);
@@ -745,33 +707,8 @@ function enterMainMenu(): void {
   mainMenuUI.show(save, ALL_LEVELS);
 }
 
-function enterColosseum(): void {
-  disposeActiveSession();
-  disposeActiveColosseum();
-  hideAllUI();
-  currentScreen = 'colosseum';
-  inputController.setActive(false);
-  inputController.setBlueprintMode(false);
-  sound.setRainAmbience(false);
-  saveStore.setWorldMapNodeId('the_pit');
-
-  const save = saveStore.getState();
-  colosseumHUD.show();
-  activeColosseum = new ColosseumSession(save, {
-    onHUDUpdate: (hud) => {
-      if (currentScreen === 'colosseum') colosseumHUD.update(hud);
-    },
-    onExitToWorldMap: () => {
-      enterLairHub('war_table');
-    },
-  });
-  activeColosseum.resize(window.innerWidth, window.innerHeight);
-  colosseumHUD.update(activeColosseum.getHUDState());
-}
-
 function enterLairHub(tab: LairTab = 'war_table', preselectLevelId?: string): void {
   disposeActiveSession();
-  disposeActiveColosseum();
   hideAllUI();
   currentScreen = 'lair_hub';
   currentLairTab = tab;
@@ -818,7 +755,6 @@ function playStoryThen(beats: LevelDef['introBeats'], onDone: () => void): void 
     return;
   }
   disposeActiveSession();
-  disposeActiveColosseum();
   hideAllUI();
   currentScreen = 'story_intro';
   inputController.setActive(false);
@@ -876,7 +812,6 @@ function handleMissionComplete(result: MissionResultPayload): void {
   }
 
   disposeActiveSession();
-  disposeActiveColosseum();
   hideAllUI();
   currentScreen = 'debrief';
   inputController.setActive(false);
@@ -918,7 +853,6 @@ function startMission(
     return;
   }
   disposeActiveSession();
-  disposeActiveColosseum();
   hideAllUI();
 
   activeLevel = level;
@@ -971,7 +905,6 @@ function handleResize(): void {
   renderer.setSize(w, h, false);
   lairScene.resize(w, h);
   activeSession?.resize(w, h);
-  activeColosseum?.resize(w, h);
 }
 window.addEventListener('resize', handleResize);
 handleResize();
@@ -992,8 +925,6 @@ if (typeof window !== 'undefined' && window.location.search.includes('qa=1')) {
     openCoopLobby,
     openButtonCustomizer,
     enterLairHub,
-    enterColosseum,
-    getColosseum: () => activeColosseum,
     raidHUD,
     lairScene,
     startMission,
@@ -1067,9 +998,6 @@ function tick(now: number): void {
     const input = inputController.getInputState();
     activeSession.update(dt, input);
     activeSession.render(renderer);
-  } else if (currentScreen === 'colosseum' && activeColosseum) {
-    activeColosseum.update(dt);
-    activeColosseum.render(renderer);
   } else if (currentScreen === 'story_intro') {
     // Pause background 3D rendering behind opaque full-screen story cutscenes
   } else {

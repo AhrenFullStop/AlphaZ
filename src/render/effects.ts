@@ -214,6 +214,16 @@ export class EffectsManager {
   private readonly tmpTan = new THREE.Vector3();
   private elapsed = 0;
 
+  // Pre-allocated 3D Hold-to-Order Companion Arc (ZERO runtime alloc!)
+  private readonly aimArcGroup = new THREE.Group();
+  private readonly aimArcLine: THREE.Line;
+  private readonly aimArcPos: Float32Array;
+  private readonly aimArcMat: THREE.LineBasicMaterial;
+  private readonly aimArcBeads: THREE.Mesh[] = [];
+  private readonly aimArcBeadMat: THREE.MeshBasicMaterial;
+  private readonly aimArcRing: THREE.Mesh;
+  private readonly aimArcRingMat: THREE.MeshBasicMaterial;
+
   constructor(scene: THREE.Scene) {
     this.scene = scene;
     this.tracerGeo.translate(0, 0, 0.5);
@@ -368,6 +378,97 @@ export class EffectsManager {
       this.fxGroup.add(mesh);
       this.decals.push({ mesh, mat });
     }
+
+    // 7. Pre-allocated 3D Hold-to-Order Companion Arc (24 segments + 8 sliding beads + lock ring)
+    this.aimArcPos = new Float32Array(25 * 3);
+    const arcGeo = new THREE.BufferGeometry();
+    arcGeo.setAttribute('position', new THREE.BufferAttribute(this.aimArcPos, 3));
+    this.aimArcMat = new THREE.LineBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.88,
+      depthWrite: false,
+    });
+    this.aimArcLine = new THREE.Line(arcGeo, this.aimArcMat);
+    this.aimArcLine.frustumCulled = false;
+    this.aimArcGroup.add(this.aimArcLine);
+
+    this.aimArcBeadMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.92,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    for (let i = 0; i < 8; i++) {
+      const bead = new THREE.Mesh(this.sphereGeo, this.aimArcBeadMat);
+      bead.scale.setScalar(0.16);
+      this.aimArcGroup.add(bead);
+      this.aimArcBeads.push(bead);
+    }
+
+    this.aimArcRingMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.9,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.aimArcRing = new THREE.Mesh(this.ringGeo, this.aimArcRingMat);
+    this.aimArcRing.rotation.x = -Math.PI * 0.5;
+    this.aimArcGroup.add(this.aimArcRing);
+    this.aimArcGroup.visible = false;
+    this.fxGroup.add(this.aimArcGroup);
+  }
+
+  /** Updates the zero-alloc 3D Hold-to-Order ballistic arc between Cole's left hand and live aimed target. */
+  public setAimOrderArc(
+    visible: boolean,
+    from: THREE.Vector3,
+    to: THREE.Vector3,
+    colorHex: number,
+    isTargetLocked: boolean,
+    timeSec: number
+  ): void {
+    this.aimArcGroup.visible = visible;
+    if (!visible) return;
+    this.aimArcMat.color.setHex(colorHex);
+    this.aimArcBeadMat.color.setHex(colorHex);
+    this.aimArcRingMat.color.setHex(colorHex);
+    this.aimArcMat.opacity = isTargetLocked ? 0.98 : 0.72;
+    this.aimArcBeadMat.opacity = isTargetLocked ? 1.0 : 0.78;
+
+    const dist = from.distanceTo(to);
+    const arcLift = THREE.MathUtils.clamp(dist * 0.22, 0.65, 4.2);
+    const midX = (from.x + to.x) * 0.5;
+    const midY = Math.max(from.y, to.y) + arcLift;
+    const midZ = (from.z + to.z) * 0.5;
+
+    for (let i = 0; i <= 24; i++) {
+      const t = i / 24;
+      const omt = 1 - t;
+      this.aimArcPos[i * 3] = omt * omt * from.x + 2 * omt * t * midX + t * t * to.x;
+      this.aimArcPos[i * 3 + 1] = omt * omt * from.y + 2 * omt * t * midY + t * t * to.y;
+      this.aimArcPos[i * 3 + 2] = omt * omt * from.z + 2 * omt * t * midZ + t * t * to.z;
+    }
+    (this.aimArcLine.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+
+    for (let i = 0; i < this.aimArcBeads.length; i++) {
+      const t = ((i / this.aimArcBeads.length) + timeSec * 1.15) % 1;
+      const omt = 1 - t;
+      const b = this.aimArcBeads[i];
+      b.position.set(
+        omt * omt * from.x + 2 * omt * t * midX + t * t * to.x,
+        omt * omt * from.y + 2 * omt * t * midY + t * t * to.y,
+        omt * omt * from.z + 2 * omt * t * midZ + t * t * to.z
+      );
+      b.scale.setScalar((isTargetLocked ? 0.22 : 0.14) * (0.65 + 0.55 * Math.sin(t * Math.PI)));
+    }
+
+    const pulse = (isTargetLocked ? 1.05 : 0.72) + Math.sin(timeSec * (isTargetLocked ? 10 : 5)) * 0.14;
+    this.aimArcRing.position.set(to.x, Math.max(0.08, to.y + 0.08), to.z);
+    this.aimArcRing.scale.setScalar(pulse);
   }
 
   /** Temporarily exposes one slot of each pooled FX primitive during renderer.compile() warm-up. */
@@ -376,6 +477,7 @@ export class EffectsManager {
     if (this.torusRings[0]) this.torusRings[0].mesh.visible = on;
     if (this.tracers[0]) this.tracers[0].mesh.visible = on;
     if (this.decals[0]) this.decals[0].mesh.visible = on;
+    this.aimArcGroup.visible = on;
     if (this.decals[1]) {
       this.decals[1].mat.map = this.scorchTex;
       this.decals[1].mesh.visible = on;
@@ -1152,6 +1254,11 @@ export class EffectsManager {
     this.beaconGeo.dispose();
     this.tracerGeo.dispose();
     this.decalGeo.dispose();
+
+    this.aimArcLine.geometry.dispose();
+    this.aimArcMat.dispose();
+    this.aimArcBeadMat.dispose();
+    this.aimArcRingMat.dispose();
 
     this.scene.remove(this.fxGroup);
     this.scene.remove(this.blueprintGroup);

@@ -4572,7 +4572,6 @@ body {
 .az-target-card h2,
 .az-debrief-hdr h1,
 .az-story-speaker,
-.az-pit-title,
 .az-btn,
 .az-tab,
 .az-stamp {
@@ -4667,42 +4666,162 @@ body {
 }
 
 /* ==========================================================================
-   Boardroom Region Route World Map (Pokémon / Sacred Zone Travel + Cole Pawn)
+   Living Illustrated Haven Valley Region Map (ALPHA Z 9.0)
    ========================================================================== */
 
 .az-wartable-map {
+  position: relative;
+  overflow: hidden;
   border-radius: 2px !important;
-  border: 1.5px solid rgba(230, 215, 185, 0.28) !important;
+  border: 1.5px solid rgba(230, 215, 185, 0.32) !important;
+  background: #0d1318 !important;
+  box-shadow: inset 0 0 42px rgba(0, 0, 0, 0.72);
+}
+
+.az-wm-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: contrast(1.06) saturate(0.92) brightness(0.78);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.az-wm-fog-sec2 {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 54%;
+  z-index: 1;
+  pointer-events: none;
   background:
-    radial-gradient(circle at 38% 85%, rgba(74, 222, 128, 0.12), transparent 32%),
-    radial-gradient(circle at 64% 77%, rgba(249, 115, 22, 0.14), transparent 28%),
-    linear-gradient(155deg, #121a1e 0%, #0d1318 52%, #181412 100%) !important;
-  box-shadow: inset 0 0 36px rgba(0, 0, 0, 0.65);
+    radial-gradient(ellipse at 65% 40%, rgba(190, 204, 218, 0.24) 0%, rgba(15, 22, 30, 0.56) 55%, rgba(8, 12, 18, 0.72) 100%),
+    linear-gradient(90deg, transparent 0%, rgba(10, 14, 20, 0.58) 28%, rgba(8, 12, 18, 0.72) 100%);
+  animation: az-fog-drift 9s ease-in-out infinite alternate;
+}
+
+@keyframes az-fog-drift {
+  0% { opacity: 0.78; transform: translateX(0); }
+  100% { opacity: 0.96; transform: translateX(-6px); }
+}
+
+.az-wartable-svg {
+  position: relative;
+  z-index: 2;
 }
 
 .az-pin-base .az-pin-head {
   background: #14532d !important;
   border-color: #4ade80 !important;
   color: #dcfce7 !important;
-  box-shadow: 0 0 12px rgba(74, 222, 128, 0.45);
+  box-shadow: 0 0 12px rgba(74, 222, 128, 0.55);
 }
 
-.az-pin-pit .az-pin-head {
-  background: #7c2d12 !important;
-  border-color: #fb923c !important;
-  color: #ffedd5 !important;
-  box-shadow: 0 0 14px rgba(249, 115, 22, 0.55);
+.az-map-pin.az-hostile .az-pin-head {
+  background: rgba(127, 29, 29, 0.92);
+  border-color: #f87171;
+  color: #fee2e2;
+  box-shadow: 0 0 12px rgba(239, 68, 68, 0.5);
 }
 
-.az-tab-pit {
-  border-color: rgba(249, 115, 22, 0.58) !important;
-  color: #fdba74 !important;
-  background: linear-gradient(180deg, rgba(124, 45, 18, 0.55), rgba(67, 20, 7, 0.72)) !important;
+.az-map-pin.az-cleared .az-pin-head {
+  background: rgba(20, 83, 45, 0.92) !important;
+  border-color: #4ade80 !important;
+  color: #dcfce7 !important;
+  box-shadow: 0 0 12px rgba(74, 222, 128, 0.5) !important;
 }
 
-.az-tab-pit:hover {
-  border-color: #fb923c !important;
-  color: #fff7ed !important;
+/* Rising smoke wisps above uncleared hostile strongholds */
+.az-pin-smoke {
+  position: absolute;
+  top: -22px;
+  left: 50%;
+  width: 24px;
+  height: 24px;
+  transform: translateX(-50%);
+  pointer-events: none;
+  z-index: -1;
+}
+
+.az-pin-smoke i {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(226, 232, 240, 0.42) 0%, rgba(15, 23, 42, 0) 70%);
+  transform: translateX(-50%);
+  animation: az-smoke-rise 2.8s ease-out infinite;
+}
+
+.az-pin-smoke i:nth-child(2) {
+  animation-delay: 1.4s;
+  width: 13px;
+  height: 13px;
+}
+
+@keyframes az-smoke-rise {
+  0% { opacity: 0.65; transform: translate(-50%, 4px) scale(0.7); }
+  100% { opacity: 0; transform: translate(-25%, -20px) scale(2.1); }
+}
+
+/* Pulsing amber Patrol Convoy rotating bonus badge */
+.az-pin-convoy {
+  position: absolute;
+  top: -15px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 1px 5px;
+  background: #f59e0b;
+  color: #11151b;
+  border: 1px solid #fef3c7;
+  font-family: var(--az-mono);
+  font-size: 7.5px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  clip-path: var(--az-chamfer-sm);
+  box-shadow: 0 0 10px rgba(245, 158, 11, 0.78);
+  animation: az-convoy-pulse 1.35s ease-in-out infinite;
+  z-index: 6;
+}
+
+@keyframes az-convoy-pulse {
+  0%, 100% { transform: translateX(-50%) scale(1); filter: brightness(1); }
+  50% { transform: translateX(-50%) scale(1.08); filter: brightness(1.22); }
+}
+
+/* Painted Hero Portrait Images (replacing SVG vectors) */
+.az-hero-portrait-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 18%;
+  display: block;
+  border-radius: inherit;
+}
+
+.az-hpc-port {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 1.5px solid #4ade80;
+  flex-shrink: 0;
+  display: inline-flex;
+  background: #080c12;
+}
+
+.az-pms-chip .az-hero-portrait-img {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  border: 1.5px solid rgba(255, 255, 255, 0.35);
 }
 
 /* Animated Cole Mercer travel pawn on the Region World Map */
@@ -4761,41 +4880,50 @@ body {
   opacity: 0.9;
 }
 
-.az-pit-mini-squad {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
+.az-mini-squad {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
   margin-top: 6px;
 }
 
 .az-pms-chip {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 7px;
-  padding: 4px 7px;
-  background: rgba(8, 12, 18, 0.85);
-  border-left: 3px solid var(--az-brass);
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  gap: 2px;
+  padding: 3px 2px 4px;
+  background: rgba(8, 12, 18, 0.88);
+  border-top: 2px solid var(--az-brass);
+  border-left: 1px solid rgba(255, 255, 255, 0.08);
   border-right: 1px solid rgba(255, 255, 255, 0.08);
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  font-size: 11px;
-}
-
-.az-pms-chip > div {
-  flex: 1;
+  font-size: 9px;
+  text-align: center;
   min-width: 0;
 }
 
 .az-pms-chip b {
   font-family: var(--az-display);
-  font-size: 13px;
-  letter-spacing: 0.06em;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.az-pms-lv {
+  font-size: 8px;
+  opacity: 0.78;
+  line-height: 1;
 }
 
 .az-pms-xp {
   height: 3px;
   width: 100%;
-  margin-top: 3px;
+  margin-top: 1px;
   background: rgba(255, 255, 255, 0.12);
   overflow: hidden;
 }
@@ -4805,7 +4933,7 @@ body {
   height: 100%;
 }
 
-.az-strain-pill {
+.az-role-pill {
   display: inline-flex;
   align-items: center;
   padding: 1px 6px;
@@ -4815,6 +4943,51 @@ body {
   font-weight: 800;
   letter-spacing: 0.08em;
   color: #090d12;
+}
+
+/* Non-blocking Tag-Team Combo Banner (ALPHA Z 9.0) */
+.az-combo-banner {
+  position: fixed;
+  top: calc(var(--safe-top) + 56px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 26;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 5px 18px 6px;
+  clip-path: var(--az-chamfer-sm);
+  background: rgba(9, 13, 19, 0.92);
+  border-top: 2px solid var(--cc, #fde047);
+  border-bottom: 2px solid var(--cc, #fde047);
+  border-left: 1px solid rgba(255, 255, 255, 0.16);
+  border-right: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.7), 0 0 18px color-mix(in srgb, var(--cc, #fde047) 35%, transparent);
+  animation: az-combo-pop 0.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.az-combo-banner strong {
+  font-family: var(--az-display);
+  font-size: 16px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  color: var(--cc, #fde047);
+  line-height: 1.05;
+  text-shadow: 2px 2px 0 #000;
+}
+
+.az-combo-banner span {
+  font-family: var(--az-mono);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: #f8fafc;
+}
+
+@keyframes az-combo-pop {
+  0% { opacity: 0; transform: translate(-50%, -12px) scale(0.84); }
+  100% { opacity: 1; transform: translate(-50%, 0) scale(1); }
 }
 
 .az-lab-av-ico {
@@ -5280,7 +5453,7 @@ body {
 /* Live Hold-to-Aim Companion Order Pill */
 .az-aim-order-pill {
   position: fixed;
-  top: calc(var(--safe-top) + 12px);
+  top: calc(var(--safe-top) + 56px);
   left: 50%;
   transform: translateX(-50%);
   z-index: 26;
@@ -5438,514 +5611,6 @@ body {
   font-size: 11px;
 }
 
-/* ==========================================================================
-   THE PIT — Turn-Based Zombie Colosseum HUD (Zero Scrollbar Landscape)
-   ========================================================================== */
-
-.az-pit-root {
-  position: fixed;
-  inset: 0;
-  z-index: 25;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  padding:
-    calc(var(--safe-top) + 6px)
-    calc(var(--safe-right) + 12px)
-    calc(var(--safe-bottom) + 8px)
-    calc(var(--safe-left) + 12px);
-  pointer-events: none;
-  overflow: hidden;
-}
-
-.az-pit-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  pointer-events: auto;
-}
-
-.az-pit-banner {
-  display: flex;
-  flex-direction: column;
-  padding: 3px 10px;
-  clip-path: var(--az-chamfer-sm);
-  background: rgba(12, 16, 22, 0.88);
-  border-left: 3px solid #f97316;
-  border-top: 1px solid rgba(230, 215, 185, 0.22);
-  border-right: 1px solid rgba(230, 215, 185, 0.22);
-  border-bottom: 1px solid rgba(230, 215, 185, 0.22);
-}
-
-.az-pit-eyebrow {
-  font-family: var(--az-mono);
-  font-size: 8px;
-  font-weight: 800;
-  letter-spacing: 0.14em;
-  color: #fb923c;
-}
-
-.az-pit-title {
-  font-size: 16px;
-  font-weight: 900;
-  letter-spacing: 0.08em;
-  line-height: 1.05;
-  color: #f8fafc;
-}
-
-.az-pit-announcer {
-  flex: 1;
-  min-width: 0;
-  padding: 5px 12px;
-  clip-path: var(--az-chamfer-sm);
-  background: rgba(10, 14, 20, 0.86);
-  border: 1px solid rgba(232, 164, 39, 0.42);
-  color: var(--az-lamp);
-  font-family: var(--az-display);
-  font-size: 13px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  text-align: center;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* Tier Selection Panel (compact bottom-anchored so 3D Arena shines above!) */
-.az-pit-select-wrap {
-  margin-top: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  pointer-events: auto;
-}
-
-.az-pit-tier-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 7px;
-}
-
-.az-pit-tier {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 7px 9px;
-  text-align: left;
-  clip-path: var(--az-chamfer-sm);
-  background: rgba(13, 17, 24, 0.92);
-  border: 1.5px solid rgba(230, 215, 185, 0.24);
-  color: #f1f5f9;
-  cursor: pointer;
-}
-
-.az-pit-tier.az-on {
-  border-color: #f97316;
-  background: linear-gradient(160deg, rgba(124, 45, 18, 0.62), rgba(15, 19, 26, 0.94));
-  box-shadow: 0 0 18px rgba(249, 115, 22, 0.35);
-}
-
-.az-pit-tier.az-locked {
-  opacity: 0.42;
-  cursor: not-allowed;
-}
-
-.az-pt-head {
-  display: flex;
-  justify-content: space-between;
-  font-size: 9px;
-  font-weight: 800;
-  color: #fb923c;
-}
-
-.az-pit-tier strong {
-  font-family: var(--az-display);
-  font-size: 14px;
-  font-weight: 900;
-  letter-spacing: 0.06em;
-}
-
-.az-pt-foes {
-  font-size: 10px;
-  color: var(--az-manila);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.az-pt-rew {
-  font-size: 9px;
-  color: #4ade80;
-}
-
-.az-pit-select-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 5px 10px;
-  clip-path: var(--az-chamfer-sm);
-  background: rgba(10, 14, 20, 0.9);
-  border: 1px solid rgba(230, 215, 185, 0.2);
-}
-
-.az-pit-type-hint {
-  font-size: 9.5px;
-  color: var(--az-manila);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.az-pit-enter {
-  min-height: 34px !important;
-  padding: 0 18px !important;
-  flex-shrink: 0;
-}
-
-/* Live Fighter Status Plates (Persona / Pokémon angled headers) */
-.az-pit-fighters {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 10px;
-  margin-top: 4px;
-}
-
-.az-pit-plate {
-  width: min(295px, 43vw);
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 5px 9px;
-  clip-path: var(--az-chamfer-sm);
-  background: rgba(11, 15, 22, 0.9);
-  border: 1.5px solid var(--fc, #38bdf8);
-  box-shadow: 4px 5px 0 rgba(0, 0, 0, 0.6);
-}
-
-.az-pf-port {
-  width: 38px;
-  height: 38px;
-  border-radius: 50%;
-  overflow: hidden;
-  border: 2px solid var(--fc, #38bdf8);
-  flex-shrink: 0;
-  background: #080c12;
-}
-
-.az-pf-port svg {
-  width: 100%;
-  height: 100%;
-  display: block;
-}
-
-.az-pf-info {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.az-pf-row {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  font-family: var(--az-display);
-  font-size: 13px;
-  letter-spacing: 0.06em;
-}
-
-.az-pit-enemy .az-pf-row {
-  justify-content: flex-end;
-}
-
-.az-pf-lv {
-  font-size: 9.5px;
-  color: var(--az-lamp);
-}
-
-.az-pf-type {
-  padding: 0 5px;
-  border-radius: 2px;
-  font-family: var(--az-mono);
-  font-size: 8px;
-  font-weight: 900;
-  color: #080c12;
-}
-
-.az-pf-dots {
-  display: inline-flex;
-  gap: 3px;
-  margin-left: auto;
-}
-
-.az-pit-enemy .az-pf-dots {
-  margin-left: 0;
-  margin-right: auto;
-}
-
-.az-pf-dots i {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: rgba(148, 163, 184, 0.25);
-  border: 1px solid rgba(255, 255, 255, 0.35);
-}
-
-.az-pf-dots i.az-alive {
-  background: #4ade80;
-  border-color: #bbf7d0;
-}
-
-.az-pf-hp {
-  height: 7px;
-  width: 100%;
-  background: rgba(255, 255, 255, 0.14);
-  overflow: hidden;
-}
-
-.az-pf-hp > div {
-  height: 100%;
-  transition: width 0.24s ease;
-}
-
-.az-pf-foot {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-size: 9px;
-  color: var(--az-ink-dim);
-}
-
-.az-pit-st {
-  padding: 0 4px;
-  border-radius: 2px;
-  font-size: 8px;
-  font-weight: 900;
-  margin-left: 3px;
-}
-
-.az-st-bleed { background: #991b1b; color: #fecaca; }
-.az-st-brk { background: #9a3412; color: #fed7aa; }
-.az-st-shk { background: #854d0e; color: #fef08a; }
-.az-st-frz { background: #166534; color: #bbf7d0; }
-.az-st-grd { background: #075985; color: #bae6fd; }
-
-/* Dramatic Floating Hit Callout */
-.az-pit-pop {
-  position: fixed;
-  top: 42%;
-  z-index: 28;
-  font-family: var(--az-display);
-  font-size: 30px;
-  font-weight: 900;
-  letter-spacing: 0.08em;
-  text-shadow: 3px 3px 0 #000, 0 0 18px currentColor;
-  pointer-events: none;
-  animation: az-pit-pop-anim 0.8s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
-.az-pop-player { left: 26%; }
-.az-pop-enemy { right: 24%; }
-
-@keyframes az-pit-pop-anim {
-  0% { transform: translateY(10px) scale(0.75); opacity: 0; }
-  25% { transform: translateY(-6px) scale(1.12); opacity: 1; }
-  100% { transform: translateY(-22px) scale(1); opacity: 0.92; }
-}
-
-/* Bottom Turn-Based Command Deck (2x2 Moves + Tactical Action Column) */
-.az-pit-deck {
-  margin-top: auto;
-  display: flex;
-  align-items: stretch;
-  gap: 8px;
-  pointer-events: auto;
-}
-
-.az-pit-moves {
-  flex: 1;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-}
-
-.az-pit-move {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 2px;
-  padding: 6px 10px;
-  text-align: left;
-  clip-path: var(--az-chamfer-sm);
-  background: linear-gradient(170deg, rgba(20, 25, 34, 0.94), rgba(11, 14, 20, 0.96));
-  border-left: 4px solid var(--mc, #4ade80);
-  border-top: 1px solid rgba(230, 215, 185, 0.24);
-  border-right: 1px solid rgba(230, 215, 185, 0.24);
-  border-bottom: 1px solid rgba(230, 215, 185, 0.24);
-  color: #f8fafc;
-  cursor: pointer;
-  min-height: 44px;
-  box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.6);
-}
-
-.az-pit-move:hover:not(:disabled) {
-  background: linear-gradient(170deg, rgba(34, 43, 56, 0.96), rgba(16, 21, 29, 0.98));
-  border-color: var(--mc, #4ade80);
-}
-
-.az-pit-move:disabled {
-  opacity: 0.42;
-  cursor: not-allowed;
-}
-
-.az-mv-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-}
-
-.az-mv-top strong {
-  font-family: var(--az-display);
-  font-size: 14px;
-  font-weight: 900;
-  letter-spacing: 0.06em;
-}
-
-.az-mv-eff {
-  padding: 1px 5px;
-  border-radius: 2px;
-  font-family: var(--az-mono);
-  font-size: 8.5px;
-  font-weight: 900;
-}
-
-.az-eff-up { background: #fde047; color: #11151b; }
-.az-eff-dn { background: rgba(148, 163, 184, 0.24); color: #cbd5e1; }
-.az-mv-cd { font-size: 9px; color: #f87171; }
-
-.az-mv-sub {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 10px;
-  color: var(--az-manila);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.az-mv-type {
-  font-family: var(--az-mono);
-  font-size: 8.5px;
-  font-weight: 900;
-}
-
-.az-pit-cmds {
-  width: min(176px, 24vw);
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.az-pit-cmd {
-  flex: 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 4px 10px;
-  clip-path: var(--az-chamfer-sm);
-  background: rgba(15, 20, 28, 0.94);
-  border: 1.5px solid rgba(230, 215, 185, 0.32);
-  color: var(--az-manila);
-  font-family: var(--az-display);
-  font-size: 13px;
-  font-weight: 900;
-  letter-spacing: 0.08em;
-  cursor: pointer;
-}
-
-.az-pit-cmd:disabled {
-  opacity: 0.38;
-  cursor: not-allowed;
-}
-
-.az-cmd-feed {
-  border-color: rgba(74, 222, 128, 0.55);
-  color: #bbf7d0;
-}
-
-.az-cmd-dom {
-  border-color: #fde047;
-  background: linear-gradient(180deg, #facc15 0%, #ca8a04 100%);
-  color: #11151b;
-  animation: az-bite-pulse 1s ease-in-out infinite;
-}
-
-/* Victory / Defeat Result Stamp Card */
-.az-pit-result-wrap {
-  margin: auto;
-  pointer-events: auto;
-}
-
-.az-pit-result-card {
-  width: min(440px, 90vw);
-  padding: 14px 18px;
-  clip-path: var(--az-chamfer);
-  background: rgba(12, 16, 23, 0.96);
-  border: 2px solid rgba(232, 164, 39, 0.55);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 9px;
-  text-align: center;
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.82);
-}
-
-.az-pit-rew-row {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-  font-size: 11px;
-  font-weight: 800;
-  color: #4ade80;
-}
-
-.az-pit-lvlup {
-  padding: 4px 10px;
-  background: rgba(250, 204, 21, 0.16);
-  border: 1px solid #fde047;
-  color: #fef08a;
-  font-family: var(--az-display);
-  font-size: 13px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-}
-
-.az-pit-recruit {
-  padding: 4px 10px;
-  background: rgba(74, 222, 128, 0.18);
-  border: 1px solid #4ade80;
-  color: #dcfce7;
-  font-family: var(--az-display);
-  font-size: 14px;
-  font-weight: 900;
-  letter-spacing: 0.08em;
-}
-
-.az-pit-res-btns {
-  display: flex;
-  gap: 8px;
-  width: 100%;
-  justify-content: center;
-}
-
 /* Topbar responsive fit so ALL Boardroom tabs & resources fit side-by-side with ZERO overlap on 780x360 & 844x390 */
 .az-lair-root {
   max-width: 100vw;
@@ -6031,16 +5696,16 @@ body {
     line-height: 1.24 !important;
     margin: 2px 0 !important;
   }
-  .az-pit-mini-squad {
+  .az-mini-squad {
     gap: 3px !important;
     margin-top: 3px !important;
   }
   .az-pms-chip {
-    padding: 2px 6px !important;
+    padding: 2px 2px 3px !important;
   }
-  .az-pms-chip svg {
-    width: 22px !important;
-    height: 22px !important;
+  .az-pms-chip .az-hero-portrait-img {
+    width: 24px !important;
+    height: 24px !important;
   }
 }
 
@@ -6057,36 +5722,8 @@ body {
   bottom: auto !important;
 }
 
-.az-pt-head {
-  width: 100%;
-  gap: 8px;
-}
-
 /* Ultra-compact mobile landscape tuning (780x360 & 667x375) */
 @media (max-height: 400px) {
-  .az-pit-move {
-    min-height: 36px;
-    padding: 4px 8px;
-  }
-  .az-mv-top strong {
-    font-size: 12.5px;
-  }
-  .az-mv-sub {
-    font-size: 9px;
-  }
-  .az-pit-tier {
-    padding: 5px 7px;
-  }
-  .az-pit-tier strong {
-    font-size: 12.5px;
-  }
-  .az-pit-plate {
-    padding: 4px 7px;
-  }
-  .az-pf-port {
-    width: 32px;
-    height: 32px;
-  }
   .az-btn-ed-bar {
     gap: 6px;
     padding: 4px 9px;

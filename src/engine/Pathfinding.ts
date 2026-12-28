@@ -60,7 +60,7 @@ export class NavGrid {
       const k = obs.def.kind;
 
       // Non-blocking decorative / interactive items
-      if (k === 'ladder' || k === 'alarm_post' || k === 'supply_cache') continue;
+      if (k === 'ladder' || k === 'alarm_post' || k === 'supply_cache' || k === 'oil_slick') continue;
       if (k === 'gate' && obs.isOpen) continue;
 
       // Slight padding so agents clear corners smoothly without snagging

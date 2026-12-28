@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import type { HumanArchetype, WeaponId, ZombieClass } from '../types';
 import type { AnimatedRig, RigAnimState } from './models';
+import { createToonGradientMap } from './textures';
 
 // ============================================================================
-// ALPHA Z 7.0 — BESPOKE PSX-NOIR STYLIZED CHARACTER ART & 3D COSMETICS
-// Zero generic Soldier.glb / Halo clones! Every Hero Zombie & Human archetype
-// has an unmistakable anatomical silhouette, gritty painted canvas textures,
-// expressive faces/jaws/gear, inverted-hull ink outlines, and live cosmetics.
+// ALPHA Z 9.0 — CEL-SHADED GRAPHIC-NOVEL CHARACTER ART & 3D COSMETICS
+// Bold 4-band MeshToonMaterial, crisp comic ink outlines, cross-hatch seams,
+// asymmetric Hero silhouettes, plus Riot Heavy & Comms Officer archetypes!
 // ============================================================================
 
 const OUTLINE_VERT = /* glsl */ `
@@ -25,7 +25,7 @@ const OUTLINE_FRAG = /* glsl */ `
 `;
 
 const outlineCache = new Map<string, THREE.ShaderMaterial>();
-function getInkOutlineMat(thickness = 0.014, colorHex = 0x0b1019): THREE.ShaderMaterial {
+function getInkOutlineMat(thickness = 0.0095, colorHex = 0x0b1019): THREE.ShaderMaterial {
   const key = `${thickness.toFixed(4)}_${colorHex}`;
   let m = outlineCache.get(key);
   if (!m) {
@@ -44,8 +44,8 @@ function getInkOutlineMat(thickness = 0.014, colorHex = 0x0b1019): THREE.ShaderM
   return m;
 }
 
-function addInkOutlines(root: THREE.Object3D, thickness = 0.0055): void {
-  const effThick = Math.min(thickness, 0.0065);
+function addInkOutlines(root: THREE.Object3D, thickness = 0.0095): void {
+  const effThick = Math.min(thickness, 0.0095);
   const meshes: THREE.Mesh[] = [];
   root.traverse((obj) => {
     if (
@@ -97,6 +97,17 @@ function makePsxTexture(
   canvas.height = size;
   const ctx = canvas.getContext('2d')!;
   draw(ctx, size);
+  // Subtle comic cross-hatch ink strokes for illustrated graphic-novel depth
+  ctx.save();
+  ctx.strokeStyle = 'rgba(10, 14, 22, 0.14)';
+  ctx.lineWidth = 1.4;
+  for (let i = -size; i < size * 2; i += 22) {
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i - size * 0.18, size);
+    ctx.stroke();
+  }
+  ctx.restore();
   // Soft painterly brush/grain finish (eliminates blocky pixelation!)
   const img = ctx.getImageData(0, 0, size, size);
   const d = img.data;
@@ -278,6 +289,8 @@ export function warmupCharacterArtTextures(): void {
   getFabricTex('pyro_hazmat', '#eab308', '#18181b', 'hazmat');
   getFabricTex('dale_trench', '#a8966e', '#5c4f33', 'trench');
   getFabricTex('mara_trench', '#1f2937', '#0f172a', 'trench');
+  getFabricTex('heavy_armor', '#253140', '#64748b', 'riot');
+  getFabricTex('officer_coat', '#3a4a3c', '#d97706', 'trench');
 }
 
 let cachedCharBump: THREE.CanvasTexture | null = null;
@@ -340,19 +353,26 @@ function makeSculptedTorsoGeo(topR: number, botR: number, h: number): THREE.Lath
   return geo;
 }
 
+type CharMatExtra = Partial<THREE.MeshToonMaterialParameters> & {
+  roughness?: number;
+  metalness?: number;
+};
+
 function makeCharMat(
   color: number,
   map?: THREE.CanvasTexture,
-  extra?: Partial<THREE.MeshStandardMaterialParameters>
-): THREE.MeshStandardMaterial {
-  return new THREE.MeshStandardMaterial({
+  extra?: CharMatExtra
+): THREE.MeshToonMaterial {
+  const toonExtra: THREE.MeshToonMaterialParameters = { ...(extra ?? {}) };
+  delete (toonExtra as { roughness?: number }).roughness;
+  delete (toonExtra as { metalness?: number }).metalness;
+  return new THREE.MeshToonMaterial({
     color,
     map: map ?? null,
+    gradientMap: createToonGradientMap(),
     bumpMap: getCharBumpTex(),
-    bumpScale: 0.022,
-    roughness: 0.76,
-    metalness: 0.10,
-    ...extra,
+    bumpScale: 0.025,
+    ...toonExtra,
   });
 }
 
@@ -1017,69 +1037,88 @@ export function createBespokeZombieRig(zClass: ZombieClass, initialCosmetic = 'd
   ribcage.scale.set(1.08, 1.0, isBoomer ? 1.04 : isBrute ? 0.88 : 0.76);
   torso.add(ribcage);
 
-  // Class-specific unmistakable anatomical & silhouette gear!
+  // Class-specific unmistakable asymmetric anatomical & silhouette gear!
   const pulseMeshes: THREE.Mesh[] = [];
   if (zClass === 'normie') {
-    // HOUND: Torn olive hoodie cowl + exposed rib gashes + ragged hem
+    // HOUND: Torn olive hoodie cowl + asymmetric ragged drape + exposed rib gashes
     const hem = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.23, 0.18, 9), torsoMat);
     hem.scale.set(1.06, 1, 0.76);
     hem.position.y = -0.02;
-    const cowl = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.052, 7, 12), torsoMat);
+    const cowl = new THREE.Mesh(new THREE.TorusGeometry(0.155, 0.056, 7, 12), torsoMat);
     cowl.rotation.x = Math.PI * 0.52;
     cowl.position.set(0, chestH * 0.98, -0.01);
+    const tailDrape = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.38, 6), torsoMat);
+    tailDrape.position.set(0.14, chestH * 0.58, -0.14);
+    tailDrape.rotation.z = -0.35;
+    tailDrape.rotation.x = 0.24;
     const tear = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, 0.04), skinMat);
     tear.position.set(0.04, 0.31, 0.15);
-    torso.add(hem, cowl, tear);
+    torso.add(hem, cowl, tailDrape, tear);
   } else if (zClass === 'skittish') {
-    // TWITCH: Draped rain poncho cape + glowing EMP breaker pack + yellow pliers
-    const poncho = new THREE.Mesh(new THREE.ConeGeometry(0.36 * scale, 0.54 * scale, 9, 1, true), torsoMat);
+    // TWITCH: Tattered violet poncho + tri-lens headlamp + glowing hip EMP coil
+    const poncho = new THREE.Mesh(new THREE.ConeGeometry(0.39 * scale, 0.58 * scale, 9, 1, true), torsoMat);
     poncho.position.set(0, chestH * 0.44, 0);
+    poncho.rotation.z = 0.06;
     torso.add(poncho);
 
-    const empPack = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.32, 0.14), makeCharMat(0x1f2433, undefined, { metalness: 0.4 }));
+    const empPack = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.32, 0.14), makeCharMat(0x1f2433));
     empPack.position.set(0, 0.3, -0.2);
-    const coilMat = new THREE.MeshStandardMaterial({
+    const coilMat = new THREE.MeshToonMaterial({
       color: 0xa78bfa,
       emissive: 0x8b5cf6,
       emissiveIntensity: 1.7,
-      roughness: 0.2,
+      gradientMap: createToonGradientMap(),
     });
     const coil = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.24, 8), coilMat);
     coil.position.set(0, 0.34, -0.28);
-    pulseMeshes.push(coil);
-    torso.add(empPack, coil);
+    // Asymmetric glowing hip EMP coil
+    const hipCoil = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.042, 0.22, 8), coilMat);
+    hipCoil.position.set(0.26, 0.06, 0.06);
+    hipCoil.rotation.z = -0.28;
+    pulseMeshes.push(coil, hipCoil);
+    torso.add(empPack, coil, hipCoil);
   } else if (zClass === 'brute') {
-    // BRUCE: Massive hunched trapezius + iron riveted pauldron + concrete rebar club + steel forearm cuffs
-    const hunch = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 8), skinMat);
-    hunch.scale.set(1.15, 0.75, 0.9);
+    // BRUCE: Massive hunched trapezius + 1.28x asymmetric riveted left pauldron + steel collar band
+    const hunch = new THREE.Mesh(new THREE.SphereGeometry(0.34, 10, 8), skinMat);
+    hunch.scale.set(1.18, 0.78, 0.94);
     hunch.position.set(0, chestH * 0.94, -0.08);
     const pauldron = new THREE.Mesh(
-      new THREE.SphereGeometry(0.24, 9, 7, 0, Math.PI * 2, 0, Math.PI * 0.65),
-      makeCharMat(0x334155, undefined, { roughness: 0.45, metalness: 0.72 })
+      new THREE.SphereGeometry(0.24 * 1.28, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.68),
+      makeCharMat(0x334155)
     );
-    pauldron.position.set(-0.44, chestH * 0.88, 0.02);
-    pauldron.rotation.z = 0.52;
-    const band = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.12, 0.52), makeCharMat(0xf97316));
+    pauldron.position.set(-0.48, chestH * 0.9, 0.04);
+    pauldron.rotation.z = 0.58;
+    // Steel bolt rivets around oversized left pauldron
+    const rivetMat = makeCharMat(0xeab308);
+    for (let i = 0; i < 4; i++) {
+      const riv = new THREE.Mesh(new THREE.SphereGeometry(0.028, 6, 5), rivetMat);
+      const a = (i / 3 - 0.5) * 1.4;
+      riv.position.set(Math.sin(a) * 0.25, 0.12, Math.cos(a) * 0.23);
+      pauldron.add(riv);
+    }
+    const band = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.13, 0.54), makeCharMat(0xf97316));
     band.position.set(0, chestH * 0.48, 0);
     torso.add(hunch, pauldron, band);
   } else if (zClass === 'kamikaze') {
-    // BOOMER: Swollen belly + glowing pulsing crimson pustules + twin red pressurized canisters
-    const belly = new THREE.Mesh(new THREE.SphereGeometry(0.33, 11, 9), torsoMat);
-    belly.scale.set(1.06, 0.92, 1.15);
-    belly.position.set(0, 0.26, 0.08);
+    // BOOMER: Swollen belly + extra glowing blistered pustules + asymmetric hazard canisters
+    const belly = new THREE.Mesh(new THREE.SphereGeometry(0.35, 11, 9), torsoMat);
+    belly.scale.set(1.08, 0.94, 1.18);
+    belly.position.set(0, 0.26, 0.09);
     torso.add(belly);
 
-    const pustuleMat = new THREE.MeshStandardMaterial({
+    const pustuleMat = new THREE.MeshToonMaterial({
       color: 0xfca5a5,
       emissive: 0xef4444,
-      emissiveIntensity: 1.85,
-      roughness: 0.25,
+      emissiveIntensity: 1.9,
+      gradientMap: createToonGradientMap(),
     });
     for (const [px, py, pz, r] of [
-      [0.18, 0.38, 0.24, 0.085],
-      [-0.16, 0.26, 0.27, 0.095],
-      [0.05, 0.18, 0.31, 0.075],
-      [-0.22, 0.46, 0.12, 0.08],
+      [0.2, 0.4, 0.25, 0.095],
+      [-0.18, 0.26, 0.29, 0.105],
+      [0.06, 0.17, 0.34, 0.082],
+      [-0.24, 0.48, 0.14, 0.088],
+      [0.14, 0.52, 0.18, 0.072],
+      [-0.04, 0.44, 0.3, 0.068],
     ]) {
       const p = new THREE.Mesh(new THREE.SphereGeometry(r, 8, 7), pustuleMat);
       p.position.set(px, py, pz);
@@ -1087,14 +1126,19 @@ export function createBespokeZombieRig(zClass: ZombieClass, initialCosmetic = 'd
       torso.add(p);
     }
 
-    const tankMat = makeCharMat(0xdc2626, undefined, { roughness: 0.35, metalness: 0.38 });
-    for (const s of [-1, 1]) {
-      const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.46, 9), tankMat);
-      tank.position.set(s * 0.13, 0.36, -0.26);
-      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.09, 0.07, 8), makeCharMat(0x1f2937));
-      cap.position.set(s * 0.13, 0.61, -0.26);
-      torso.add(tank, cap);
-    }
+    const tankMat = makeCharMat(0xdc2626);
+    const hazardCapMat = makeCharMat(0xfacc15);
+    const tankL = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.54, 9), tankMat);
+    tankL.position.set(-0.15, 0.4, -0.28);
+    tankL.rotation.z = 0.16;
+    const capL = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.1, 0.08, 8), hazardCapMat);
+    capL.position.set(-0.19, 0.69, -0.28);
+    const tankR = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.095, 0.42, 9), tankMat);
+    tankR.position.set(0.16, 0.32, -0.26);
+    tankR.rotation.z = -0.2;
+    const capR = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.08, 0.07, 8), makeCharMat(0x1f2937));
+    capR.position.set(0.2, 0.54, -0.26);
+    torso.add(tankL, capL, tankR, capR);
   }
 
   // Head + Jaw
@@ -1118,29 +1162,38 @@ export function createBespokeZombieRig(zClass: ZombieClass, initialCosmetic = 'd
     hoodShell.position.set(0, 0.2, -0.04);
     head.add(hoodShell);
   } else if (zClass === 'skittish') {
-    // Oversized floppy pointed hood on Twitch
+    // Oversized floppy pointed hood + tri-lens headlamp!
     const floppyHood = new THREE.Mesh(new THREE.ConeGeometry(0.21, 0.34, 8), torsoMat);
     floppyHood.rotation.x = -0.58;
     floppyHood.position.set(0, 0.28, -0.07);
-    head.add(floppyHood);
+    const triStrap = new THREE.Mesh(new THREE.TorusGeometry(0.145, 0.015, 6, 12), makeCharMat(0x1e1b2e));
+    triStrap.rotation.x = Math.PI * 0.5;
+    triStrap.position.set(0, 0.2, 0.01);
+    const lampLensMat = new THREE.MeshBasicMaterial({ color: 0xd8b4fe });
+    for (const [lx, ly] of [[-0.05, 0.2], [0.05, 0.2], [0, 0.245]]) {
+      const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.024, 0.05, 7), lampLensMat);
+      lamp.rotation.x = Math.PI * 0.5;
+      lamp.position.set(lx, ly, 0.155);
+      lamp.userData.noOutline = true;
+      head.add(lamp);
+    }
+    head.add(floppyHood, triStrap);
   } else if (zClass === 'brute') {
-    // Iron jaw brace across Bruce's scarred skull
-    const brace = new THREE.Mesh(
-      new THREE.BoxGeometry(0.22, 0.07, 0.14),
-      makeCharMat(0x475569, undefined, { metalness: 0.72, roughness: 0.4 })
-    );
-    brace.position.set(0, 0.1, 0.09);
+    // Heavy bolted iron jaw brace across Bruce's scarred skull
+    const brace = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.085, 0.16), makeCharMat(0x475569));
+    brace.position.set(0, 0.095, 0.095);
     head.add(brace);
   }
 
-  // Arms & Legs
+  // Arms & Legs (Hound has longer predatory claws/reach!)
+  const isHound = zClass === 'normie';
   const armR = (isBrute ? 0.125 : isTwitch ? 0.052 : 0.068) * scale;
   const leftArm = buildArticulatedArm({
     side: 1,
     x: (isBrute ? 0.4 : isBoomer ? 0.32 : 0.25) * scale,
     y: chestH * 0.88,
-    upperLen: (isBrute ? 0.38 : 0.3) * scale,
-    lowerLen: (isBrute ? 0.38 : 0.28) * scale,
+    upperLen: (isBrute ? 0.38 : isHound ? 0.34 : 0.3) * scale,
+    lowerLen: (isBrute ? 0.38 : isHound ? 0.34 : 0.28) * scale,
     radius: armR,
     upperMat: torsoMat,
     lowerMat: isBrute ? skinMat : torsoMat,
@@ -1151,8 +1204,8 @@ export function createBespokeZombieRig(zClass: ZombieClass, initialCosmetic = 'd
     side: -1,
     x: (isBrute ? 0.4 : isBoomer ? 0.32 : 0.25) * scale,
     y: chestH * 0.88,
-    upperLen: (isBrute ? 0.38 : 0.3) * scale,
-    lowerLen: (isBrute ? 0.38 : 0.28) * scale,
+    upperLen: (isBrute ? 0.38 : isHound ? 0.34 : 0.3) * scale,
+    lowerLen: (isBrute ? 0.38 : isHound ? 0.34 : 0.28) * scale,
     radius: armR,
     upperMat: torsoMat,
     lowerMat: isBrute ? skinMat : torsoMat,
@@ -1161,19 +1214,28 @@ export function createBespokeZombieRig(zClass: ZombieClass, initialCosmetic = 'd
   });
   torso.add(leftArm.upper, rightArm.upper);
 
-  // Twitch holds crooked yellow wire cutters; Bruce has steel cuffs
+  // Twitch holds crooked yellow wire cutters; Bruce wields steel cuffs + massive concrete rebar club on right forearm!
   if (zClass === 'skittish') {
     const cutter = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.16, 0.05), makeCharMat(0xfacc15));
     cutter.position.set(0, -0.32 * scale, 0.09);
     cutter.rotation.x = 0.8;
     rightArm.lower.add(cutter);
   } else if (zClass === 'brute') {
-    const cuffMat = makeCharMat(0x334155, undefined, { metalness: 0.78, roughness: 0.35 });
+    const cuffMat = makeCharMat(0x334155);
     const cuffL = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.14, 0.14, 8), cuffMat);
     cuffL.position.y = -0.3;
     const cuffR = cuffL.clone();
     leftArm.lower.add(cuffL);
     rightArm.lower.add(cuffR);
+    // Concrete chunk & bent rebar club strapped to Bruce's right forearm!
+    const clubShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.72, 6), makeCharMat(0x52525b));
+    clubShaft.position.set(-0.04, -0.44, 0.28);
+    clubShaft.rotation.x = Math.PI * 0.56;
+    const clubHead = new THREE.Mesh(new THREE.DodecahedronGeometry(0.17, 0), makeCharMat(0x78716c));
+    clubHead.position.set(0, 0.34, 0);
+    clubHead.scale.set(1.15, 0.88, 1.05);
+    clubShaft.add(clubHead);
+    rightArm.lower.add(clubShaft);
   }
 
   const legR = (isBrute ? 0.12 : isTwitch ? 0.062 : 0.078) * scale;
@@ -1199,7 +1261,7 @@ export function createBespokeZombieRig(zClass: ZombieClass, initialCosmetic = 'd
   });
   pelvis.add(leftLeg.upper, rightLeg.upper);
 
-  addInkOutlines(group, isBrute ? 0.017 : 0.013);
+  addInkOutlines(group, isBrute ? 0.0095 : 0.0085);
   enableCharShadows(group);
 
   // Register live swappable 3D cosmetics!
@@ -1241,11 +1303,11 @@ export function createBespokeZombieRig(zClass: ZombieClass, initialCosmetic = 'd
         phase += step * (isBrute ? 4.4 + speed * 1.4 : isTwitch ? 7.5 + speed * 2.2 : 6.0 + speed * 1.8);
       }
       const swing = moving ? Math.sin(phase) : 0;
-      const baseHunch = isBrute ? 0.28 : isTwitch ? 0.44 : isBoomer ? 0.34 : 0.24;
+      const baseHunch = isBrute ? 0.3 : isTwitch ? 0.44 : isBoomer ? 0.34 : 0.42;
 
       pelvis.position.y =
         0.92 * scale -
-        (isTwitch ? 0.14 : 0) +
+        (isTwitch ? 0.14 : isHound ? 0.1 : 0) +
         (moving ? Math.abs(Math.cos(phase)) * (isBrute ? 0.08 : 0.055) : Math.sin(time * 2.6) * 0.016);
 
       torso.rotation.x = baseHunch + (state === 'attack' ? 0.34 : 0);
@@ -1438,8 +1500,10 @@ export function createBespokeHumanRig(archetype: HumanArchetype): AnimatedRig {
 
   const isCiv = archetype === 'civilian';
   const isBoss = archetype === 'nemesis_dale' || archetype === 'nemesis_mara';
+  const isHeavy = archetype === 'heavy';
+  const isOfficer = archetype === 'officer';
   const civStyle = CIV_STYLES[civVariantCounter++ % CIV_STYLES.length];
-  const scale = isBoss ? 1.08 : isCiv ? 0.96 : 1.0;
+  const scale = isHeavy ? 1.14 : isBoss ? 1.08 : isCiv ? 0.96 : 1.0;
 
   const skinMat = makeCharMat(0xffffff, getSkinTex('h_warm', '#dfa985', 'rgba(72,48,36,0.28)', false));
   const pantsMat = makeCharMat(
@@ -1449,21 +1513,27 @@ export function createBespokeHumanRig(archetype: HumanArchetype): AnimatedRig {
         ? 0xca8a04
         : archetype === 'nemesis_dale'
           ? 0x5c5340
-          : 0x27313d
+          : isHeavy
+            ? 0x1b2430
+            : 0x27313d
   );
   const bootMat = makeCharMat(0x211b18);
 
-  let torsoMat: THREE.MeshStandardMaterial;
+  let torsoMat: THREE.MeshToonMaterial;
   if (isCiv) {
     torsoMat = makeCharMat(0xffffff, getFabricTex(`civ_${civStyle.base}`, civStyle.base, civStyle.accent, 'plaid'));
   } else if (archetype === 'guard') {
     torsoMat = makeCharMat(0xffffff, getFabricTex('guard_bdu', '#44533c', '#2d3927', 'camo'));
   } else if (archetype === 'shotgunner') {
     torsoMat = makeCharMat(0xffffff, getFabricTex('shotgun_vest', '#1e293b', '#dc2626', 'riot'));
+  } else if (archetype === 'heavy') {
+    torsoMat = makeCharMat(0xffffff, getFabricTex('heavy_armor', '#253140', '#64748b', 'riot'));
+  } else if (archetype === 'officer') {
+    torsoMat = makeCharMat(0xffffff, getFabricTex('officer_coat', '#3a4a3c', '#d97706', 'trench'));
   } else if (archetype === 'sniper') {
     torsoMat = makeCharMat(0xffffff, getFabricTex('sniper_ghillie', '#374736', '#212b20', 'camo'));
   } else if (archetype === 'pyro') {
-    torsoMat = makeCharMat(0xffffff, getFabricTex('pyro_hazmat', '#eab308', '#18181b', 'hazmat'), { roughness: 0.55 });
+    torsoMat = makeCharMat(0xffffff, getFabricTex('pyro_hazmat', '#eab308', '#18181b', 'hazmat'));
   } else if (archetype === 'nemesis_dale') {
     torsoMat = makeCharMat(0xffffff, getFabricTex('dale_trench', '#a8966e', '#5c4f33', 'trench'));
   } else {
@@ -1487,8 +1557,10 @@ export function createBespokeHumanRig(archetype: HumanArchetype): AnimatedRig {
     makeSculptedTorsoGeo(0.225 * scale, 0.175 * scale, chestH),
     torsoMat
   );
-  ribcage.scale.set(1.06, 1.0, 0.76);
+  ribcage.scale.set(isHeavy ? 1.22 : 1.06, 1.0, isHeavy ? 0.88 : 0.76);
   torso.add(ribcage);
+
+  let officerBeaconMesh: THREE.Mesh | null = null;
 
   // Archetype torso silhouette gear
   if (archetype === 'guard') {
@@ -1512,6 +1584,42 @@ export function createBespokeHumanRig(archetype: HumanArchetype): AnimatedRig {
       shell.position.set(i * 0.042, 0.3 + i * 0.058, 0.195);
       torso.add(shell);
     }
+  } else if (isHeavy) {
+    // Bulky riveted ballistic armor chest plate + steel shoulder pauldrons
+    const plateMat = makeCharMat(0x334155);
+    const chestPlate = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.38, 0.36), plateMat);
+    chestPlate.position.set(0, 0.34, 0.03);
+    const hazStrip = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.06, 0.38), makeCharMat(0xf59e0b));
+    hazStrip.position.set(0, 0.22, 0.03);
+    torso.add(chestPlate, hazStrip);
+    for (const s of [-1, 1]) {
+      const pld = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.65), plateMat);
+      pld.position.set(s * 0.33, chestH * 0.88, 0);
+      pld.rotation.z = s * -0.45;
+      torso.add(pld);
+    }
+  } else if (isOfficer) {
+    // Boxy military Radio Backpack + tall whip antenna + pulsing amber beacon!
+    const packMat = makeCharMat(0x27322a);
+    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.4, 0.2), packMat);
+    pack.position.set(0, 0.34, -0.2);
+    const panel = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.12, 0.04), makeCharMat(0x18181b));
+    panel.position.set(0, 0.42, -0.31);
+    const whip = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.014, 0.95, 5), makeCharMat(0x1e293b));
+    whip.position.set(0.11, 0.9, -0.24);
+    whip.rotation.z = -0.06;
+    const beacon = new THREE.Mesh(
+      new THREE.SphereGeometry(0.055, 8, 7),
+      new THREE.MeshBasicMaterial({ color: 0xf59e0b })
+    );
+    beacon.name = '__no_outline__';
+    beacon.position.set(0.14, 1.38, -0.24);
+    beacon.userData.radioBeacon = true;
+    officerBeaconMesh = beacon;
+    const sash = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.036, 6, 12), makeCharMat(0xd97706));
+    sash.rotation.x = Math.PI * 0.5;
+    sash.position.y = chestH * 0.96;
+    torso.add(pack, panel, whip, beacon, sash);
   } else if (archetype === 'sniper') {
     // Draped mossy ghillie mantle/cape over shoulders
     const cape = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.54, 8, 1, true), torsoMat);
@@ -1519,7 +1627,7 @@ export function createBespokeHumanRig(archetype: HumanArchetype): AnimatedRig {
     torso.add(cape);
   } else if (archetype === 'pyro') {
     // Twin red fuel tanks on back + brass pressure gauge
-    const tankMat = makeCharMat(0xb91c1c, undefined, { roughness: 0.35, metalness: 0.45 });
+    const tankMat = makeCharMat(0xb91c1c);
     for (const s of [-1, 1]) {
       const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.095, 0.48, 8), tankMat);
       tank.position.set(s * 0.11, 0.32, -0.22);
@@ -1530,7 +1638,7 @@ export function createBespokeHumanRig(archetype: HumanArchetype): AnimatedRig {
     const coat = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.29, 0.5, 11), torsoMat);
     coat.scale.set(1.06, 1.0, 0.78);
     coat.position.y = -0.14;
-    const epMat = makeCharMat(0xeab308, undefined, { metalness: 0.65, roughness: 0.32 });
+    const epMat = makeCharMat(0xeab308);
     for (const s of [-1, 1]) {
       const ep = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.03, 0.09), epMat);
       ep.position.set(s * 0.24, chestH * 0.96, 0);
@@ -1552,7 +1660,7 @@ export function createBespokeHumanRig(archetype: HumanArchetype): AnimatedRig {
 
   // Head + distinct headwear (ZERO sci-fi Halo visors!)
   const { head } = buildExpressiveHead({
-    skinMat: archetype === 'shotgunner' ? makeCharMat(0x1c212b) : skinMat,
+    skinMat: archetype === 'shotgunner' || isHeavy ? makeCharMat(0x1c212b) : skinMat,
     scale,
     isZombie: false,
     eyeHex: 0x1e293b,
@@ -1584,6 +1692,27 @@ export function createBespokeHumanRig(archetype: HumanArchetype): AnimatedRig {
     );
     helm.position.set(0, 0.23, -0.01);
     head.add(helm);
+  } else if (isHeavy) {
+    // Heavy dome riot helmet with armored jaw-guard & narrow illuminated slit visor
+    const helm = new THREE.Mesh(new THREE.SphereGeometry(0.195, 10, 8), makeCharMat(0x1e293b));
+    helm.position.set(0, 0.22, 0);
+    const slit = new THREE.Mesh(
+      new THREE.BoxGeometry(0.22, 0.036, 0.06),
+      new THREE.MeshBasicMaterial({ color: 0xf59e0b })
+    );
+    slit.name = '__no_outline__';
+    slit.position.set(0, 0.23, 0.185);
+    head.add(helm, slit);
+  } else if (isOfficer) {
+    // Peaked olive comms officer cap with bright amber command band
+    const capTop = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.148, 0.075, 12), makeCharMat(0x3a4a3c));
+    capTop.position.set(0, 0.295, 0);
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.153, 0.153, 0.038, 12), makeCharMat(0xf59e0b));
+    band.position.set(0, 0.258, 0);
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.175, 0.018, 0.12), makeCharMat(0x111827));
+    visor.position.set(0, 0.242, 0.12);
+    visor.rotation.x = 0.18;
+    head.add(capTop, band, visor);
   } else if (archetype === 'sniper') {
     // Pointed ghillie hood + glowing rangefinder monocular
     const hood = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.3, 8), torsoMat);
@@ -1617,7 +1746,7 @@ export function createBespokeHumanRig(archetype: HumanArchetype): AnimatedRig {
     const visor = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.018, 0.13), makeCharMat(0x111111));
     visor.position.set(0, 0.246, 0.125);
     visor.rotation.x = 0.2;
-    const badge = new THREE.Mesh(new THREE.SphereGeometry(0.022, 6, 5), makeCharMat(0xeab308, undefined, { metalness: 0.7 }));
+    const badge = new THREE.Mesh(new THREE.SphereGeometry(0.022, 6, 5), makeCharMat(0xeab308));
     badge.position.set(0, 0.305, 0.175);
     head.add(capTop, band, visor, badge);
   } else if (archetype === 'nemesis_mara') {
@@ -1632,27 +1761,59 @@ export function createBespokeHumanRig(archetype: HumanArchetype): AnimatedRig {
   // Arms & Legs
   const leftArm = buildArticulatedArm({
     side: 1,
-    x: 0.26 * scale,
+    x: (isHeavy ? 0.31 : 0.26) * scale,
     y: chestH * 0.88,
     upperLen: 0.29 * scale,
     lowerLen: 0.27 * scale,
-    radius: 0.064 * scale,
+    radius: (isHeavy ? 0.08 : 0.064) * scale,
     upperMat: torsoMat,
     lowerMat: torsoMat,
-    handMat: archetype === 'pyro' ? makeCharMat(0x18181b) : skinMat,
+    handMat: archetype === 'pyro' || isHeavy ? makeCharMat(0x18181b) : skinMat,
   });
   const rightArm = buildArticulatedArm({
     side: -1,
-    x: 0.26 * scale,
+    x: (isHeavy ? 0.31 : 0.26) * scale,
     y: chestH * 0.88,
     upperLen: 0.29 * scale,
     lowerLen: 0.27 * scale,
-    radius: 0.064 * scale,
+    radius: (isHeavy ? 0.08 : 0.064) * scale,
     upperMat: torsoMat,
     lowerMat: torsoMat,
-    handMat: archetype === 'pyro' ? makeCharMat(0x18181b) : skinMat,
+    handMat: archetype === 'pyro' || isHeavy ? makeCharMat(0x18181b) : skinMat,
   });
   torso.add(leftArm.upper, rightArm.upper);
+
+  // Riot Heavy ballistic steel shield on left forearm (blocks frontal 120° gunfire & bites!)
+  if (isHeavy) {
+    const shieldGroup = new THREE.Group();
+    const shieldPlate = new THREE.Mesh(
+      new THREE.BoxGeometry(0.6, 1.08, 0.075),
+      makeCharMat(0x1f2a37)
+    );
+    shieldPlate.userData.isRiotShield = true;
+    const shieldViewport = new THREE.Mesh(
+      new THREE.BoxGeometry(0.32, 0.14, 0.095),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.55 })
+    );
+    shieldViewport.name = '__no_outline__';
+    shieldViewport.position.set(0, 0.32, 0.01);
+    const shieldStripe = new THREE.Mesh(
+      new THREE.BoxGeometry(0.61, 0.11, 0.088),
+      makeCharMat(0xf59e0b)
+    );
+    shieldStripe.position.set(0, -0.05, 0.01);
+    const shieldEdge = new THREE.Mesh(
+      new THREE.BoxGeometry(0.64, 0.06, 0.095),
+      makeCharMat(0x475569)
+    );
+    shieldEdge.position.set(0, 0.52, 0);
+    const shieldEdgeBot = shieldEdge.clone();
+    shieldEdgeBot.position.set(0, -0.52, 0);
+    shieldGroup.add(shieldPlate, shieldViewport, shieldStripe, shieldEdge, shieldEdgeBot);
+    shieldGroup.position.set(-0.08, -0.18, 0.24);
+    shieldGroup.rotation.set(Math.PI * 0.42, 0.25, 0);
+    leftArm.lower.add(shieldGroup);
+  }
 
   // Guard weapon + shoulder flashlight mount
   const flashlightOrigin = new THREE.Object3D();
@@ -1661,7 +1822,7 @@ export function createBespokeHumanRig(archetype: HumanArchetype): AnimatedRig {
 
   let flashLensMat: THREE.MeshBasicMaterial | null = null;
   if (!isCiv) {
-    const gunMat = makeCharMat(0x1f2630, undefined, { roughness: 0.4, metalness: 0.72 });
+    const gunMat = makeCharMat(0x1f2630);
     const isLong = archetype === 'sniper';
     const barrelLen = isLong ? 0.92 : archetype === 'shotgunner' ? 0.68 : 0.56;
     const gun = new THREE.Group();
@@ -1737,6 +1898,10 @@ export function createBespokeHumanRig(archetype: HumanArchetype): AnimatedRig {
     },
     update(dt: number, speed: number, state: RigAnimState, time: number) {
       const step = Math.min(dt, 0.1);
+      if (officerBeaconMesh) {
+        const bp = 1 + Math.sin(time * 7.2) * 0.34;
+        officerBeaconMesh.scale.setScalar(bp);
+      }
       infRing.visible = state === 'infected';
       if (state === 'infected') {
         const p = 1 + Math.sin(time * 5.2) * 0.12;
@@ -1783,9 +1948,15 @@ export function createBespokeHumanRig(archetype: HumanArchetype): AnimatedRig {
         const aiming = state === 'aim' || state === 'attack';
         rightArm.upper.rotation.x = aiming ? -1.42 : -0.82;
         rightArm.lower.rotation.x = aiming ? -0.18 : -0.58;
-        leftArm.upper.rotation.x = aiming ? -1.28 : -0.78;
-        leftArm.upper.rotation.y = -0.38;
-        leftArm.lower.rotation.x = -0.62;
+        if (isHeavy) {
+          leftArm.upper.rotation.x = aiming ? -1.18 : -1.02;
+          leftArm.upper.rotation.y = -0.22;
+          leftArm.lower.rotation.x = -0.38;
+        } else {
+          leftArm.upper.rotation.x = aiming ? -1.28 : -0.78;
+          leftArm.upper.rotation.y = -0.38;
+          leftArm.lower.rotation.x = -0.62;
+        }
       } else {
         leftArm.upper.rotation.x = -swing * 0.55;
         rightArm.upper.rotation.x = swing * 0.55;

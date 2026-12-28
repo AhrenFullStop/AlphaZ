@@ -859,6 +859,8 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
       { id: 'oak_bar_ext_e', kind: 'barrier', x: 7.5, z: 23, w: 3.4, d: 0.8, h: 1.05 },
       { id: 'oak_bar_yard_w', kind: 'barrier', x: -12, z: 14, w: 3.4, d: 0.8, h: 1.05 },
       { id: 'oak_bar_yard_c', kind: 'barrier', x: 2, z: -7.5, w: 0.8, d: 3.4, h: 1.05 },
+      { id: 'oak_cage_1', kind: 'feral_cage', x: 14.5, z: 3.5, w: 2.2, d: 2.2, h: 2.2, tagLabel: 'Feral Cage' },
+      { id: 'oak_oil_1', kind: 'oil_slick', x: -10.5, z: 5.5, w: 3.4, d: 3.4, h: 0.1, tagLabel: 'Oil Slick' },
     ],
     guards: [
       // 3 Unarmed Civilians (prime targets to silently bite and start your horde!)
@@ -1163,6 +1165,8 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
       { id: 'mall_bar_lot_c', kind: 'barrier', x: 0, z: 12, w: 3.6, d: 0.8, h: 1.05 },
       { id: 'mall_bar_lot_w', kind: 'barrier', x: -10, z: 14.5, w: 0.8, d: 3.4, h: 1.05 },
       { id: 'mall_bar_lot_e', kind: 'barrier', x: 12, z: 0, w: 3.4, d: 0.8, h: 1.05 },
+      { id: 'mall_cage_1', kind: 'feral_cage', x: 14.5, z: 10.5, w: 2.2, d: 2.2, h: 2.2, tagLabel: 'Feral Cage' },
+      { id: 'mall_oil_1', kind: 'oil_slick', x: 6.5, z: 5.8, w: 3.4, d: 3.4, h: 0.1, tagLabel: 'Oil Slick' },
     ],
     guards: [
       // 3 Civilians
@@ -1274,6 +1278,17 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         patrol: [{ x: 0, z: -14.5 }],
         visionRange: 19.5,
         visionHalfAngleDeg: 24,
+      },
+      {
+        id: 'mall_officer_1',
+        archetype: 'officer',
+        name: 'Comms Officer',
+        patrol: [
+          { x: 5, z: 16 },
+          { x: -3.5, z: 16.5 },
+        ],
+        visionRange: 13,
+        visionHalfAngleDeg: 32,
       },
     ],
   },
@@ -1506,6 +1521,8 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
       { id: 'hoa_bar_ext_e', kind: 'barrier', x: 9, z: 26.5, w: 3.6, d: 0.8, h: 1.05 },
       { id: 'hoa_bar_yard_w', kind: 'barrier', x: -14, z: 8, w: 3.4, d: 0.8, h: 1.05 },
       { id: 'hoa_bar_yard_c', kind: 'barrier', x: 4, z: 13, w: 0.8, d: 3.4, h: 1.05 },
+      { id: 'hoa_cage_1', kind: 'feral_cage', x: 15.5, z: -12, w: 2.2, d: 2.2, h: 2.2, tagLabel: 'Feral Cage' },
+      { id: 'hoa_oil_1', kind: 'oil_slick', x: -19.5, z: 5, w: 3.4, d: 3.4, h: 0.1, tagLabel: 'Oil Slick' },
     ],
     guards: [
       // 3 Civilians
@@ -1634,6 +1651,17 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         patrol: [{ x: -25, z: -17 }],
         visionRange: 20.5,
         visionHalfAngleDeg: 24,
+      },
+      {
+        id: 'hoa_heavy_1',
+        archetype: 'heavy',
+        name: 'Riot Heavy',
+        patrol: [
+          { x: -1.5, z: 13.5 },
+          { x: 2.5, z: 2.5 },
+        ],
+        visionRange: 12,
+        visionHalfAngleDeg: 34,
       },
     ],
   },
@@ -1877,6 +1905,8 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
       { id: 'sub_bar_mid_w', kind: 'barrier', x: -13, z: 5, w: 3.4, d: 0.8, h: 1.05 },
       { id: 'sub_bar_mid_e', kind: 'barrier', x: 12, z: 11.5, w: 3.4, d: 0.8, h: 1.05 },
       { id: 'sub_bar_north', kind: 'barrier', x: 0, z: -4.5, w: 3.6, d: 0.8, h: 1.05 },
+      { id: 'sub_cage_1', kind: 'feral_cage', x: 15.5, z: -12.5, w: 2.2, d: 2.2, h: 2.2, tagLabel: 'Feral Cage' },
+      { id: 'sub_oil_1', kind: 'oil_slick', x: 15.5, z: -4.5, w: 3.4, d: 3.4, h: 0.1, tagLabel: 'Oil Slick' },
     ],
     guards: [
       // 3 Civilians (Line Techs)
@@ -2001,6 +2031,28 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
           { x: 9, z: 9 },
         ],
         visionRange: 12.5,
+        visionHalfAngleDeg: 32,
+      },
+      {
+        id: 'sub_heavy_1',
+        archetype: 'heavy',
+        name: 'Riot Heavy',
+        patrol: [
+          { x: 0, z: 5.5 },
+          { x: 0, z: -0.5 },
+        ],
+        visionRange: 12.5,
+        visionHalfAngleDeg: 34,
+      },
+      {
+        id: 'sub_officer_1',
+        archetype: 'officer',
+        name: 'Comms Officer',
+        patrol: [
+          { x: 12, z: 16.5 },
+          { x: 16, z: 10.5 },
+        ],
+        visionRange: 13.5,
         visionHalfAngleDeg: 32,
       },
     ],
@@ -2269,6 +2321,8 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
       { id: 'fr_bar_ext_e', kind: 'barrier', x: 9, z: 29, w: 3.6, d: 0.8, h: 1.05 },
       { id: 'fr_bar_lane_w', kind: 'barrier', x: -12, z: 15, w: 0.8, d: 3.6, h: 1.05 },
       { id: 'fr_bar_lane_e', kind: 'barrier', x: 12, z: 14, w: 3.6, d: 0.8, h: 1.05 },
+      { id: 'fr_cage_1', kind: 'feral_cage', x: 16.5, z: 2.5, w: 2.2, d: 2.2, h: 2.2, tagLabel: 'Feral Cage' },
+      { id: 'fr_oil_1', kind: 'oil_slick', x: 12, z: 8.2, w: 3.4, d: 3.4, h: 0.1, tagLabel: 'Oil Slick' },
     ],
     guards: [
       // 3 Civilians (Freight Workers)
@@ -2401,6 +2455,28 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
           { x: 33.5, z: -3 },
         ],
         visionRange: 12.5,
+        visionHalfAngleDeg: 32,
+      },
+      {
+        id: 'fr_heavy_1',
+        archetype: 'heavy',
+        name: 'Riot Heavy',
+        patrol: [
+          { x: 0, z: 11.5 },
+          { x: 0, z: 3.5 },
+        ],
+        visionRange: 12.5,
+        visionHalfAngleDeg: 34,
+      },
+      {
+        id: 'fr_officer_1',
+        archetype: 'officer',
+        name: 'Comms Officer',
+        patrol: [
+          { x: -15.5, z: 9 },
+          { x: -15.5, z: 15.5 },
+        ],
+        visionRange: 13.5,
         visionHalfAngleDeg: 32,
       },
     ],
@@ -2700,6 +2776,8 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
       { id: 'civ_bar_plaza_w', kind: 'barrier', x: -11, z: -9.5, w: 3.6, d: 0.8, h: 1.05 },
       { id: 'civ_bar_plaza_e', kind: 'barrier', x: 11, z: -9.5, w: 3.6, d: 0.8, h: 1.05 },
       { id: 'civ_bar_yard_c', kind: 'barrier', x: 0, z: 17.5, w: 3.6, d: 0.8, h: 1.05 },
+      { id: 'civ_cage_1', kind: 'feral_cage', x: -18.5, z: 2.5, w: 2.2, d: 2.2, h: 2.2, tagLabel: 'Feral Cage' },
+      { id: 'civ_oil_1', kind: 'oil_slick', x: 18.5, z: -11.5, w: 3.4, d: 3.4, h: 0.1, tagLabel: 'Oil Slick' },
     ],
     guards: [
       // 4 Civilians (Evac Staff)
@@ -2844,6 +2922,28 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
         visionRange: 13,
         visionHalfAngleDeg: 32,
       },
+      {
+        id: 'civ_heavy_1',
+        archetype: 'heavy',
+        name: 'Riot Heavy',
+        patrol: [
+          { x: 0, z: 7.5 },
+          { x: 0, z: 12.5 },
+        ],
+        visionRange: 13,
+        visionHalfAngleDeg: 34,
+      },
+      {
+        id: 'civ_officer_1',
+        archetype: 'officer',
+        name: 'Comms Officer',
+        patrol: [
+          { x: 15.5, z: 2.5 },
+          { x: 18.5, z: 9.5 },
+        ],
+        visionRange: 14,
+        visionHalfAngleDeg: 32,
+      },
     ],
   },
 ];
@@ -2985,7 +3085,7 @@ export const STRAGGLER_HUNTS: LevelDef[] = [
     soloFriendly: true,
     mapWidth: 56,
     mapDepth: 46,
-    mapPin: { x: 41, y: 74 },
+    mapPin: { x: 49, y: 76 },
     recommendedClasses: ['normie', 'crawler'],
     rewardSupplies: 35,
     rewardMutagen: 18,

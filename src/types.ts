@@ -11,13 +11,15 @@ export type HumanArchetype =
   | 'shotgunner'
   | 'sniper'
   | 'pyro'
+  | 'heavy'
+  | 'officer'
   | 'nemesis_dale'
   | 'nemesis_mara';
 export type WeaponId = 'none' | 'pistol' | 'shotgun';
 export type GoCode = 'start' | 'A' | 'B';
 export type GraphicsQuality = 'low' | 'medium' | 'high';
 
-export type AppScreen = 'main_menu' | 'story_intro' | 'colosseum' | 'lair_hub' | 'mission' | 'debrief';
+export type AppScreen = 'main_menu' | 'story_intro' | 'lair_hub' | 'mission' | 'debrief';
 export type LairTab = 'garage' | 'war_table' | 'mutagen_bench' | 'roster';
 
 export type HudButtonId =
@@ -132,9 +134,9 @@ export interface HeroZombieState {
   callsign: string;
   unlocked: boolean;
   level: 1 | 2 | 3 | 4 | 5;
-  /** Battle XP earned from Outpost raids & The Pit Colosseum. */
+  /** Battle XP earned from Outpost raids, Tag Combos & Roaming Patrol Hunts. */
   xp: number;
-  /** Colosseum victories with this Hero. */
+  /** Raids won with this Hero. */
   battlesWon: number;
   /** 0..100 satiety; >=70 well-fed, 35..69 hungry, <35 starving (or RAVENOUS if mutation unlocked!) */
   hunger: number;
@@ -179,7 +181,9 @@ export type ObstacleKind =
   | 'armory'
   | 'ladder'
   | 'lamp_pole'
-  | 'barrier';
+  | 'barrier'
+  | 'feral_cage'
+  | 'oil_slick';
 
 export interface ObstacleDef {
   id: string;
@@ -346,8 +350,7 @@ export interface SaveState {
   lastRadioTicker: string;
   discoveredHeroes?: ZombieClass[];
   worldMapNodeId?: string;
-  colosseumTier?: number;
-  colosseumWins?: number;
+  activeConvoyLevelId?: string;
   overworldPos?: Vec2;
 }
 
@@ -429,6 +432,7 @@ export type InteractKind =
   | 'armory'
   | 'ladder'
   | 'plant_c4'
+  | 'feral_cage'
   | 'revive_partner'
   | null;
 
@@ -638,6 +642,10 @@ export interface MissionHUDState {
   actKind?: 'bite' | 'stealth_bite' | 'shoot' | 'interact' | 'detonate' | 'lure' | 'plan' | 'extract';
   /** Objective text placed right of minimap top-left. */
   objectiveText?: string;
+  /** Punchy 2-Zombie Tag-Team Combo banner (non-blocking). */
+  activeComboBanner?: { id: number; title: string; subtitle: string; color: string } | null;
+  /** True when a compound generator has been cut, plunging outdoor lights into blackout. */
+  blackoutActive?: boolean;
 }
 
 export interface InputState {

@@ -8,6 +8,7 @@ import type {
   ZombieClass,
 } from '../types';
 import { heroPortraitSvg } from './heroPortraits';
+import { triggerHaptic } from './haptics';
 import { CLASS_COLOR, iconSvg, type IconName } from './icons';
 
 export interface RaidHUDCallbacks {
@@ -124,6 +125,7 @@ export class RaidHUD {
   private readonly awarenessArcEl: HTMLDivElement;
   private readonly awarenessPathEl: SVGPathElement;
   private readonly lensOverlayEl: HTMLDivElement;
+  private readonly comboBannerEl: HTMLDivElement;
   private readonly aimOrderPillEl: HTMLDivElement;
   private readonly worldTrackersEl: HTMLDivElement;
   private readonly calloutEl: HTMLDivElement;
@@ -148,6 +150,8 @@ export class RaidHUD {
   private lastBarkKey = '';
   private lastCoopKey = '';
   private lastCalloutId = -1;
+  private lastComboBannerId = -1;
+  private lastAimOrderLocked = false;
   private lastAlphaHp = -1;
   private lastRadarDrawMs = 0;
   private calloutHideTimer = 0;
@@ -217,6 +221,7 @@ export class RaidHUD {
     this.awarenessArcEl = this.q('[data-el="awareness-arc"]');
     this.awarenessPathEl = this.q('[data-el="awareness-path"]');
     this.lensOverlayEl = this.q('[data-el="lens-overlay"]');
+    this.comboBannerEl = this.q('[data-el="combo-banner"]');
     this.aimOrderPillEl = this.q('[data-el="aim-order-pill"]');
     this.worldTrackersEl = this.q('[data-el="hero-trackers"]');
     this.calloutEl = this.q('[data-el="callout"]');
@@ -451,6 +456,7 @@ export class RaidHUD {
     // 5. Crouch / Prone button (tap crouch, hold prone; NEVER changes place or size!)
     const stance = state.isProne ? 'prone' : state.isCrouching ? 'crouch' : 'stand';
     if (stance !== this.lastCrouchKey) {
+      if (this.lastCrouchKey !== '') triggerHaptic('stance');
       this.lastCrouchKey = stance;
       this.crouchBtn.dataset.stance = stance;
       this.crouchIconEl.innerHTML = iconSvg(stance === 'stand' ? 'crouch' : 'stand', 20);
@@ -462,6 +468,21 @@ export class RaidHUD {
     const lensOn = Boolean(state.isLensActive);
     this.lensBtn.classList.toggle('az-m-active', lensOn);
     this.lensOverlayEl.classList.toggle('az-hidden', !lensOn || !isFp);
+
+    // 6b. Non-blocking Tag-Team Combo Banner
+    if (this.comboBannerEl) {
+      const cb = state.activeComboBanner;
+      if (cb) {
+        this.comboBannerEl.classList.remove('az-hidden');
+        this.comboBannerEl.style.setProperty('--cc', cb.color);
+        if (cb.id !== this.lastComboBannerId) {
+          this.lastComboBannerId = cb.id;
+          this.comboBannerEl.innerHTML = `<strong>${cb.title}</strong><span>${cb.subtitle}</span>`;
+        }
+      } else {
+        this.comboBannerEl.classList.add('az-hidden');
+      }
+    }
 
     // 7. Pause button look
     this.pauseBtn.classList.toggle('az-m-active', isPause || this.pauseDrawerOpen);
@@ -511,10 +532,14 @@ export class RaidHUD {
     }
 
     if (state.aimOrderSlot) {
+      const lockedNow = Boolean(state.aimOrderLabel && state.aimOrderLabel !== 'WAYPOINT');
+      if (lockedNow && !this.lastAimOrderLocked) triggerHaptic('lock');
+      this.lastAimOrderLocked = lockedNow;
       this.aimOrderPillEl.textContent = `ORDER [${state.aimOrderSlot}] → ${state.aimOrderLabel || 'TARGET'} • RELEASE TO SEND`;
       this.aimOrderPillEl.dataset.slot = state.aimOrderSlot;
       this.aimOrderPillEl.classList.remove('az-hidden');
     } else {
+      this.lastAimOrderLocked = false;
       this.aimOrderPillEl.classList.add('az-hidden');
     }
 
@@ -742,6 +767,7 @@ export class RaidHUD {
     return `
       <div class="az-screen-flash" data-el="screen-flash" aria-hidden="true"></div>
       <div class="az-crouch-vignette" data-el="crouch-vignette" aria-hidden="true"></div>
+      <div class="az-combo-banner az-hidden" data-el="combo-banner" aria-live="polite"></div>
 
       <!-- BINOCULARS / LENS OPTIC OVERLAY -->
       <div class="az-lens-overlay az-hidden" data-el="lens-overlay" aria-hidden="true">
@@ -923,6 +949,7 @@ export class RaidHUD {
     // 1. Minimap tap -> opens full Tactical Blueprint Map
     this.minimapBtn.addEventListener('click', (e) => {
       e.stopPropagation();
+      triggerHaptic('tick');
       this.callbacks.onOpenBlueprint();
     });
 
@@ -970,12 +997,14 @@ export class RaidHUD {
     this.lensBtn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       e.stopPropagation();
+      triggerHaptic('tick');
       this.callbacks.onToggleLens();
     });
 
     // 6. Pause button -> toggles Tactical Pause + Pause Options Drawer
     this.pauseBtn.addEventListener('click', (e) => {
       e.stopPropagation();
+      triggerHaptic('tick');
       this.callbacks.onTogglePause();
       this.pauseDrawerOpen = !this.pauseDrawerOpen;
       this.pauseDrawerEl.classList.toggle('az-hidden', !this.pauseDrawerOpen);
