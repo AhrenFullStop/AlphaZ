@@ -44,7 +44,8 @@ function getInkOutlineMat(thickness = 0.014, colorHex = 0x0b1019): THREE.ShaderM
   return m;
 }
 
-function addInkOutlines(root: THREE.Object3D, thickness = 0.013): void {
+function addInkOutlines(root: THREE.Object3D, thickness = 0.0055): void {
+  const effThick = Math.min(thickness, 0.0065);
   const meshes: THREE.Mesh[] = [];
   root.traverse((obj) => {
     if (
@@ -57,7 +58,7 @@ function addInkOutlines(root: THREE.Object3D, thickness = 0.013): void {
     }
   });
   for (const m of meshes) {
-    const shell = new THREE.Mesh(m.geometry, getInkOutlineMat(thickness));
+    const shell = new THREE.Mesh(m.geometry, getInkOutlineMat(effThick));
     shell.name = '__no_outline__';
     shell.castShadow = false;
     shell.receiveShadow = false;
@@ -90,19 +91,19 @@ function makePsxTexture(
 ): THREE.CanvasTexture {
   const existing = texCache.get(key);
   if (existing) return existing;
-  const size = 128;
+  const size = 256;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext('2d')!;
   draw(ctx, size);
-  // Subtle PSX dithered grit pass
+  // Soft painterly brush/grain finish (eliminates blocky pixelation!)
   const img = ctx.getImageData(0, 0, size, size);
   const d = img.data;
   let seed = 1337;
   for (let i = 0; i < d.length; i += 4) {
     seed = (seed * 1664525 + 1013904223) >>> 0;
-    const n = ((seed >>> 24) / 255 - 0.5) * 20;
+    const n = ((seed >>> 24) / 255 - 0.5) * 11;
     d[i] = Math.max(0, Math.min(255, d[i] + n));
     d[i + 1] = Math.max(0, Math.min(255, d[i + 1] + n));
     d[i + 2] = Math.max(0, Math.min(255, d[i + 2] + n));
@@ -111,7 +112,7 @@ function makePsxTexture(
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.magFilter = THREE.NearestFilter;
+  tex.magFilter = THREE.LinearFilter;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
@@ -279,6 +280,66 @@ export function warmupCharacterArtTextures(): void {
   getFabricTex('mara_trench', '#1f2937', '#0f172a', 'trench');
 }
 
+let cachedCharBump: THREE.CanvasTexture | null = null;
+function getCharBumpTex(): THREE.CanvasTexture {
+  if (cachedCharBump) return cachedCharBump;
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#808080';
+  ctx.fillRect(0, 0, 128, 128);
+  for (let y = 0; y < 128; y += 4) {
+    ctx.fillStyle = y % 8 === 0 ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)';
+    ctx.fillRect(0, y, 128, 2);
+  }
+  for (let i = 0; i < 65; i++) {
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.12)';
+    ctx.beginPath();
+    ctx.ellipse((i * 41) % 128, (i * 29) % 128, 10 + (i % 8), 3 + (i % 4), (i % 6) * 0.4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = THREE.RepeatWrapping;
+  t.wrapT = THREE.RepeatWrapping;
+  t.needsUpdate = true;
+  cachedCharBump = t;
+  return t;
+}
+
+function makeSculptedLimbGeo(rTop: number, rMid: number, rBot: number, len: number): THREE.LatheGeometry {
+  const pts: THREE.Vector2[] = [
+    new THREE.Vector2(0.001, 0),
+    new THREE.Vector2(rBot * 0.78, len * 0.03),
+    new THREE.Vector2(rBot, len * 0.14),
+    new THREE.Vector2(rMid, len * 0.54),
+    new THREE.Vector2(rTop, len * 0.86),
+    new THREE.Vector2(rTop * 0.82, len * 0.97),
+    new THREE.Vector2(0.001, len),
+  ];
+  const geo = new THREE.LatheGeometry(pts, 18);
+  geo.translate(0, -len, 0);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function makeSculptedTorsoGeo(topR: number, botR: number, h: number): THREE.LatheGeometry {
+  const waistR = botR * 0.88;
+  const chestR = topR * 1.08;
+  const pts: THREE.Vector2[] = [
+    new THREE.Vector2(0.001, 0),
+    new THREE.Vector2(botR * 0.92, h * 0.05),
+    new THREE.Vector2(waistR, h * 0.28),
+    new THREE.Vector2(chestR * 0.95, h * 0.62),
+    new THREE.Vector2(chestR, h * 0.84),
+    new THREE.Vector2(topR * 0.78, h * 0.95),
+    new THREE.Vector2(topR * 0.42, h),
+  ];
+  const geo = new THREE.LatheGeometry(pts, 20);
+  geo.computeVertexNormals();
+  return geo;
+}
+
 function makeCharMat(
   color: number,
   map?: THREE.CanvasTexture,
@@ -287,8 +348,10 @@ function makeCharMat(
   return new THREE.MeshStandardMaterial({
     color,
     map: map ?? null,
-    roughness: 0.84,
-    metalness: 0.08,
+    bumpMap: getCharBumpTex(),
+    bumpScale: 0.022,
+    roughness: 0.76,
+    metalness: 0.10,
     ...extra,
   });
 }
@@ -317,34 +380,33 @@ function buildArticulatedArm(opts: {
   upper.position.set(opts.side * opts.x, opts.y, 0);
 
   const shoulderCap = new THREE.Mesh(
-    new THREE.SphereGeometry(opts.radius * 1.18, 9, 7),
+    new THREE.SphereGeometry(opts.radius * 1.24, 16, 12),
     opts.upperMat
   );
+  shoulderCap.scale.set(1.05, 1.12, 0.96);
   upper.add(shoulderCap);
 
   const bicep = new THREE.Mesh(
-    new THREE.CylinderGeometry(opts.radius * 1.06, opts.radius * 0.88, opts.upperLen, 8),
+    makeSculptedLimbGeo(opts.radius * 1.08, opts.radius * 1.14, opts.radius * 0.86, opts.upperLen),
     opts.upperMat
   );
-  bicep.position.y = -opts.upperLen * 0.5;
   upper.add(bicep);
 
   const lower = new THREE.Group();
   lower.position.y = -opts.upperLen;
   upper.add(lower);
 
-  const elbow = new THREE.Mesh(new THREE.SphereGeometry(opts.radius * 0.88, 7, 6), opts.lowerMat);
+  const elbow = new THREE.Mesh(new THREE.SphereGeometry(opts.radius * 0.9, 14, 10), opts.lowerMat);
   lower.add(elbow);
 
   const forearm = new THREE.Mesh(
-    new THREE.CylinderGeometry(opts.radius * 0.88, opts.radius * 0.72, opts.lowerLen, 8),
+    makeSculptedLimbGeo(opts.radius * 0.96, opts.radius * 0.88, opts.radius * 0.68, opts.lowerLen),
     opts.lowerMat
   );
-  forearm.position.y = -opts.lowerLen * 0.5;
   lower.add(forearm);
 
   const hand = new THREE.Mesh(
-    new THREE.SphereGeometry(opts.radius * 0.94, 7, 6),
+    new THREE.SphereGeometry(opts.radius * 0.95, 14, 10),
     opts.handMat
   );
   hand.scale.set(0.85, 1.15, 1.15);
@@ -377,39 +439,42 @@ function buildArticulatedLeg(opts: {
   const upper = new THREE.Group();
   upper.position.set(opts.side * opts.x, opts.y, 0);
 
+  const hipJoint = new THREE.Mesh(new THREE.SphereGeometry(opts.radius * 1.14, 14, 10), opts.pantsMat);
+  upper.add(hipJoint);
+
   const thigh = new THREE.Mesh(
-    new THREE.CylinderGeometry(opts.radius * 1.12, opts.radius * 0.9, opts.thighLen, 8),
+    makeSculptedLimbGeo(opts.radius * 1.14, opts.radius * 1.18, opts.radius * 0.88, opts.thighLen),
     opts.pantsMat
   );
-  thigh.position.y = -opts.thighLen * 0.5;
   upper.add(thigh);
 
   const lower = new THREE.Group();
   lower.position.y = -opts.thighLen;
   upper.add(lower);
 
-  const knee = new THREE.Mesh(new THREE.SphereGeometry(opts.radius * 0.88, 7, 6), opts.pantsMat);
+  const knee = new THREE.Mesh(new THREE.SphereGeometry(opts.radius * 0.9, 14, 10), opts.pantsMat);
   lower.add(knee);
 
   const shin = new THREE.Mesh(
-    new THREE.CylinderGeometry(opts.radius * 0.88, opts.radius * 0.72, opts.shinLen, 8),
+    makeSculptedLimbGeo(opts.radius * 0.92, opts.radius * 0.98, opts.radius * 0.72, opts.shinLen),
     opts.pantsMat
   );
-  shin.position.y = -opts.shinLen * 0.5;
   lower.add(shin);
 
   const bootCuff = new THREE.Mesh(
-    new THREE.CylinderGeometry(opts.radius * 0.88, opts.radius * 0.96, opts.shinLen * 0.36, 8),
+    makeSculptedLimbGeo(opts.radius * 0.94, opts.radius * 0.96, opts.radius * 1.04, opts.shinLen * 0.38),
     opts.bootMat
   );
-  bootCuff.position.y = -opts.shinLen * 0.84;
+  bootCuff.position.y = -opts.shinLen * 0.64;
   lower.add(bootCuff);
 
   const foot = new THREE.Mesh(
-    new THREE.BoxGeometry(opts.radius * 1.7, opts.radius * 1.05, opts.radius * 2.8),
+    new THREE.CapsuleGeometry(opts.radius * 0.68, opts.radius * 1.55, 8, 14),
     opts.bootMat
   );
-  foot.position.set(0, -opts.shinLen - opts.radius * 0.28, opts.radius * 0.58);
+  foot.rotation.x = Math.PI * 0.5;
+  foot.scale.set(1.18, 1.0, 0.78);
+  foot.position.set(0, -opts.shinLen - opts.radius * 0.26, opts.radius * 0.56);
   lower.add(foot);
 
   return { upper, lower };
@@ -426,31 +491,39 @@ function buildExpressiveHead(opts: {
   const head = new THREE.Group();
 
   const neck = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.068 * s, 0.082 * s, 0.11 * s, 8),
+    new THREE.CylinderGeometry(0.068 * s, 0.088 * s, 0.13 * s, 16),
     opts.skinMat
   );
   neck.position.y = 0.045 * s;
   head.add(neck);
 
-  // Sculpted cranium with brow ridge & cheekbones
-  const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.145 * s, 11, 9), opts.skinMat);
-  cranium.scale.set(0.94, 1.08, 1.02);
-  cranium.position.set(0, 0.21 * s, 0.005 * s);
+  // Smooth anatomical cranium with organic brow & sculpted cheekbones
+  const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.148 * s, 20, 16), opts.skinMat);
+  cranium.scale.set(0.92, 1.10, 1.04);
+  cranium.position.set(0, 0.212 * s, 0.005 * s);
   head.add(cranium);
 
-  // Prominent brow ridge (gives huge character & casts eye shadow)
-  const brow = new THREE.Mesh(new THREE.BoxGeometry(0.19 * s, 0.04 * s, 0.08 * s), opts.skinMat);
-  brow.position.set(0, 0.238 * s, 0.105 * s);
+  const brow = new THREE.Mesh(new THREE.CapsuleGeometry(0.024 * s, 0.135 * s, 6, 12), opts.skinMat);
+  brow.rotation.z = Math.PI * 0.5;
+  brow.position.set(0, 0.238 * s, 0.106 * s);
   head.add(brow);
 
-  // Nose bridge
-  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.024 * s, 0.068 * s, 5), opts.skinMat);
-  nose.rotation.x = Math.PI * 0.42;
-  nose.position.set(0, 0.185 * s, 0.145 * s);
+  // Sculpted cheekbones
+  for (const side of [-1, 1]) {
+    const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.044 * s, 12, 10), opts.skinMat);
+    cheek.scale.set(1.0, 0.78, 0.9);
+    cheek.position.set(side * 0.072 * s, 0.168 * s, 0.095 * s);
+    head.add(cheek);
+  }
+
+  // Sculpted nose bridge
+  const nose = new THREE.Mesh(new THREE.CapsuleGeometry(0.017 * s, 0.042 * s, 6, 10), opts.skinMat);
+  nose.rotation.x = Math.PI * 0.14;
+  nose.position.set(0, 0.188 * s, 0.142 * s);
   head.add(nose);
 
   // Ears
-  const earGeo = new THREE.SphereGeometry(0.032 * s, 6, 5);
+  const earGeo = new THREE.SphereGeometry(0.032 * s, 10, 8);
   const earL = new THREE.Mesh(earGeo, opts.skinMat);
   earL.scale.set(0.45, 1.15, 0.78);
   earL.position.set(0.132 * s, 0.2 * s, -0.01 * s);
@@ -458,11 +531,12 @@ function buildExpressiveHead(opts: {
   earR.position.x = -0.132 * s;
   head.add(earL, earR);
 
-  // Articulated Jaw (for zombies: exposed teeth & gaunt cheeks; for humans: crisp chin)
+  // Smooth rounded anatomical jaw & chin
   const jaw = new THREE.Group();
-  jaw.position.set(0, 0.125 * s, 0.02 * s);
-  const chin = new THREE.Mesh(new THREE.BoxGeometry(0.145 * s, 0.08 * s, 0.135 * s), opts.skinMat);
-  chin.position.set(0, -0.02 * s, 0.035 * s);
+  jaw.position.set(0, 0.126 * s, 0.02 * s);
+  const chin = new THREE.Mesh(new THREE.SphereGeometry(0.082 * s, 16, 12), opts.skinMat);
+  chin.scale.set(0.98, 0.68, 1.05);
+  chin.position.set(0, -0.018 * s, 0.042 * s);
   jaw.add(chin);
   if (opts.isZombie) {
     // Dark sunken mouth cavity + jagged off-white teeth
@@ -937,11 +1011,10 @@ export function createBespokeZombieRig(zClass: ZombieClass, initialCosmetic = 'd
   const topR = (isBrute ? 0.36 : isBoomer ? 0.3 : isTwitch ? 0.19 : 0.22) * scale;
   const botR = (isBrute ? 0.24 : isBoomer ? 0.28 : 0.165) * scale;
   const ribcage = new THREE.Mesh(
-    new THREE.CylinderGeometry(topR, botR, chestH, 11),
+    makeSculptedTorsoGeo(topR, botR, chestH),
     torsoMat
   );
-  ribcage.scale.set(1.08, 1.0, isBoomer ? 1.02 : isBrute ? 0.86 : 0.72);
-  ribcage.position.y = chestH * 0.5;
+  ribcage.scale.set(1.08, 1.0, isBoomer ? 1.04 : isBrute ? 0.88 : 0.76);
   torso.add(ribcage);
 
   // Class-specific unmistakable anatomical & silhouette gear!
@@ -1239,9 +1312,8 @@ function createLeglessVentRig(initialCosmetic = 'default'): AnimatedRig {
   torso.rotation.x = 1.24; // pitched nearly flat belly-down!
   root.add(torso);
 
-  const chest = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.17, 0.56, 10), scrubMat);
-  chest.scale.set(1.06, 1.0, 0.68);
-  chest.position.y = 0.26;
+  const chest = new THREE.Mesh(makeSculptedTorsoGeo(0.21, 0.17, 0.56), scrubMat);
+  chest.scale.set(1.06, 1.0, 0.72);
   torso.add(chest);
 
   // Torn bloody waist + bandaged legless stumps (unmistakably ZERO legs!)
@@ -1412,11 +1484,10 @@ export function createBespokeHumanRig(archetype: HumanArchetype): AnimatedRig {
 
   const chestH = 0.54 * scale;
   const ribcage = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.225 * scale, 0.175 * scale, chestH, 11),
+    makeSculptedTorsoGeo(0.225 * scale, 0.175 * scale, chestH),
     torsoMat
   );
-  ribcage.scale.set(1.06, 1.0, 0.74);
-  ribcage.position.y = chestH * 0.5;
+  ribcage.scale.set(1.06, 1.0, 0.76);
   torso.add(ribcage);
 
   // Archetype torso silhouette gear
@@ -1754,10 +1825,9 @@ export function createBespokeAlphaZRig(isCoopPartner = false): AnimatedRig {
   torso.position.y = 0.06;
   pelvis.add(torso);
 
-  const chest = new THREE.Mesh(new THREE.CylinderGeometry(0.235, 0.185, 0.54, 11), coatMat);
-  chest.scale.set(1.06, 1.0, 0.74);
-  chest.position.y = 0.28;
-  const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.145, 0.048, 7, 13), scarfMat);
+  const chest = new THREE.Mesh(makeSculptedTorsoGeo(0.235, 0.185, 0.54), coatMat);
+  chest.scale.set(1.06, 1.0, 0.76);
+  const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.145, 0.048, 12, 20), scarfMat);
   scarf.rotation.x = Math.PI / 2;
   scarf.position.y = 0.54;
   const pack = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.36, 0.15), makeCharMat(0x524634));

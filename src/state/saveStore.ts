@@ -5,7 +5,9 @@ import {
   ZOMBIE_CLASS_ORDER,
   HERO_COSMETICS,
   HERO_SKILL_TREES,
+  HERO_XP_THRESHOLDS,
   createInitialHeroes,
+  getHeroLevelFromXp,
   getHeroMood,
 } from '../data/classes';
 import {
@@ -21,6 +23,8 @@ import type {
   GameSettings,
   HeroZombieState,
   HordeCounts,
+  HudButtonId,
+  HudLayout,
   LevelDef,
   RaidSummary,
   SaveState,
@@ -31,6 +35,43 @@ import type {
 } from '../types';
 
 const STORAGE_KEY = 'alpha_z_save_v3';
+
+/**
+ * User-specified exact Mobile Two-Thumb Landscape HUD defaults.
+ * Positions are button centres (% of screen width / height); sizes are diameters (% of screen height).
+ */
+export const DEFAULT_HUD_LAYOUT: HudLayout = {
+  comp_a: { xPct: 13.8, yPct: 54.7, sizePct: 13.6 },
+  comp_b: { xPct: 22.9, yPct: 62.8, sizePct: 12.2 },
+  act: { xPct: 71.9, yPct: 67.8, sizePct: 15.8 },
+  crouch: { xPct: 66.5, yPct: 90.8, sizePct: 16.1 },
+  lens: { xPct: 92.1, yPct: 51.1, sizePct: 13.9 },
+  pause: { xPct: 89.0, yPct: 10.0, sizePct: 12.0 },
+  minimap: { xPct: 9.0, yPct: 19.0, sizePct: 34.0 },
+};
+
+const HUD_BUTTON_IDS: HudButtonId[] = [
+  'comp_a',
+  'comp_b',
+  'act',
+  'crouch',
+  'lens',
+  'pause',
+  'minimap',
+];
+
+export function cloneHudLayout(layout?: Partial<HudLayout>): HudLayout {
+  const out = {} as HudLayout;
+  for (const id of HUD_BUTTON_IDS) {
+    const def = DEFAULT_HUD_LAYOUT[id];
+    const raw = layout?.[id];
+    const xPct = typeof raw?.xPct === 'number' && Number.isFinite(raw.xPct) ? Math.max(3, Math.min(97, raw.xPct)) : def.xPct;
+    const yPct = typeof raw?.yPct === 'number' && Number.isFinite(raw.yPct) ? Math.max(5, Math.min(95, raw.yPct)) : def.yPct;
+    const sizePct = typeof raw?.sizePct === 'number' && Number.isFinite(raw.sizePct) ? Math.max(7, Math.min(44, raw.sizePct)) : def.sizePct;
+    out[id] = { xPct: Number(xPct.toFixed(1)), yPct: Number(yPct.toFixed(1)), sizePct: Number(sizePct.toFixed(1)) };
+  }
+  return out;
+}
 const SAVE_VERSION = 3;
 
 const GRADE_RANK: Record<'S' | 'A' | 'B' | 'C', number> = {
@@ -122,7 +163,11 @@ function createInitialState(): SaveState {
       soundEnabled: true,
       autoSkipCinematics: false,
       invertCameraX: false,
+      hudLayout: cloneHudLayout(),
     },
+    worldMapNodeId: 'haven_base',
+    colosseumTier: 0,
+    colosseumWins: 0,
     lastRadioTicker: 'PA BLOCK B: Specimen Zero is sedated and contained. Hold the north fence.',
   };
 }
@@ -180,9 +225,12 @@ function cloneState(state: SaveState): SaveState {
       daleStatus: state.adaptation.daleStatus,
       maraStatus: state.adaptation.maraStatus,
     },
-    settings: { ...state.settings },
+    settings: { ...state.settings, hudLayout: cloneHudLayout(state.settings.hudLayout) },
     lastRadioTicker: state.lastRadioTicker,
     discoveredHeroes: [...(state.discoveredHeroes ?? [])],
+    worldMapNodeId: state.worldMapNodeId ?? 'haven_base',
+    colosseumTier: state.colosseumTier ?? 0,
+    colosseumWins: state.colosseumWins ?? 0,
     overworldPos: state.overworldPos ? { ...state.overworldPos } : undefined,
   };
 }
@@ -262,7 +310,11 @@ export class SaveStore {
             id: cls,
             callsign: typeof rh.callsign === 'string' && rh.callsign.trim() ? rh.callsign.trim().slice(0, 12) : ZOMBIE_CLASSES[cls].defaultCallsign,
             unlocked: Boolean(rh.unlocked),
-            level: rh.level === 3 ? 3 : rh.level === 2 ? 2 : 1,
+            level: ([1, 2, 3, 4, 5].includes(rh.level as number) ? (rh.level as 1 | 2 | 3 | 4 | 5) : 1),
+            xp: typeof rh.xp === 'number' && Number.isFinite(rh.xp)
+              ? Math.max(0, Math.floor(rh.xp))
+              : HERO_XP_THRESHOLDS[([1, 2, 3, 4, 5].includes(rh.level as number) ? (rh.level as 1 | 2 | 3 | 4 | 5) : 1)],
+            battlesWon: typeof rh.battlesWon === 'number' && Number.isFinite(rh.battlesWon) ? Math.max(0, Math.floor(rh.battlesWon)) : 0,
             hunger: typeof rh.hunger === 'number' && Number.isFinite(rh.hunger) ? Math.max(0, Math.min(100, Math.round(rh.hunger))) : 90,
             ravenousUnlocked: Boolean(rh.ravenousUnlocked),
             raidsCompleted: typeof rh.raidsCompleted === 'number' ? Math.max(0, Math.floor(rh.raidsCompleted)) : 0,
@@ -331,6 +383,7 @@ export class SaveStore {
         settings: {
           ...fallback.settings,
           ...(parsed.settings ?? {}),
+          hudLayout: cloneHudLayout(parsed.settings?.hudLayout),
         },
         lastRadioTicker:
           typeof parsed.lastRadioTicker === 'string' && parsed.lastRadioTicker.length > 0
@@ -339,6 +392,9 @@ export class SaveStore {
         discoveredHeroes: Array.isArray(parsed.discoveredHeroes)
           ? parsed.discoveredHeroes.filter((id): id is ZombieClass => ZOMBIE_CLASS_ORDER.includes(id as ZombieClass))
           : [],
+        worldMapNodeId: typeof parsed.worldMapNodeId === 'string' && parsed.worldMapNodeId.length > 0 ? parsed.worldMapNodeId : 'haven_base',
+        colosseumTier: typeof parsed.colosseumTier === 'number' && Number.isFinite(parsed.colosseumTier) ? Math.max(0, Math.min(3, Math.floor(parsed.colosseumTier))) : 0,
+        colosseumWins: typeof parsed.colosseumWins === 'number' && Number.isFinite(parsed.colosseumWins) ? Math.max(0, Math.floor(parsed.colosseumWins)) : 0,
         overworldPos:
           parsed.overworldPos && typeof parsed.overworldPos.x === 'number' && typeof parsed.overworldPos.z === 'number'
             ? { x: parsed.overworldPos.x, z: parsed.overworldPos.z }
@@ -607,6 +663,89 @@ export class SaveStore {
     this.notify();
   }
 
+  /** Persist custom mobile HUD button layout (Options > Move the buttons). */
+  updateHudLayout(layout: HudLayout): void {
+    this.state.settings = {
+      ...this.state.settings,
+      hudLayout: cloneHudLayout(layout),
+    };
+    this.persist();
+    this.notify();
+  }
+
+  /** Restore exact default mobile two-thumb HUD button layout. */
+  resetHudLayout(): void {
+    this.state.settings = {
+      ...this.state.settings,
+      hudLayout: cloneHudLayout(DEFAULT_HUD_LAYOUT),
+    };
+    this.persist();
+    this.notify();
+  }
+
+  /** Set Cole's active location node on the Haven Valley Route World Map. */
+  setWorldMapNodeId(nodeId: string): void {
+    this.state.worldMapNodeId = nodeId;
+    this.persist();
+    this.notify();
+  }
+
+  /** Award Pokémon-style Battle XP to a Hero Zombie; levels up automatically (Lv 1..5). */
+  awardHeroXp(heroId: ZombieClass, xpGain: number): { leveledUp: boolean; newLevel: number } {
+    const hero = this.state.heroes[heroId];
+    if (!hero || !hero.unlocked || xpGain <= 0) {
+      return { leveledUp: false, newLevel: hero?.level ?? 1 };
+    }
+    const prevLevel = hero.level;
+    hero.xp = Math.max(HERO_XP_THRESHOLDS[hero.level], hero.xp ?? 0) + Math.floor(xpGain);
+    const computed = getHeroLevelFromXp(hero.xp);
+    if (computed > hero.level) {
+      hero.level = computed;
+    }
+    this.persist();
+    this.notify();
+    return { leveledUp: hero.level > prevLevel, newLevel: hero.level };
+  }
+
+  /** Record a victory in The Pit Colosseum, awarding XP, supplies, mutagen, meat, and ladder progression. */
+  recordColosseumResult(params: {
+    won: boolean;
+    tierIndex: number;
+    participants: ZombieClass[];
+    xpPerHero: number;
+    supplies: number;
+    mutagen: number;
+    bioFeed: number;
+    recruitedHero?: ZombieClass | null;
+  }): { leveledHeroes: ZombieClass[]; recruitedNew: boolean } {
+    const leveledHeroes: ZombieClass[] = [];
+    for (const cls of params.participants) {
+      const hero = this.state.heroes[cls];
+      if (!hero || !hero.unlocked) continue;
+      const prevLv = hero.level;
+      hero.xp = Math.max(HERO_XP_THRESHOLDS[hero.level], hero.xp ?? 0) + Math.max(0, Math.floor(params.xpPerHero));
+      const nextLv = getHeroLevelFromXp(hero.xp);
+      if (nextLv > hero.level) hero.level = nextLv;
+      if (hero.level > prevLv) leveledHeroes.push(cls);
+      if (params.won) hero.battlesWon = (hero.battlesWon ?? 0) + 1;
+      hero.hunger = Math.max(15, Math.min(100, hero.hunger - (params.won ? 12 : 18)));
+    }
+    this.state.supplies += Math.max(0, Math.floor(params.supplies));
+    this.state.mutagen += Math.max(0, Math.floor(params.mutagen));
+    this.state.bioFeed = Math.min(15, this.state.bioFeed + Math.max(0, Math.floor(params.bioFeed)));
+    if (params.won) {
+      this.state.colosseumWins = (this.state.colosseumWins ?? 0) + 1;
+      this.state.colosseumTier = Math.min(3, Math.max(this.state.colosseumTier ?? 0, params.tierIndex + 1));
+    }
+    let recruitedNew = false;
+    if (params.recruitedHero) {
+      recruitedNew = this.rescueHero(params.recruitedHero);
+    }
+    this.persist();
+    this.notify();
+    return { leveledHeroes, recruitedNew };
+  }
+
   /** Persist the player's last on-foot position in the valley. */
   setOverworldPos(x: number, z: number): void {
     this.state.overworldPos = { x, z };
@@ -751,8 +890,14 @@ export class SaveStore {
         const fedFromBites = Math.min(55, humansBitten * 18);
         const koPenalty = surviving[cls] < deployed[cls] ? 14 : 0;
         hero.hunger = Math.max(0, Math.min(100, hero.hunger - 32 - koPenalty + fedFromBites));
+        const hKills = Math.max(0, Math.floor(params.heroKills?.[cls] ?? 0));
         if (victory) hero.raidsCompleted += 1;
-        hero.kills += Math.max(0, Math.floor(params.heroKills?.[cls] ?? 0));
+        hero.kills += hKills;
+        // Award Pokémon-style Battle XP for deploying in Outpost combat!
+        const raidXp = (victory ? 45 : 15) + hKills * 18 + (surviving[cls] > 0 ? 15 : 0);
+        hero.xp = Math.max(HERO_XP_THRESHOLDS[hero.level], hero.xp ?? 0) + raidXp;
+        const nextLv = getHeroLevelFromXp(hero.xp);
+        if (nextLv > hero.level) hero.level = nextLv;
       } else {
         hero.hunger = Math.max(0, hero.hunger - 10);
       }

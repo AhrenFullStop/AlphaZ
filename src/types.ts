@@ -17,8 +17,28 @@ export type WeaponId = 'none' | 'pistol' | 'shotgun';
 export type GoCode = 'start' | 'A' | 'B';
 export type GraphicsQuality = 'low' | 'medium' | 'high';
 
-export type AppScreen = 'main_menu' | 'story_intro' | 'overworld' | 'lair_hub' | 'mission' | 'debrief';
+export type AppScreen = 'main_menu' | 'story_intro' | 'colosseum' | 'lair_hub' | 'mission' | 'debrief';
 export type LairTab = 'garage' | 'war_table' | 'mutagen_bench' | 'roster';
+
+export type HudButtonId =
+  | 'comp_a'
+  | 'comp_b'
+  | 'act'
+  | 'crouch'
+  | 'lens'
+  | 'pause'
+  | 'minimap';
+
+export interface HudButtonSlot {
+  /** Button center X as % of viewport width (0..100). */
+  xPct: number;
+  /** Button center Y as % of viewport height (0..100). */
+  yPct: number;
+  /** Button diameter as % of viewport height (6..46). */
+  sizePct: number;
+}
+
+export type HudLayout = Record<HudButtonId, HudButtonSlot>;
 export type BiomeTheme =
   | 'detention'
   | 'lumberyard'
@@ -111,7 +131,11 @@ export interface HeroZombieState {
   id: ZombieClass;
   callsign: string;
   unlocked: boolean;
-  level: 1 | 2 | 3;
+  level: 1 | 2 | 3 | 4 | 5;
+  /** Battle XP earned from Outpost raids & The Pit Colosseum. */
+  xp: number;
+  /** Colosseum victories with this Hero. */
+  battlesWon: number;
   /** 0..100 satiety; >=70 well-fed, 35..69 hungry, <35 starving (or RAVENOUS if mutation unlocked!) */
   hunger: number;
   ravenousUnlocked: boolean;
@@ -287,6 +311,7 @@ export interface GameSettings {
   soundEnabled: boolean;
   autoSkipCinematics: boolean;
   invertCameraX: boolean;
+  hudLayout?: HudLayout;
 }
 
 export interface UnlockedFeatures {
@@ -320,6 +345,9 @@ export interface SaveState {
   settings: GameSettings;
   lastRadioTicker: string;
   discoveredHeroes?: ZombieClass[];
+  worldMapNodeId?: string;
+  colosseumTier?: number;
+  colosseumWins?: number;
   overworldPos?: Vec2;
 }
 
@@ -596,6 +624,20 @@ export interface MissionHUDState {
   deployedHeroes?: DeployedHeroHUD[];
   heroTrackers?: WorldHeroTrackerHUD[];
   coop?: CoopHUDInfo | null;
+  /** Prone crawl stance (activated by holding Crouch button). */
+  isProne?: boolean;
+  /** Far Cry 3 Recon Binoculars / Tactical Lens zoom active. */
+  isLensActive?: boolean;
+  /** Active Hold-to-Aim companion order slot (while holding A or B and looking at a target). */
+  aimOrderSlot?: 'A' | 'B' | null;
+  /** Live label of what Cole's reticle is aiming at while holding A or B. */
+  aimOrderLabel?: string;
+  /** Unified contextual Act button label (e.g. STEALTH BITE, STRIKE, SHOOT, SABOTAGE, PLAN ATTACK). */
+  actLabel?: string;
+  /** Unified contextual Act button semantic kind. */
+  actKind?: 'bite' | 'stealth_bite' | 'shoot' | 'interact' | 'detonate' | 'lure' | 'plan' | 'extract';
+  /** Objective text placed right of minimap top-left. */
+  objectiveText?: string;
 }
 
 export interface InputState {
@@ -603,6 +645,7 @@ export interface InputState {
   moveY: number; // -1..1
   sprintHeld: boolean;
   crouchHeld: boolean;
+  proneHeld?: boolean;
   scanHeld: boolean;
   cameraDeltaX: number;
   cameraDeltaY: number;

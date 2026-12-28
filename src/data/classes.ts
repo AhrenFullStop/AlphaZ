@@ -152,12 +152,44 @@ export const ZOMBIE_CLASSES: Record<ZombieClass, ZombieClassSpec> = {
   },
 };
 
+export const HERO_XP_THRESHOLDS: Record<1 | 2 | 3 | 4 | 5, number> = {
+  1: 0,
+  2: 60,
+  3: 160,
+  4: 320,
+  5: 560,
+};
+
+export function getHeroLevelFromXp(xp: number): 1 | 2 | 3 | 4 | 5 {
+  if (xp >= HERO_XP_THRESHOLDS[5]) return 5;
+  if (xp >= HERO_XP_THRESHOLDS[4]) return 4;
+  if (xp >= HERO_XP_THRESHOLDS[3]) return 3;
+  if (xp >= HERO_XP_THRESHOLDS[2]) return 2;
+  return 1;
+}
+
+export function getHeroXpProgress(hero: Pick<HeroZombieState, 'level' | 'xp'>): {
+  current: number;
+  needed: number;
+  ratio: number;
+  isMax: boolean;
+} {
+  if (hero.level >= 5) return { current: 1, needed: 1, ratio: 1, isMax: true };
+  const floor = HERO_XP_THRESHOLDS[hero.level];
+  const next = HERO_XP_THRESHOLDS[(hero.level + 1) as 2 | 3 | 4 | 5];
+  const cur = Math.max(0, (hero.xp ?? 0) - floor);
+  const span = Math.max(1, next - floor);
+  return { current: cur, needed: span, ratio: Math.min(1, cur / span), isMax: false };
+}
+
 export function createInitialHeroes(): Record<ZombieClass, HeroZombieState> {
   const make = (id: ZombieClass): HeroZombieState => ({
     id,
     callsign: ZOMBIE_CLASSES[id].defaultCallsign,
     unlocked: false,
     level: 1,
+    xp: 0,
+    battlesWon: 0,
     hunger: 90,
     ravenousUnlocked: false,
     raidsCompleted: 0,
@@ -312,8 +344,8 @@ export function getHeroEffectiveStats(hero: HeroZombieState): {
   const spec = ZOMBIE_CLASSES[hero.id];
   const mood = getHeroMood(hero);
   const meta = getHeroMoodMeta(mood);
-  const lvlScale = hero.level === 3 ? 1.48 : hero.level === 2 ? 1.22 : 1.0;
-  const spdLvl = hero.level === 3 ? 1.16 : hero.level === 2 ? 1.08 : 1.0;
+  const lvlScale = 1 + (hero.level - 1) * 0.22;
+  const spdLvl = 1 + (hero.level - 1) * 0.07;
 
   let bonusHp = 0;
   let bonusSpd = 0;
@@ -333,7 +365,7 @@ export function getHeroEffectiveStats(hero: HeroZombieState): {
     speed: Number(((spec.speed * spdLvl + bonusSpd) * meta.speedMult).toFixed(2)),
     damage: Math.max(6, Math.round((spec.damage * lvlScale + bonusDmg) * meta.damageMult)),
     blastRadius: Number(
-      ((5.2 * (hero.level === 3 ? 1.28 : hero.level === 2 ? 1.14 : 1.0) + bonusBlast) * meta.blastMult).toFixed(2)
+      ((5.2 * (1 + (hero.level - 1) * 0.12) + bonusBlast) * meta.blastMult).toFixed(2)
     ),
     mood,
     moodLabel: meta.label,

@@ -8,6 +8,7 @@ export interface MainMenuCallbacks {
   onSelectArchiveLevel: (levelId: string) => void;
   onUpdateSettings: (settings: GameSettings) => void;
   onOpenCoop?: () => void;
+  onOpenButtonCustomizer?: () => void;
 }
 
 type ActiveModal = 'none' | 'settings' | 'archive' | 'confirm_new';
@@ -275,9 +276,21 @@ export class MainMenuUI {
                 <button type="button" class="${!s.invertCameraX ? 'az-active' : ''}" data-val="false">OFF</button>
               </div>
             </div>
+
+            <div class="az-setting-row">
+              <span class="az-setting-name">TOUCH CONTROLS</span>
+              <button type="button" class="az-btn az-btn-sm az-btn-brass" data-action="move-buttons">
+                MOVE THE BUTTONS
+              </button>
+            </div>
           </div>
         </div>
       `;
+
+      this.modalLayer.querySelector('[data-action="move-buttons"]')?.addEventListener('click', () => {
+        this.closeModal();
+        this.callbacks.onOpenButtonCustomizer?.();
+      });
 
       this.modalLayer.querySelector('[data-close]')?.addEventListener('click', () => this.closeModal());
 

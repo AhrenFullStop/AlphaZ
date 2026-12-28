@@ -11,7 +11,7 @@ import {
 
 export type LairCameraView = 'main_menu' | 'war_table' | 'mutagen_bench' | 'roster' | 'hero_lab';
 
-export type GarageStation = 'heroes' | 'war_table' | 'workbench' | 'exit_valley';
+export type GarageStation = 'heroes' | 'war_table' | 'workbench' | 'colosseum';
 
 /** World-space anchor of the Hero Lab turntable pad (left of centre on screen so the right drawer stays clear). */
 const LAB_PAD = new THREE.Vector3(-0.5, 0, 1.75);
@@ -784,7 +784,7 @@ export class LairDioramaScene {
       { id: 'war_table', pos: [-2.1, 0.95, 0.9], size: [2.6, 1.9, 1.8], anchor: [-2.1, 2.0, 0.9] },
       { id: 'workbench', pos: [3.8, 1.1, 0.3], size: [1.9, 2.2, 3.0], anchor: [3.8, 2.45, 0.3] },
       { id: 'heroes', pos: [0.4, 1.2, -1.7], size: [6.4, 2.6, 3.4], anchor: [1.75, 1.65, -1.25] },
-      { id: 'exit_valley', pos: [1.5, 1.9, -4.4], size: [3.2, 3.8, 1.6], anchor: [1.35, 3.15, -4.2] },
+      { id: 'colosseum', pos: [1.5, 1.9, -4.4], size: [3.2, 3.8, 1.6], anchor: [1.35, 3.15, -4.2] },
     ];
     for (const d of defs) {
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(...d.size), new THREE.MeshBasicMaterial({ visible: false }));
@@ -794,10 +794,10 @@ export class LairDioramaScene {
       this.stationBoxes.push({ id: d.id, mesh, anchor: new THREE.Vector3(...d.anchor) });
     }
 
-    // Subtle glowing emerald threshold strip under the roll-up garage door (no extra PointLight)
+    // Subtle glowing ember threshold strip under the roll-up garage door leading to The Pit Colosseum
     const threshold = new THREE.Mesh(
       new THREE.PlaneGeometry(3.0, 0.16),
-      new THREE.MeshBasicMaterial({ color: 0x4ade80, transparent: true, opacity: 0.72, side: THREE.DoubleSide })
+      new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.78, side: THREE.DoubleSide })
     );
     threshold.rotation.x = -Math.PI / 2;
     threshold.position.set(1.5, 0.025, -4.15);
@@ -805,9 +805,9 @@ export class LairDioramaScene {
     const thresholdGlow = new THREE.Mesh(
       new THREE.PlaneGeometry(3.15, 0.55),
       new THREE.MeshBasicMaterial({
-        color: 0x4ade80,
+        color: 0xf97316,
         transparent: true,
-        opacity: 0.14,
+        opacity: 0.16,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       })

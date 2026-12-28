@@ -4524,329 +4524,1581 @@ body {
 }
 
 /* ==========================================================================
-   ALPHA Z 7.0 — Walkable Haven Valley Overworld HUD (Zero Scrollbar Mobile)
+   ALPHA Z 8.0 — Graphic-Novel Tactical Field-Dossier Identity (Non-AI Art)
+   Chamfered ink plates, condensed military stencil type, halftone paper grain,
+   embossed clearance stamps, zero generic rounded Tailwind cards.
    ========================================================================== */
-.az-ow-root {
+
+:root {
+  --az-display: 'Barlow Condensed', 'DIN Condensed', 'Arial Narrow', Impact, sans-serif;
+  --az-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+  --az-ink-plate: #11151b;
+  --az-ink-plate-2: #171c24;
+  --az-manila: #e6d7b9;
+  --az-brass: #e8a427;
+  --az-lamp: #f7d98c;
+  --az-emerald: #4ade80;
+  --az-crimson: #ef4444;
+  --az-chamfer: polygon(0 0, calc(100% - 11px) 0, 100% 11px, 100% 100%, 11px 100%, 0 calc(100% - 11px));
+  --az-chamfer-sm: polygon(0 0, calc(100% - 7px) 0, 100% 7px, 100% 100%, 7px 100%, 0 calc(100% - 7px));
+}
+
+/* Global dossier plates: chamfered corners, subtle crosshatch grain, hard ink shadow */
+.az-plate,
+.az-modal,
+.az-debrief-card,
+.az-story-box {
+  border-radius: 2px !important;
+  clip-path: var(--az-chamfer);
+  background:
+    repeating-linear-gradient(
+      -45deg,
+      rgba(255, 255, 255, 0.014) 0px,
+      rgba(255, 255, 255, 0.014) 2px,
+      transparent 2px,
+      transparent 7px
+    ),
+    linear-gradient(168deg, rgba(21, 26, 33, 0.94) 0%, rgba(12, 15, 20, 0.96) 100%) !important;
+  border: 1px solid rgba(230, 215, 185, 0.22) !important;
+  box-shadow:
+    inset 0 2px 0 rgba(232, 164, 39, 0.22),
+    inset 3px 0 0 rgba(232, 164, 39, 0.45),
+    6px 8px 0 rgba(0, 0, 0, 0.55) !important;
+}
+
+/* Editorial condensed typography for titles, headers, tabs, stamps, buttons */
+.az-menu-title,
+.az-lair-header h1,
+.az-target-card h2,
+.az-debrief-hdr h1,
+.az-story-speaker,
+.az-pit-title,
+.az-btn,
+.az-tab,
+.az-stamp {
+  font-family: var(--az-display);
+}
+
+.az-menu-title {
+  letter-spacing: 0.06em !important;
+  text-transform: uppercase;
+  text-shadow: 4px 4px 0 #05070a, 0 0 24px rgba(232, 164, 39, 0.25);
+}
+
+/* Tactile chamfered graphic-novel action buttons */
+.az-btn {
+  border-radius: 2px !important;
+  clip-path: var(--az-chamfer-sm);
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.11em;
+  background: linear-gradient(180deg, #212832 0%, #141920 100%);
+  border: 1px solid rgba(230, 215, 185, 0.3);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 3px 3px 0 rgba(0, 0, 0, 0.62);
+  transition: transform 0.06s ease, background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.az-btn:active:not(:disabled) {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0 rgba(0, 0, 0, 0.62);
+}
+
+.az-btn-go {
+  background: linear-gradient(180deg, #52e587 0%, #1ea64d 100%) !important;
+  border-color: #bbf7d0 !important;
+  color: #06140a !important;
+}
+
+.az-btn-brass {
+  background: linear-gradient(180deg, #f2b73b 0%, #c87b12 100%) !important;
+  border-color: #fde68a !important;
+  color: #160d02 !important;
+}
+
+.az-btn-danger {
+  background: linear-gradient(180deg, #dc2626 0%, #881313 100%) !important;
+  border-color: #fca5a5 !important;
+  color: #fff5f5 !important;
+}
+
+.az-btn-ghost {
+  background: rgba(15, 20, 27, 0.78) !important;
+  border-color: rgba(230, 215, 185, 0.24) !important;
+  color: var(--az-manila) !important;
+}
+
+.az-btn-sm {
+  font-size: 12px;
+  min-height: 32px;
+}
+
+.az-tag {
+  border-radius: 1px !important;
+  font-family: var(--az-mono);
+  letter-spacing: 0.06em;
+  background: rgba(10, 14, 19, 0.88);
+  border-color: rgba(230, 215, 185, 0.24);
+}
+
+/* Embossed military dossier stamp */
+.az-stamp {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 16px;
+  border: 3px double currentColor;
+  border-radius: 2px;
+  font-size: 26px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  transform: rotate(-3deg);
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.45);
+}
+
+.az-stamp-emerald {
+  color: #4ade80;
+  background: rgba(20, 83, 45, 0.34);
+}
+
+.az-stamp-crimson {
+  color: #f87171;
+  background: rgba(127, 29, 29, 0.4);
+}
+
+/* ==========================================================================
+   Boardroom Region Route World Map (Pokémon / Sacred Zone Travel + Cole Pawn)
+   ========================================================================== */
+
+.az-wartable-map {
+  border-radius: 2px !important;
+  border: 1.5px solid rgba(230, 215, 185, 0.28) !important;
+  background:
+    radial-gradient(circle at 38% 85%, rgba(74, 222, 128, 0.12), transparent 32%),
+    radial-gradient(circle at 64% 77%, rgba(249, 115, 22, 0.14), transparent 28%),
+    linear-gradient(155deg, #121a1e 0%, #0d1318 52%, #181412 100%) !important;
+  box-shadow: inset 0 0 36px rgba(0, 0, 0, 0.65);
+}
+
+.az-pin-base .az-pin-head {
+  background: #14532d !important;
+  border-color: #4ade80 !important;
+  color: #dcfce7 !important;
+  box-shadow: 0 0 12px rgba(74, 222, 128, 0.45);
+}
+
+.az-pin-pit .az-pin-head {
+  background: #7c2d12 !important;
+  border-color: #fb923c !important;
+  color: #ffedd5 !important;
+  box-shadow: 0 0 14px rgba(249, 115, 22, 0.55);
+}
+
+.az-tab-pit {
+  border-color: rgba(249, 115, 22, 0.58) !important;
+  color: #fdba74 !important;
+  background: linear-gradient(180deg, rgba(124, 45, 18, 0.55), rgba(67, 20, 7, 0.72)) !important;
+}
+
+.az-tab-pit:hover {
+  border-color: #fb923c !important;
+  color: #fff7ed !important;
+}
+
+/* Animated Cole Mercer travel pawn on the Region World Map */
+.az-wm-pawn {
+  position: absolute;
+  transform: translate(-50%, -125%);
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  pointer-events: none;
+  transition: left 0.44s cubic-bezier(0.22, 1, 0.36, 1), top 0.44s cubic-bezier(0.22, 1, 0.36, 1);
+  filter: drop-shadow(0 5px 8px rgba(0, 0, 0, 0.85));
+}
+
+.az-wm-pawn img {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2.5px solid #fde047;
+  background: #0b1118;
+  animation: az-pawn-bob 1.8s ease-in-out infinite;
+}
+
+.az-wm-pawn span {
+  margin-top: -3px;
+  padding: 1px 5px;
+  background: #fde047;
+  color: #11151b;
+  font-family: var(--az-display);
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  border-radius: 2px;
+}
+
+@keyframes az-pawn-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-3px); }
+}
+
+.az-dossier-kicker {
+  font-family: var(--az-mono);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.az-dossier-desc {
+  margin: 5px 0 2px;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--az-manila);
+  opacity: 0.9;
+}
+
+.az-pit-mini-squad {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.az-pms-chip {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 7px;
+  background: rgba(8, 12, 18, 0.85);
+  border-left: 3px solid var(--az-brass);
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 11px;
+}
+
+.az-pms-chip > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.az-pms-chip b {
+  font-family: var(--az-display);
+  font-size: 13px;
+  letter-spacing: 0.06em;
+}
+
+.az-pms-xp {
+  height: 3px;
+  width: 100%;
+  margin-top: 3px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.az-pms-xp i {
+  display: block;
+  height: 100%;
+}
+
+.az-strain-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 2px;
+  font-family: var(--az-mono);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #090d12;
+}
+
+.az-lab-av-ico {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 50%;
+}
+
+.az-lab-av-ico svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* ==========================================================================
+   EXACT 7-CONTROL MOBILE LANDSCAPE HUD (RaidHUD 8.0)
+   CRITICAL INVARIANT: Positions & sizes are driven ONLY by inline style from
+   applyHudLayout(). State changes NEVER alter left, top, width, height, or scale!
+   ========================================================================== */
+
+.az-raid-root {
   position: fixed;
   inset: 0;
   z-index: 20;
   pointer-events: none;
-  padding:
-    calc(var(--safe-top) + 8px)
-    calc(var(--safe-right) + 12px)
-    calc(var(--safe-bottom) + 10px)
-    calc(var(--safe-left) + 12px);
-}
-.az-ow-markers {
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
   overflow: hidden;
 }
-.az-ow-marker {
-  position: absolute;
-  transform: translate(-50%, -100%);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 2px 7px;
-  border-radius: 7px;
-  background: rgba(5, 9, 15, 0.66);
-  border: 1px solid var(--mk-c, #f59e0b);
-  white-space: nowrap;
-  box-shadow: 0 0 12px color-mix(in srgb, var(--mk-c, #f59e0b) 35%, transparent);
-}
-.az-ow-marker b {
-  font-size: 9.5px;
-  font-weight: 900;
-  letter-spacing: 0.08em;
-  color: var(--mk-c, #f59e0b);
-}
-.az-ow-marker span {
-  font-size: 8px;
-  color: var(--az-ink-dim);
-  letter-spacing: 0.05em;
-}
-.az-ow-marker.az-mk-hero {
-  border-width: 1.5px;
-}
-.az-ow-top {
-  position: relative;
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
-}
-.az-ow-tl {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.az-ow-zone {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  font-size: 10.5px;
-  font-weight: 900;
-  letter-spacing: 0.1em;
-}
-.az-ow-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #4ade80;
-  box-shadow: 0 0 8px #4ade80;
-}
-.az-ow-res {
-  display: flex;
-  gap: 4px;
-}
-.az-ow-rpill {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 2px 6px;
-  border-radius: 6px;
-  background: rgba(6, 10, 17, 0.72);
-  border: 1px solid var(--az-line);
-  font-size: 10px;
-  font-weight: 800;
-}
-.az-ow-pack {
-  display: flex;
-  gap: 4px;
-}
-.az-ow-hero {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 2px 6px;
-  border-radius: 999px;
-  background: rgba(6, 10, 17, 0.72);
-  border: 1px solid;
-  font-size: 9px;
-  font-weight: 900;
-}
-.az-ow-compass {
-  position: relative;
-  width: min(300px, 42vw);
-  height: 28px;
-  border-radius: 999px;
-  background: rgba(6, 10, 17, 0.72);
-  border: 1px solid var(--az-line-strong);
-  overflow: hidden;
-  flex-shrink: 0;
-}
-.az-ow-compass-track {
-  position: relative;
-  width: 100%;
-  height: 100%;
-}
-.az-ow-compass-tick {
-  position: absolute;
-  left: 50%;
-  top: 0;
-  bottom: 0;
-  width: 1.5px;
-  background: rgba(253, 230, 138, 0.55);
-  transform: translateX(-50%);
-}
-.az-ow-card {
-  position: absolute;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  font-size: 10px;
-  font-weight: 900;
-  color: rgba(226, 232, 240, 0.72);
-}
-.az-ow-pip {
-  position: absolute;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  font-size: 10px;
-  line-height: 0.9;
-  font-weight: 900;
-  text-shadow: 0 1px 3px #000;
-}
-.az-ow-pip i {
-  font-style: normal;
-  font-size: 7px;
-  color: #e2e8f0;
-}
-.az-ow-tr {
-  display: flex;
-  gap: 5px;
-  pointer-events: auto;
-}
-.az-ow-callout {
+
+/* Fixed-slot anchor — exact centre at (left, top) and diameter (width, height) */
+.az-hud-slot {
   position: fixed;
-  top: calc(var(--safe-top) + 48px);
-  left: 50%;
-  transform: translateX(-50%);
-  padding: 5px 14px;
-  border-radius: 999px;
-  background: rgba(6, 10, 17, 0.86);
-  border: 1.5px solid #4ade80;
-  color: #dcfce7;
-  font-size: 11px;
-  font-weight: 900;
-  letter-spacing: 0.1em;
-  white-space: nowrap;
-}
-.az-ow-tone-gold { border-color: #f59e0b; color: #fef3c7; }
-.az-ow-tone-cyan { border-color: #38bdf8; color: #e0f2fe; }
-.az-ow-controls {
-  position: fixed;
-  right: calc(var(--safe-right) + 14px);
-  bottom: calc(var(--safe-bottom) + 14px);
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 8px;
+  transform: translate(-50%, -50%);
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
   pointer-events: auto;
-}
-.az-ow-prompt {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 14px;
-  border-radius: 999px;
-  border: 2px solid #f59e0b;
-  background: rgba(12, 18, 28, 0.9);
-  color: #fef3c7;
-  font-size: 11px;
-  font-weight: 900;
-  letter-spacing: 0.08em;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
   cursor: pointer;
-  box-shadow: 0 0 18px rgba(245, 158, 11, 0.35);
+  z-index: 24;
 }
-.az-ow-prompt.az-hero {
-  border-color: #4ade80;
-  color: #dcfce7;
-  box-shadow: 0 0 18px rgba(74, 222, 128, 0.55);
-}
-.az-ow-prompt.az-locked {
-  border-color: #ef4444;
-  color: #fecaca;
-  opacity: 0.85;
-}
-.az-ow-prompt-key {
-  width: 20px;
-  height: 20px;
-  border-radius: 5px;
-  background: rgba(255, 255, 255, 0.14);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 10px;
-}
-.az-ow-bite {
-  width: 58px;
-  height: 58px;
+
+/* Base circular tactile mobile button (never changes geometry on state!) */
+.az-m-btn {
   border-radius: 50%;
-  border: 2px solid #ef4444;
-  background: rgba(68, 12, 18, 0.85);
-  color: #fecaca;
-  display: inline-flex;
+  border: 2px solid rgba(230, 215, 185, 0.42);
+  background: radial-gradient(circle at 32% 28%, rgba(30, 38, 48, 0.86), rgba(10, 14, 20, 0.92));
+  color: #f8fafc;
+  display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 1px;
+  box-shadow:
+    0 4px 16px rgba(0, 0, 0, 0.58),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  transition: background-color 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease, opacity 0.12s ease;
+}
+
+.az-m-btn:active {
+  filter: brightness(1.18);
+}
+
+.az-m-ico {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.az-m-lbl {
+  font-family: var(--az-display);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  line-height: 1;
+  max-width: 92%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.az-m-ammo {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #e8a427;
+  color: #11151b;
   font-size: 9px;
   font-weight: 900;
-  letter-spacing: 0.08em;
-  cursor: pointer;
-  backdrop-filter: blur(8px);
-  box-shadow: 0 0 16px rgba(239, 68, 68, 0.35);
-}
-.az-ow-pad-row {
-  display: flex;
-  gap: 8px;
-}
-.az-ow-mini {
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  border: 1.5px solid rgba(226, 232, 240, 0.28);
-  background: rgba(10, 16, 26, 0.82);
-  color: #e2e8f0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  cursor: pointer;
-  backdrop-filter: blur(8px);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.38);
+  border: 1.5px solid #0b1017;
+  pointer-events: none;
 }
-.az-ow-mini.az-pad-emerald {
-  border-color: #4ade80;
-  background: rgba(20, 83, 45, 0.65);
-  color: #bbf7d0;
+
+/* Companion A (Cyan Ring) & Companion B (Amber-Orange Ring) with Portrait + Top-Left Badge */
+.az-m-comp {
+  overflow: visible;
+  background: #0c1118;
 }
-.az-ow-mini.az-pad-cyan {
-  border-color: #38bdf8;
-  background: rgba(12, 74, 110, 0.65);
-  color: #bae6fd;
+
+.az-m-comp-a {
+  border: 2.5px solid #38bdf8;
+  box-shadow: 0 0 14px rgba(56, 189, 248, 0.34), 0 4px 14px rgba(0, 0, 0, 0.6);
 }
-.az-ow-modal-bg {
-  position: fixed;
-  inset: 0;
-  z-index: 30;
+
+.az-m-comp-b {
+  border: 2.5px solid #f97316;
+  box-shadow: 0 0 14px rgba(249, 115, 22, 0.34), 0 4px 14px rgba(0, 0, 0, 0.6);
+}
+
+.az-m-portrait {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(4, 8, 14, 0.65);
-  pointer-events: auto;
+  pointer-events: none;
 }
-.az-ow-modal {
-  width: min(560px, 92vw);
-  padding: 10px 12px;
+
+.az-m-portrait svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.az-m-empty {
+  font-family: var(--az-mono);
+  font-size: 14px;
+  font-weight: 800;
+  color: rgba(148, 163, 184, 0.45);
+}
+
+.az-m-empty-slot {
+  opacity: 0.45;
+  border-style: dashed;
+}
+
+.az-m-ko {
+  opacity: 0.48;
+  filter: grayscale(0.9);
+}
+
+.az-m-aiming {
+  box-shadow: 0 0 0 4px rgba(253, 224, 71, 0.72), 0 0 22px rgba(253, 224, 71, 0.55) !important;
+  border-color: #fde047 !important;
+}
+
+.az-m-badge {
+  position: absolute;
+  top: -4px;
+  left: -4px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  font-family: var(--az-display);
+  font-size: 11px;
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid #090d12;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.65);
+  pointer-events: none;
+}
+
+.az-m-badge-a {
+  background: #38bdf8;
+  color: #03131f;
+}
+
+.az-m-badge-b {
+  background: #f97316;
+  color: #1f0a02;
+}
+
+.az-m-state {
+  position: absolute;
+  bottom: -6px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0 5px;
+  border-radius: 2px;
+  background: rgba(9, 13, 19, 0.94);
+  border: 1px solid rgba(230, 215, 185, 0.28);
+  color: #e2e8f0;
+  font-size: 7.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  line-height: 1.3;
+  pointer-events: none;
+}
+
+/* Dynamic Act Context Button color states (geometry NEVER changes!) */
+.az-m-act[data-act-kind='stealth_bite'] {
+  border-color: #4ade80;
+  background: radial-gradient(circle at 35% 28%, rgba(22, 101, 52, 0.92), rgba(7, 36, 18, 0.96));
+  color: #dcfce7;
+  box-shadow: 0 0 18px rgba(74, 222, 128, 0.45), 0 4px 14px rgba(0, 0, 0, 0.6);
+}
+
+.az-m-act[data-act-kind='bite'] {
+  border-color: #f97316;
+  background: radial-gradient(circle at 35% 28%, rgba(124, 45, 18, 0.9), rgba(48, 16, 8, 0.95));
+  color: #ffedd5;
+}
+
+.az-m-act[data-act-kind='shoot'] {
+  border-color: #e8a427;
+  background: radial-gradient(circle at 35% 28%, rgba(113, 63, 18, 0.9), rgba(36, 22, 8, 0.95));
+  color: #fef3c7;
+}
+
+.az-m-act[data-act-kind='interact'] {
+  border-color: #fbbf24;
+  background: radial-gradient(circle at 35% 28%, rgba(120, 53, 15, 0.92), rgba(40, 19, 7, 0.95));
+  color: #fef3c7;
+}
+
+.az-m-act[data-act-kind='detonate'] {
+  border-color: #ef4444;
+  background: radial-gradient(circle at 35% 28%, rgba(153, 27, 27, 0.94), rgba(69, 10, 10, 0.96));
+  color: #fee2e2;
+  box-shadow: 0 0 18px rgba(239, 68, 68, 0.5);
+}
+
+.az-m-act[data-act-kind='plan'] {
+  border-color: #38bdf8;
+  background: radial-gradient(circle at 35% 28%, rgba(12, 74, 110, 0.9), rgba(7, 28, 46, 0.95));
+  color: #e0f2fe;
+}
+
+.az-m-act[data-act-kind='extract'] {
+  border-color: #4ade80;
+  background: radial-gradient(circle at 35% 28%, rgba(21, 128, 61, 0.94), rgba(6, 52, 24, 0.96));
+  color: #ecfdf5;
+  box-shadow: 0 0 18px rgba(74, 222, 128, 0.5);
+}
+
+.az-m-act[data-act-kind='lure'] {
+  border-color: #eab308;
+  background: radial-gradient(circle at 35% 28%, rgba(113, 63, 18, 0.88), rgba(28, 20, 9, 0.94));
+  color: #fef08a;
+}
+
+/* Crouch / Prone Button states */
+.az-m-crouch[data-stance='crouch'] {
+  border-color: #4ade80;
+  background: radial-gradient(circle at 35% 28%, rgba(20, 83, 45, 0.9), rgba(8, 30, 17, 0.94));
+  color: #bbf7d0;
+}
+
+.az-m-crouch[data-stance='prone'] {
+  border-color: #38bdf8;
+  background: radial-gradient(circle at 35% 28%, rgba(12, 74, 110, 0.92), rgba(7, 27, 45, 0.96));
+  color: #bae6fd;
+  box-shadow: 0 0 16px rgba(56, 189, 248, 0.45);
+}
+
+/* Lens / Binoculars Button */
+.az-m-lens[data-lens='on'] {
+  border-color: #fde047;
+  background: radial-gradient(circle at 35% 28%, rgba(146, 64, 14, 0.94), rgba(48, 22, 6, 0.96));
+  color: #fef08a;
+  box-shadow: 0 0 18px rgba(250, 204, 21, 0.5);
+}
+
+/* Pause Button */
+.az-m-pause {
+  border-color: rgba(230, 215, 185, 0.36);
+  background: rgba(12, 16, 23, 0.86);
+}
+
+.az-m-pause.az-paused {
+  border-color: #fde047;
+  color: #fde047;
+}
+
+/* Circular Tactical Minimap Button (Tap opens full Blueprint Map) */
+.az-minimap-btn {
+  border-radius: 50%;
+  border: 2.5px solid rgba(230, 215, 185, 0.44);
+  background: rgba(6, 11, 18, 0.9);
+  overflow: hidden;
+  box-shadow:
+    0 6px 20px rgba(0, 0, 0, 0.65),
+    inset 0 0 12px rgba(56, 189, 248, 0.16);
+}
+
+.az-radar-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  border-radius: 50%;
+}
+
+.az-minimap-ring {
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  border: 1px dashed rgba(232, 164, 39, 0.35);
+  pointer-events: none;
+}
+
+/* Top-left Objective + Slim Vitals Cluster (to the right of Minimap) */
+.az-obj-cluster {
+  position: fixed;
+  z-index: 23;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 4px;
+  max-width: min(300px, 44vw);
+  pointer-events: none;
 }
-.az-ow-modal-hdr {
+
+.az-obj-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 9px 4px 5px;
+  clip-path: var(--az-chamfer-sm);
+  background: rgba(11, 15, 22, 0.82);
+  border-left: 3px solid var(--az-brass);
+  border-top: 1px solid rgba(230, 215, 185, 0.18);
+  border-right: 1px solid rgba(230, 215, 185, 0.18);
+  border-bottom: 1px solid rgba(230, 215, 185, 0.18);
+}
+
+.az-obj-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.az-obj-text {
+  font-family: var(--az-display);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--az-manila);
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.az-hp-slim-bar {
+  width: 100%;
+  min-width: 78px;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.az-hp-slim-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #22c55e, #4ade80);
+  transition: width 0.12s ease;
+}
+
+.az-hp-slim-fill.az-hp-low {
+  background: linear-gradient(90deg, #dc2626, #f87171);
+}
+
+.az-weapon-chip {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 2px;
+  border: 1px solid rgba(232, 164, 39, 0.5);
+  background: rgba(24, 30, 39, 0.9);
+  color: var(--az-lamp);
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.az-weapon-chip.az-ammo-low {
+  border-color: #ef4444;
+  color: #fecaca;
+}
+
+/* Binoculars / Recon Lens Optical Overlay */
+.az-lens-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 18;
+  pointer-events: none;
+  background: radial-gradient(circle at center, transparent 34%, rgba(4, 9, 15, 0.72) 78%, rgba(2, 5, 10, 0.92) 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.az-lens-ring {
+  width: min(58vh, 48vw);
+  height: min(58vh, 48vw);
+  border-radius: 50%;
+  border: 1.5px solid rgba(250, 204, 21, 0.55);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55), inset 0 0 28px rgba(250, 204, 21, 0.1);
+  position: relative;
+}
+
+.az-lens-ring::before,
+.az-lens-ring::after {
+  content: '';
+  position: absolute;
+  background: rgba(250, 204, 21, 0.35);
+}
+
+.az-lens-ring::before {
+  left: 50%;
+  top: 8%;
+  bottom: 8%;
+  width: 1px;
+  transform: translateX(-50%);
+}
+
+.az-lens-ring::after {
+  top: 50%;
+  left: 8%;
+  right: 8%;
+  height: 1px;
+  transform: translateY(-50%);
+}
+
+.az-lens-tag {
+  position: fixed;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 3px 10px;
+  background: rgba(9, 13, 19, 0.88);
+  border: 1px solid rgba(250, 204, 21, 0.55);
+  color: #fde047;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+}
+
+/* Live Hold-to-Aim Companion Order Pill */
+.az-aim-order-pill {
+  position: fixed;
+  top: calc(var(--safe-top) + 12px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 26;
+  padding: 5px 14px;
+  clip-path: var(--az-chamfer-sm);
+  background: rgba(9, 13, 19, 0.94);
+  border: 1.5px solid #fde047;
+  color: #fef08a;
+  font-family: var(--az-display);
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.65);
+}
+
+/* Pause Drawer (compact options under Pause button) */
+.az-pause-drawer {
+  position: fixed;
+  top: calc(var(--safe-top) + 58px);
+  right: calc(var(--safe-right) + 12px);
+  z-index: 35;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px;
+  width: 148px;
+  pointer-events: auto;
+}
+
+.az-pause-drawer .az-btn {
+  width: 100%;
+  min-height: 30px;
+  font-size: 12px;
+}
+
+/* ==========================================================================
+   OPTIONS > MOVE THE BUTTONS — Live Visual Button Customizer
+   ========================================================================== */
+
+.az-btn-ed-root {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  background: rgba(7, 11, 17, 0.88);
+  backdrop-filter: blur(6px);
+  pointer-events: auto;
+  overflow: hidden;
+}
+
+.az-btn-ed-grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(230, 215, 185, 0.08) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(230, 215, 185, 0.08) 1px, transparent 1px);
+  background-size: 10% 10%;
+  pointer-events: none;
+}
+
+.az-btn-ed-item {
+  position: fixed;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: 2px dashed var(--ed-c, #e8a427);
+  background: rgba(15, 22, 32, 0.86);
+  color: #f8fafc;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  cursor: grab;
+  touch-action: none;
+  z-index: 3;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.65);
+}
+
+.az-btn-ed-item:active {
+  cursor: grabbing;
+}
+
+.az-btn-ed-item.az-ed-sel {
+  border-style: solid;
+  border-width: 3px;
+  border-color: #fde047;
+  box-shadow: 0 0 0 4px rgba(253, 224, 71, 0.35), 0 0 22px rgba(253, 224, 71, 0.45);
+  z-index: 5;
+}
+
+.az-btn-ed-bar {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--safe-bottom) + 8px);
+  transform: translateX(-50%);
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  max-width: calc(100vw - 16px);
+  clip-path: var(--az-chamfer-sm);
+  background: rgba(14, 19, 26, 0.96);
+  border: 1px solid rgba(230, 215, 185, 0.34);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.78);
+}
+
+.az-ed-info {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 118px;
+}
+
+.az-ed-tag {
+  font-family: var(--az-display);
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+}
+
+.az-ed-coords {
+  font-size: 9.5px;
+  color: var(--az-manila);
+  white-space: nowrap;
+}
+
+.az-ed-slider-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--az-display);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--az-ink-dim);
+}
+
+.az-ed-slider-wrap input[type='range'] {
+  width: 96px;
+  accent-color: #fde047;
+  cursor: pointer;
+}
+
+.az-ed-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.az-ed-actions .az-btn {
+  min-height: 28px;
+  padding: 0 9px;
+  font-size: 11px;
+}
+
+/* ==========================================================================
+   THE PIT — Turn-Based Zombie Colosseum HUD (Zero Scrollbar Landscape)
+   ========================================================================== */
+
+.az-pit-root {
+  position: fixed;
+  inset: 0;
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding:
+    calc(var(--safe-top) + 6px)
+    calc(var(--safe-right) + 12px)
+    calc(var(--safe-bottom) + 8px)
+    calc(var(--safe-left) + 12px);
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.az-pit-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 12px;
-  font-weight: 900;
-  letter-spacing: 0.12em;
-  color: var(--az-lamp);
+  gap: 10px;
+  pointer-events: auto;
 }
-.az-ow-dest-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 6px;
-}
-.az-ow-dest {
+
+.az-pit-banner {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  padding: 3px 10px;
+  clip-path: var(--az-chamfer-sm);
+  background: rgba(12, 16, 22, 0.88);
+  border-left: 3px solid #f97316;
+  border-top: 1px solid rgba(230, 215, 185, 0.22);
+  border-right: 1px solid rgba(230, 215, 185, 0.22);
+  border-bottom: 1px solid rgba(230, 215, 185, 0.22);
+}
+
+.az-pit-eyebrow {
+  font-family: var(--az-mono);
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: #fb923c;
+}
+
+.az-pit-title {
+  font-size: 16px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  line-height: 1.05;
+  color: #f8fafc;
+}
+
+.az-pit-announcer {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 12px;
+  clip-path: var(--az-chamfer-sm);
+  background: rgba(10, 14, 20, 0.86);
+  border: 1px solid rgba(232, 164, 39, 0.42);
+  color: var(--az-lamp);
+  font-family: var(--az-display);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Tier Selection Panel (compact bottom-anchored so 3D Arena shines above!) */
+.az-pit-select-wrap {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  pointer-events: auto;
+}
+
+.az-pit-tier-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.az-pit-tier {
+  display: flex;
+  flex-direction: column;
   gap: 2px;
   padding: 7px 9px;
-  border-radius: 8px;
-  border: 1px solid var(--az-line-strong);
-  background: rgba(7, 11, 18, 0.85);
-  color: var(--az-ink);
-  cursor: pointer;
   text-align: left;
+  clip-path: var(--az-chamfer-sm);
+  background: rgba(13, 17, 24, 0.92);
+  border: 1.5px solid rgba(230, 215, 185, 0.24);
+  color: #f1f5f9;
+  cursor: pointer;
 }
-.az-ow-dest.az-cleared {
-  border-color: rgba(74, 222, 128, 0.55);
+
+.az-pit-tier.az-on {
+  border-color: #f97316;
+  background: linear-gradient(160deg, rgba(124, 45, 18, 0.62), rgba(15, 19, 26, 0.94));
+  box-shadow: 0 0 18px rgba(249, 115, 22, 0.35);
 }
-.az-ow-dest:disabled {
+
+.az-pit-tier.az-locked {
   opacity: 0.42;
-  cursor: default;
+  cursor: not-allowed;
 }
-.az-ow-dest strong {
-  font-size: 11px;
+
+.az-pt-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 9px;
+  font-weight: 800;
+  color: #fb923c;
+}
+
+.az-pit-tier strong {
+  font-family: var(--az-display);
+  font-size: 14px;
   font-weight: 900;
+  letter-spacing: 0.06em;
 }
-.az-ow-dest span {
+
+.az-pt-foes {
+  font-size: 10px;
+  color: var(--az-manila);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.az-pt-rew {
+  font-size: 9px;
+  color: #4ade80;
+}
+
+.az-pit-select-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 10px;
+  clip-path: var(--az-chamfer-sm);
+  background: rgba(10, 14, 20, 0.9);
+  border: 1px solid rgba(230, 215, 185, 0.2);
+}
+
+.az-pit-type-hint {
+  font-size: 9.5px;
+  color: var(--az-manila);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.az-pit-enter {
+  min-height: 34px !important;
+  padding: 0 18px !important;
+  flex-shrink: 0;
+}
+
+/* Live Fighter Status Plates (Persona / Pokémon angled headers) */
+.az-pit-fighters {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.az-pit-plate {
+  width: min(295px, 43vw);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 9px;
+  clip-path: var(--az-chamfer-sm);
+  background: rgba(11, 15, 22, 0.9);
+  border: 1.5px solid var(--fc, #38bdf8);
+  box-shadow: 4px 5px 0 rgba(0, 0, 0, 0.6);
+}
+
+.az-pf-port {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 2px solid var(--fc, #38bdf8);
+  flex-shrink: 0;
+  background: #080c12;
+}
+
+.az-pf-port svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.az-pf-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.az-pf-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--az-display);
+  font-size: 13px;
+  letter-spacing: 0.06em;
+}
+
+.az-pit-enemy .az-pf-row {
+  justify-content: flex-end;
+}
+
+.az-pf-lv {
+  font-size: 9.5px;
+  color: var(--az-lamp);
+}
+
+.az-pf-type {
+  padding: 0 5px;
+  border-radius: 2px;
+  font-family: var(--az-mono);
+  font-size: 8px;
+  font-weight: 900;
+  color: #080c12;
+}
+
+.az-pf-dots {
+  display: inline-flex;
+  gap: 3px;
+  margin-left: auto;
+}
+
+.az-pit-enemy .az-pf-dots {
+  margin-left: 0;
+  margin-right: auto;
+}
+
+.az-pf-dots i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgba(148, 163, 184, 0.25);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+}
+
+.az-pf-dots i.az-alive {
+  background: #4ade80;
+  border-color: #bbf7d0;
+}
+
+.az-pf-hp {
+  height: 7px;
+  width: 100%;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.az-pf-hp > div {
+  height: 100%;
+  transition: width 0.24s ease;
+}
+
+.az-pf-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
   font-size: 9px;
   color: var(--az-ink-dim);
 }
+
+.az-pit-st {
+  padding: 0 4px;
+  border-radius: 2px;
+  font-size: 8px;
+  font-weight: 900;
+  margin-left: 3px;
+}
+
+.az-st-bleed { background: #991b1b; color: #fecaca; }
+.az-st-brk { background: #9a3412; color: #fed7aa; }
+.az-st-shk { background: #854d0e; color: #fef08a; }
+.az-st-frz { background: #166534; color: #bbf7d0; }
+.az-st-grd { background: #075985; color: #bae6fd; }
+
+/* Dramatic Floating Hit Callout */
+.az-pit-pop {
+  position: fixed;
+  top: 42%;
+  z-index: 28;
+  font-family: var(--az-display);
+  font-size: 30px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-shadow: 3px 3px 0 #000, 0 0 18px currentColor;
+  pointer-events: none;
+  animation: az-pit-pop-anim 0.8s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.az-pop-player { left: 26%; }
+.az-pop-enemy { right: 24%; }
+
+@keyframes az-pit-pop-anim {
+  0% { transform: translateY(10px) scale(0.75); opacity: 0; }
+  25% { transform: translateY(-6px) scale(1.12); opacity: 1; }
+  100% { transform: translateY(-22px) scale(1); opacity: 0.92; }
+}
+
+/* Bottom Turn-Based Command Deck (2x2 Moves + Tactical Action Column) */
+.az-pit-deck {
+  margin-top: auto;
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.az-pit-moves {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.az-pit-move {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  padding: 6px 10px;
+  text-align: left;
+  clip-path: var(--az-chamfer-sm);
+  background: linear-gradient(170deg, rgba(20, 25, 34, 0.94), rgba(11, 14, 20, 0.96));
+  border-left: 4px solid var(--mc, #4ade80);
+  border-top: 1px solid rgba(230, 215, 185, 0.24);
+  border-right: 1px solid rgba(230, 215, 185, 0.24);
+  border-bottom: 1px solid rgba(230, 215, 185, 0.24);
+  color: #f8fafc;
+  cursor: pointer;
+  min-height: 44px;
+  box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.6);
+}
+
+.az-pit-move:hover:not(:disabled) {
+  background: linear-gradient(170deg, rgba(34, 43, 56, 0.96), rgba(16, 21, 29, 0.98));
+  border-color: var(--mc, #4ade80);
+}
+
+.az-pit-move:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.az-mv-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.az-mv-top strong {
+  font-family: var(--az-display);
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+}
+
+.az-mv-eff {
+  padding: 1px 5px;
+  border-radius: 2px;
+  font-family: var(--az-mono);
+  font-size: 8.5px;
+  font-weight: 900;
+}
+
+.az-eff-up { background: #fde047; color: #11151b; }
+.az-eff-dn { background: rgba(148, 163, 184, 0.24); color: #cbd5e1; }
+.az-mv-cd { font-size: 9px; color: #f87171; }
+
+.az-mv-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10px;
+  color: var(--az-manila);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.az-mv-type {
+  font-family: var(--az-mono);
+  font-size: 8.5px;
+  font-weight: 900;
+}
+
+.az-pit-cmds {
+  width: min(176px, 24vw);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.az-pit-cmd {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 4px 10px;
+  clip-path: var(--az-chamfer-sm);
+  background: rgba(15, 20, 28, 0.94);
+  border: 1.5px solid rgba(230, 215, 185, 0.32);
+  color: var(--az-manila);
+  font-family: var(--az-display);
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+
+.az-pit-cmd:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.az-cmd-feed {
+  border-color: rgba(74, 222, 128, 0.55);
+  color: #bbf7d0;
+}
+
+.az-cmd-dom {
+  border-color: #fde047;
+  background: linear-gradient(180deg, #facc15 0%, #ca8a04 100%);
+  color: #11151b;
+  animation: az-bite-pulse 1s ease-in-out infinite;
+}
+
+/* Victory / Defeat Result Stamp Card */
+.az-pit-result-wrap {
+  margin: auto;
+  pointer-events: auto;
+}
+
+.az-pit-result-card {
+  width: min(440px, 90vw);
+  padding: 14px 18px;
+  clip-path: var(--az-chamfer);
+  background: rgba(12, 16, 23, 0.96);
+  border: 2px solid rgba(232, 164, 39, 0.55);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+  text-align: center;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.82);
+}
+
+.az-pit-rew-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #4ade80;
+}
+
+.az-pit-lvlup {
+  padding: 4px 10px;
+  background: rgba(250, 204, 21, 0.16);
+  border: 1px solid #fde047;
+  color: #fef08a;
+  font-family: var(--az-display);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.az-pit-recruit {
+  padding: 4px 10px;
+  background: rgba(74, 222, 128, 0.18);
+  border: 1px solid #4ade80;
+  color: #dcfce7;
+  font-family: var(--az-display);
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+}
+
+.az-pit-res-btns {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  justify-content: center;
+}
+
+/* Topbar responsive fit so ALL Boardroom tabs & resources fit side-by-side with ZERO overlap on 780x360 & 844x390 */
+.az-lair-root {
+  max-width: 100vw;
+  overflow: hidden !important;
+}
+
+.az-lair-topbar {
+  max-width: 100%;
+  overflow: hidden;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 5px !important;
+  padding: 4px 6px !important;
+}
+
+.az-res-strip {
+  display: flex;
+  align-items: center;
+  gap: 3px !important;
+  flex: 0 0 auto !important;
+}
+
+.az-res-pill {
+  padding: 0 5px !important;
+  min-height: 26px !important;
+  font-size: 10px !important;
+  gap: 3px !important;
+  white-space: nowrap;
+}
+
+.az-lair-tabs {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  display: flex !important;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 3px !important;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.az-lair-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.az-lair-tabs .az-tab {
+  flex: 0 0 auto;
+  min-width: 0;
+  padding: 0 6px !important;
+  min-height: 28px !important;
+  font-size: 10.5px !important;
+  gap: 3px !important;
+  letter-spacing: 0.05em !important;
+  white-space: nowrap;
+}
+
+@media (max-width: 860px) {
+  .az-lair-tabs .az-tab {
+    padding: 0 4px !important;
+    font-size: 9px !important;
+    gap: 2.5px !important;
+  }
+  .az-lair-tabs .az-tab svg {
+    width: 10px;
+    height: 10px;
+  }
+  .az-res-strip .az-btn-icon,
+  .az-lair-tabs .az-btn-icon {
+    width: 26px !important;
+    height: 26px !important;
+    min-width: 26px !important;
+    min-height: 26px !important;
+  }
+  .az-res-pill {
+    padding: 0 3.5px !important;
+    font-size: 9px !important;
+    gap: 2px !important;
+  }
+  .az-dossier-desc {
+    font-size: 10px !important;
+    line-height: 1.24 !important;
+    margin: 2px 0 !important;
+  }
+  .az-pit-mini-squad {
+    gap: 3px !important;
+    margin-top: 3px !important;
+  }
+  .az-pms-chip {
+    padding: 2px 6px !important;
+  }
+  .az-pms-chip svg {
+    width: 22px !important;
+    height: 22px !important;
+  }
+}
+
+/* Position Lens tag at bottom-left (100% open) & Button Customizer toolbar at top-center */
+.az-lens-tag {
+  bottom: calc(var(--safe-bottom) + 10px) !important;
+  left: calc(var(--safe-left) + 14px) !important;
+  top: auto !important;
+  transform: none !important;
+}
+
+.az-btn-ed-bar {
+  top: calc(var(--safe-top) + 8px) !important;
+  bottom: auto !important;
+}
+
+.az-pt-head {
+  width: 100%;
+  gap: 8px;
+}
+
+/* Ultra-compact mobile landscape tuning (780x360 & 667x375) */
+@media (max-height: 400px) {
+  .az-pit-move {
+    min-height: 36px;
+    padding: 4px 8px;
+  }
+  .az-mv-top strong {
+    font-size: 12.5px;
+  }
+  .az-mv-sub {
+    font-size: 9px;
+  }
+  .az-pit-tier {
+    padding: 5px 7px;
+  }
+  .az-pit-tier strong {
+    font-size: 12.5px;
+  }
+  .az-pit-plate {
+    padding: 4px 7px;
+  }
+  .az-pf-port {
+    width: 32px;
+    height: 32px;
+  }
+  .az-btn-ed-bar {
+    gap: 6px;
+    padding: 4px 9px;
+  }
+  .az-ed-slider-wrap input[type='range'] {
+    width: 72px;
+  }
+  .az-m-lbl {
+    font-size: 8px;
+  }
+  .az-obj-text {
+    font-size: 11.5px;
+  }
+}
+

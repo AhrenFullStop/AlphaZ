@@ -96,6 +96,7 @@ export class InputController {
   // Explicit stance & action toggles
   private readonly keysDown = new Set<string>();
   private crouchToggled = false;
+  private proneToggled = false;
   private sprintToggled = false;
   private scanKeyHeld = false;
   private scanButtonHeld = false;
@@ -196,6 +197,15 @@ export class InputController {
   public setCrouchToggle(crouching: boolean): void {
     this.crouchToggled = crouching;
     if (crouching) {
+      this.proneToggled = false;
+    }
+    this.refreshStickVisual();
+  }
+
+  public setProneToggle(prone: boolean): void {
+    this.proneToggled = prone;
+    if (prone) {
+      this.crouchToggled = false;
       this.sprintToggled = false;
     }
     this.refreshStickVisual();
@@ -203,9 +213,6 @@ export class InputController {
 
   public setSprintToggle(sprinting: boolean): void {
     this.sprintToggled = sprinting;
-    if (sprinting) {
-      this.crouchToggled = false;
-    }
     this.refreshStickVisual();
   }
 
@@ -229,6 +236,7 @@ export class InputController {
         moveY: 0,
         sprintHeld: false,
         crouchHeld: false,
+        proneHeld: false,
         scanHeld: false,
         cameraDeltaX: 0,
         cameraDeltaY: 0,
@@ -253,16 +261,14 @@ export class InputController {
     if (this.keysDown.has('ArrowLeft') || this.keysDown.has('BracketLeft')) keyCamX -= keyRotSpeed;
     if (this.keysDown.has('ArrowRight') || this.keysDown.has('BracketRight')) keyCamX += keyRotSpeed;
 
+    // Floating stick: push far to run (or crouch-run when crouched — crouch NEVER ends by itself!)
     const useStick = this.joyTouchId !== null;
-    if (useStick && this.joyRawMag >= JOYSTICK_SPRINT_MAG && this.joyMoveY >= JOYSTICK_SPRINT_FWD) {
+    if (useStick && this.joyRawMag >= JOYSTICK_SPRINT_MAG) {
       const now = performance.now();
       if (this.joySprintHoldStart === null) {
         this.joySprintHoldStart = now;
       } else if (!this.joyStickSprint && now - this.joySprintHoldStart >= JOYSTICK_SPRINT_HOLD_MS) {
         this.joyStickSprint = true;
-        if (this.crouchToggled) {
-          this.crouchToggled = false;
-        }
         this.refreshStickVisual();
       }
     } else if (useStick) {
@@ -278,13 +284,10 @@ export class InputController {
     const isMoving = Math.hypot(moveX, moveY) > 0.05;
 
     const shiftHeld = this.keysDown.has('ShiftLeft') || this.keysDown.has('ShiftRight');
-    if (shiftHeld && this.crouchToggled) {
-      this.crouchToggled = false;
-    }
-
     const crouchHeld = this.crouchToggled;
+    const proneHeld = this.proneToggled;
     const sprintHeld =
-      !crouchHeld &&
+      !proneHeld &&
       isMoving &&
       (shiftHeld || this.sprintToggled || (useStick && this.joyStickSprint));
 
@@ -300,6 +303,7 @@ export class InputController {
       moveY,
       sprintHeld,
       crouchHeld,
+      proneHeld,
       scanHeld: this.scanKeyHeld || this.scanButtonHeld,
       cameraDeltaX: outCamX,
       cameraDeltaY: outCamY,

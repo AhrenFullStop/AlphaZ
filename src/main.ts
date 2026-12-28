@@ -4,12 +4,12 @@ import './ui/styles.css';
 import { ALPHA_UPGRADES, ZOMBIE_CLASSES, ZOMBIE_CLASS_ORDER } from './data/classes';
 import { ALL_LEVELS, getLevelById } from './data/levels';
 import { LevelSession, type MissionResultPayload } from './engine/LevelSession';
-import { OverworldSession } from './engine/OverworldSession';
+import { ColosseumSession } from './engine/ColosseumSession';
 import { CoopManager } from './net/CoopManager';
 import { preloadCharacterModels } from './render/gltfRig';
 import { sound } from './render/audio';
 import { LairDioramaScene } from './render/lairScene';
-import { saveStore } from './state/saveStore';
+import { DEFAULT_HUD_LAYOUT, saveStore } from './state/saveStore';
 import { OPENING_STORY_BEATS } from './data/dialogue';
 import type {
   AppScreen,
@@ -24,11 +24,12 @@ import type {
   ZombieClass,
 } from './types';
 import { BlueprintHUD } from './ui/BlueprintHUD';
+import { ButtonCustomizerUI } from './ui/ButtonCustomizerUI';
+import { ColosseumHUD } from './ui/ColosseumHUD';
 import { CoopLobbyUI } from './ui/CoopLobbyUI';
 import { DebriefUI } from './ui/DebriefUI';
 import { LairHubUI } from './ui/LairHubUI';
 import { MainMenuUI } from './ui/MainMenuUI';
-import { OverworldHUD } from './ui/OverworldHUD';
 import { RaidHUD } from './ui/RaidHUD';
 import { InputController } from './ui/TouchControls';
 import { StoryUI, preloadStoryArt } from './ui/StoryUI';
@@ -118,11 +119,12 @@ const ZERO_SQUAD: HordeCounts = { normie: 0, crawler: 0, skittish: 0, brute: 0, 
 let currentScreen: AppScreen = 'main_menu';
 let currentLairTab: LairTab = 'war_table';
 let activeSession: LevelSession | null = null;
-let activeOverworld: OverworldSession | null = null;
+let activeColosseum: ColosseumSession | null = null;
 let activeLevel: LevelDef | null = null;
 let lastDeployedSquad: HordeCounts = { ...ZERO_SQUAD };
 let lastPhase: MissionPhase | null = null;
 let lastHudCrouch: boolean | null = null;
+let lastHudProne: boolean | null = null;
 let activeCoopRaid = false;
 
 // Input Controller (mounted first so HUD buttons always sit cleanly above the touch layer)
@@ -221,7 +223,49 @@ function openCoopLobby(prefillCode?: string): void {
   coopLobbyUI.show(saveStore.getState(), ALL_LEVELS, coopManager.getLobbyState(), prefillCode);
 }
 
+function openButtonCustomizer(): void {
+  const layout = saveStore.getState().settings.hudLayout ?? DEFAULT_HUD_LAYOUT;
+  buttonCustomizerUI.show(layout);
+}
+
 // UI Modules
+const buttonCustomizerUI = new ButtonCustomizerUI(uiLayer, {
+  onSave: (layout) => {
+    sound.playVictory();
+    saveStore.updateHudLayout(layout);
+    raidHUD.applyHudLayout(layout);
+    buttonCustomizerUI.hide();
+  },
+  onClose: () => {
+    sound.playClick();
+    buttonCustomizerUI.hide();
+  },
+});
+
+const colosseumHUD = new ColosseumHUD(uiLayer, {
+  onSelectTier: (tierIdx) => {
+    activeColosseum?.selectTier(tierIdx);
+  },
+  onStartBout: () => {
+    activeColosseum?.startBout();
+  },
+  onUseMove: (moveId) => {
+    activeColosseum?.useMove(moveId);
+  },
+  onSwap: () => {
+    activeColosseum?.swapFighter();
+  },
+  onFeed: () => {
+    activeColosseum?.feedActiveFighter();
+  },
+  onDominate: () => {
+    activeColosseum?.dominateEnemy();
+  },
+  onExit: () => {
+    activeColosseum?.exitArena();
+  },
+});
+
 const mainMenuUI = new MainMenuUI(uiLayer, {
   onContinue: () => {
     sound.playClick();
@@ -252,6 +296,10 @@ const mainMenuUI = new MainMenuUI(uiLayer, {
   onOpenCoop: () => {
     sound.playClick();
     openCoopLobby();
+  },
+  onOpenButtonCustomizer: () => {
+    sound.playClick();
+    openButtonCustomizer();
   },
 });
 
@@ -353,9 +401,17 @@ const lairHubUI = new LairHubUI(uiLayer, {
   onOrbitHero: (dx) => {
     lairScene.orbitHeroShowcase(dx);
   },
-  onEnterOverworld: () => {
+  onEnterColosseum: () => {
+    sound.playGateUnlock();
+    enterColosseum();
+  },
+  onMoveWorldNode: (nodeId) => {
     sound.playClick();
-    enterOverworld();
+    saveStore.setWorldMapNodeId(nodeId);
+  },
+  onOpenButtonCustomizer: () => {
+    sound.playClick();
+    openButtonCustomizer();
   },
   onPickGarageCanvas: (ndcX, ndcY) => {
     const st = lairScene.pickGarageStation(ndcX, ndcY);
@@ -364,33 +420,11 @@ const lairHubUI = new LairHubUI(uiLayer, {
     else if (st === 'workbench') {
       const f = saveStore.getState().unlockedFeatures;
       if (f.lairHub || f.mutagenBench) lairHubUI.setTab('mutagen_bench');
-    } else if (st === 'exit_valley') {
+    } else if (st === 'colosseum') {
       sound.playGateUnlock();
-      enterOverworld();
+      enterColosseum();
     }
   },
-});
-
-const overworldHUD = new OverworldHUD(uiLayer, {
-  onInteract: () => activeOverworld?.actionInteract(),
-  onBite: () => activeOverworld?.actionBite(),
-  onToggleCrouch: () => activeOverworld?.toggleCrouch(),
-  onToggleSprint: () => activeOverworld?.toggleSprint(),
-  onJump: () => activeOverworld?.actionJump(),
-  onEnterGarage: () => {
-    sound.playGateUnlock();
-    enterLairHub('garage');
-  },
-  onOpenCoop: () => {
-    sound.playClick();
-    openCoopLobby();
-  },
-  onBackToMenu: () => {
-    sound.playClick();
-    enterMainMenu();
-  },
-  onFastTravel: (destId) => activeOverworld?.fastTravelTo(destId),
-  onCloseSignpost: () => activeOverworld?.closeSignpost(),
 });
 
 const blueprintHUD = new BlueprintHUD(uiLayer, {
@@ -429,124 +463,93 @@ const blueprintHUD = new BlueprintHUD(uiLayer, {
 
 const storyUI = new StoryUI(uiLayer);
 
-const raidHUD = new RaidHUD(uiLayer, {
-  onOpenBlueprint: () => {
-    sound.playClick();
-    activeSession?.openBlueprint();
+const raidHUD = new RaidHUD(
+  uiLayer,
+  {
+    onOpenBlueprint: () => {
+      sound.playClick();
+      activeSession?.openBlueprint();
+    },
+    onTogglePause: () => {
+      sound.playClick();
+      activeSession?.toggleTacticalPause();
+    },
+    onContextAct: () => {
+      activeSession?.actionContextAct();
+    },
+    onToggleCrouch: () => {
+      sound.playClick();
+      activeSession?.toggleCrouch();
+    },
+    onSetProne: (prone) => {
+      sound.playClick();
+      activeSession?.setProne(prone);
+    },
+    onToggleLens: () => {
+      sound.playScan();
+      activeSession?.toggleLens();
+    },
+    onCompanionHoldStart: (slot) => {
+      activeSession?.beginCompanionAim(slot);
+    },
+    onCompanionRelease: (slot, wasHold) => {
+      const hud = activeSession?.getHUDState();
+      const already = slot === 'A' ? Boolean(hud?.goAFired) : Boolean(hud?.goBFired);
+      activeSession?.commitCompanionOrder(slot, wasHold);
+      if (activeCoopRaid && !already) {
+        coopManager.sendAction(slot === 'A' ? 'go_a' : 'go_b', '', 0, 0, 0);
+      }
+    },
+    onOpenButtonCustomizer: () => {
+      sound.playClick();
+      openButtonCustomizer();
+    },
+    onSwapWeapon: () => {
+      sound.playClick();
+      activeSession?.swapWeapon();
+    },
+    onSkipCinematic: () => {
+      activeSession?.skipCinematic();
+    },
+    onRetryBlueprint: () => {
+      sound.playClick();
+      activeSession?.retryFromBlueprint();
+    },
+    onRetryScout: () => {
+      sound.playClick();
+      activeSession?.retryFromScout();
+    },
+    onRetreatToLair: () => {
+      sound.playClick();
+      if (activeCoopRaid) coopManager.endDuoRaid();
+      activeSession?.retreatToLair();
+    },
+    onOpenWorldMap: () => {
+      sound.playClick();
+      activeSession?.finishCapturedOutpost();
+    },
+    onSetPauseSlot: (slot) => {
+      activeSession?.setPauseRouteSlot(slot);
+    },
+    onCycleVoiceMode: () => {
+      sound.playClick();
+      coopManager.cycleVoiceMode();
+      if (activeSession && activeCoopRaid) {
+        activeSession.setCoopHUDInfo(coopManager.getHUDInfo());
+      }
+    },
+    onPttChange: (active) => {
+      coopManager.setPttActive(active);
+      if (activeSession && activeCoopRaid) {
+        activeSession.setCoopHUDInfo(coopManager.getHUDInfo());
+      }
+    },
+    onCoopPing: (kind) => {
+      activeSession?.triggerLocalPing(kind);
+    },
   },
-  onTogglePause: () => {
-    sound.playClick();
-    activeSession?.toggleTacticalPause();
-  },
-  onScanStart: () => {
-    inputController.setScanHeld(true);
-    activeSession?.setScanHeld(true);
-  },
-  onScanEnd: () => {
-    inputController.setScanHeld(false);
-    activeSession?.setScanHeld(false);
-  },
-  onLure: () => {
-    activeSession?.actionLure();
-  },
-  onInteract: () => {
-    activeSession?.actionInteract();
-  },
-  onDetonateC4: () => {
-    activeSession?.detonateC4();
-  },
-  onToggleSprint: () => {
-    activeSession?.toggleSprint();
-  },
-  onJump: () => {
-    activeSession?.actionJump();
-  },
-  onToggleAim: () => {
-    activeSession?.toggleAim();
-  },
-  onOpenWorldMap: () => {
-    sound.playClick();
-    activeSession?.finishCapturedOutpost();
-  },
-  onBite: () => {
-    activeSession?.actionBite();
-  },
-  onShoot: () => {
-    activeSession?.actionShoot();
-  },
-  onSwapWeapon: () => {
-    sound.playClick();
-    activeSession?.swapWeapon();
-  },
-  onGoA: () => {
-    const already = Boolean(activeSession?.getHUDState().goAFired);
-    activeSession?.triggerGoA();
-    if (activeCoopRaid && !already) coopManager.sendAction('go_a', '', 0, 0, 0);
-  },
-  onGoAStart: () => {
-    const already = Boolean(activeSession?.getHUDState().goAFired);
-    activeSession?.beginGoCrane('A');
-    if (activeCoopRaid && !already) coopManager.sendAction('go_a', '', 0, 0, 0);
-  },
-  onGoAEnd: () => {
-    activeSession?.endGoCrane();
-  },
-  onGoB: () => {
-    const already = Boolean(activeSession?.getHUDState().goBFired);
-    activeSession?.triggerGoB();
-    if (activeCoopRaid && !already) coopManager.sendAction('go_b', '', 0, 0, 0);
-  },
-  onGoBStart: () => {
-    const already = Boolean(activeSession?.getHUDState().goBFired);
-    activeSession?.beginGoCrane('B');
-    if (activeCoopRaid && !already) coopManager.sendAction('go_b', '', 0, 0, 0);
-  },
-  onGoBEnd: () => {
-    activeSession?.endGoCrane();
-  },
-  onSetPauseSlot: (slot) => {
-    activeSession?.setPauseRouteSlot(slot);
-  },
-  onToggleCrouch: () => {
-    sound.playClick();
-    activeSession?.toggleCrouch();
-  },
-  onSkipCinematic: () => {
-    activeSession?.skipCinematic();
-  },
-  onRetryBlueprint: () => {
-    sound.playClick();
-    activeSession?.retryFromBlueprint();
-  },
-  onRetryScout: () => {
-    sound.playClick();
-    activeSession?.retryFromScout();
-  },
-  onRetreatToLair: () => {
-    sound.playClick();
-    if (activeCoopRaid) coopManager.endDuoRaid();
-    activeSession?.retreatToLair();
-  },
-  onLookDelta: (dx, dy) => {
-    inputController.feedExternalLookDelta(dx, dy);
-  },
-  onCycleVoiceMode: () => {
-    sound.playClick();
-    coopManager.cycleVoiceMode();
-    if (activeSession && activeCoopRaid) {
-      activeSession.setCoopHUDInfo(coopManager.getHUDInfo());
-    }
-  },
-  onPttChange: (active) => {
-    coopManager.setPttActive(active);
-    if (activeSession && activeCoopRaid) {
-      activeSession.setCoopHUDInfo(coopManager.getHUDInfo());
-    }
-  },
-  onCoopPing: (kind) => {
-    activeSession?.triggerLocalPing(kind);
-  },
-});
+  initialSave.settings.hudLayout ?? DEFAULT_HUD_LAYOUT
+);
 
 const debriefUI = new DebriefUI(uiLayer, {
   onReturnToLair: () => {
@@ -596,28 +599,11 @@ inputController.setBlueprintCallbacks({
   },
 });
 
+// Track keyboard hold duration for 1/2 companion orders
+const keyHoldStart: Record<'A' | 'B', number> = { A: 0, B: 0 };
+
 // Wire desktop keyboard action shortcuts
 inputController.onKeyAction((action) => {
-  if (currentScreen === 'overworld' && activeOverworld) {
-    switch (action) {
-      case 'interact':
-        activeOverworld.actionInteract();
-        break;
-      case 'bite':
-        activeOverworld.actionBite();
-        break;
-      case 'crouch_toggle':
-        activeOverworld.toggleCrouch();
-        break;
-      case 'jump':
-        activeOverworld.actionJump();
-        break;
-      case 'menu':
-        enterLairHub('garage');
-        break;
-    }
-    return;
-  }
   if (currentScreen !== 'mission' || !activeSession) return;
   const hud = activeSession.getHUDState();
 
@@ -629,9 +615,10 @@ inputController.onKeyAction((action) => {
       break;
     case 'map':
       if (hud.phase === 'captured') activeSession.finishCapturedOutpost();
+      else if (hud.phase === 'scout' || hud.phase === 'raid') activeSession.openBlueprint();
       break;
     case 'pause':
-      if (hud.phase === 'raid' || hud.phase === 'tactical_pause') {
+      if (hud.phase === 'raid' || hud.phase === 'tactical_pause' || hud.phase === 'scout') {
         activeSession.toggleTacticalPause();
       } else if (hud.phase === 'go_cinematic') {
         activeSession.skipCinematic();
@@ -641,39 +628,47 @@ inputController.onKeyAction((action) => {
       activeSession.actionJump();
       break;
     case 'aim_toggle':
-      activeSession.toggleAim();
+      activeSession.toggleLens();
       break;
     case 'crouch_toggle':
       activeSession.toggleCrouch();
       break;
     case 'go_a':
-      if (hud.phase === 'raid' || hud.phase === 'tactical_pause' || hud.phase === 'go_cinematic') {
-        const already = Boolean(hud.goAFired);
-        activeSession.beginGoCrane('A');
-        if (activeCoopRaid && !already) coopManager.sendAction('go_a', '', 0, 0, 0);
+      if (!keyHoldStart.A) {
+        keyHoldStart.A = performance.now();
+        activeSession.beginCompanionAim('A');
       }
       break;
-    case 'go_a_up':
-      activeSession.endGoCrane();
+    case 'go_a_up': {
+      const held = keyHoldStart.A > 0 && performance.now() - keyHoldStart.A >= 240;
+      keyHoldStart.A = 0;
+      const already = Boolean(hud.goAFired);
+      activeSession.commitCompanionOrder('A', held);
+      if (activeCoopRaid && !already) coopManager.sendAction('go_a', '', 0, 0, 0);
       break;
+    }
     case 'go_b':
-      if (hud.phase === 'raid' || hud.phase === 'tactical_pause' || hud.phase === 'go_cinematic') {
-        const already = Boolean(hud.goBFired);
-        activeSession.beginGoCrane('B');
-        if (activeCoopRaid && !already) coopManager.sendAction('go_b', '', 0, 0, 0);
+      if (!keyHoldStart.B) {
+        keyHoldStart.B = performance.now();
+        activeSession.beginCompanionAim('B');
       }
       break;
-    case 'go_b_up':
-      activeSession.endGoCrane();
+    case 'go_b_up': {
+      const held = keyHoldStart.B > 0 && performance.now() - keyHoldStart.B >= 240;
+      keyHoldStart.B = 0;
+      const already = Boolean(hud.goBFired);
+      activeSession.commitCompanionOrder('B', held);
+      if (activeCoopRaid && !already) coopManager.sendAction('go_b', '', 0, 0, 0);
       break;
+    }
     case 'bite':
       activeSession.actionBite();
       break;
     case 'primary_attack':
-      activeSession.actionPrimaryAttack();
+      activeSession.actionContextAct();
       break;
     case 'interact':
-      activeSession.actionInteract();
+      activeSession.actionContextAct();
       break;
     case 'detonate_c4':
       activeSession.detonateC4();
@@ -702,9 +697,6 @@ saveStore.subscribe((save) => {
   if (currentScreen === 'lair_hub') {
     lairHubUI.refresh(save);
   }
-  if (currentScreen === 'overworld') {
-    activeOverworld?.syncSave(save);
-  }
   if (coopLobbyUI.isVisible()) {
     coopLobbyUI.update(save, coopManager.getLobbyState());
   }
@@ -717,12 +709,13 @@ function disposeActiveSession(): void {
   }
   lastPhase = null;
   lastHudCrouch = null;
+  lastHudProne = null;
 }
 
-function disposeActiveOverworld(): void {
-  if (activeOverworld) {
-    activeOverworld.dispose();
-    activeOverworld = null;
+function disposeActiveColosseum(): void {
+  if (activeColosseum) {
+    activeColosseum.dispose();
+    activeColosseum = null;
   }
 }
 
@@ -730,16 +723,17 @@ function hideAllUI(): void {
   storyUI.hide();
   mainMenuUI.hide();
   lairHubUI.hide();
-  overworldHUD.hide();
+  colosseumHUD.hide();
   raidHUD.hide();
   blueprintHUD.hide();
   debriefUI.hide();
   coopLobbyUI.hide();
+  buttonCustomizerUI.hide();
 }
 
 function enterMainMenu(): void {
   disposeActiveSession();
-  disposeActiveOverworld();
+  disposeActiveColosseum();
   hideAllUI();
   currentScreen = 'main_menu';
   inputController.setActive(false);
@@ -751,50 +745,33 @@ function enterMainMenu(): void {
   mainMenuUI.show(save, ALL_LEVELS);
 }
 
-function enterOverworld(spawnOverride?: { x: number; z: number }): void {
+function enterColosseum(): void {
   disposeActiveSession();
-  disposeActiveOverworld();
+  disposeActiveColosseum();
   hideAllUI();
-  currentScreen = 'overworld';
-  sound.setTensionLevel(0);
+  currentScreen = 'colosseum';
+  inputController.setActive(false);
+  inputController.setBlueprintMode(false);
+  sound.setRainAmbience(false);
+  saveStore.setWorldMapNodeId('the_pit');
 
   const save = saveStore.getState();
-  activeOverworld = new OverworldSession(
-    save,
-    {
-      onHUDUpdate: (hud) => {
-        if (currentScreen === 'overworld') overworldHUD.update(hud);
-      },
-      onEnterGarage: () => {
-        enterLairHub('garage');
-      },
-      onEnterStronghold: (levelId) => {
-        const lvl = getLevelById(levelId);
-        if (!lvl) return;
-        const st = saveStore.getState();
-        const sq: HordeCounts = { ...ZERO_SQUAD };
-        if (!lvl.forceSoloStart) {
-          for (const cls of st.selectedHeroes.slice(0, 2)) {
-            if (st.heroes[cls]?.unlocked) sq[cls] = 1;
-          }
-        }
-        activeCoopRaid = false;
-        startMission(lvl, sq);
-      },
+  colosseumHUD.show();
+  activeColosseum = new ColosseumSession(save, {
+    onHUDUpdate: (hud) => {
+      if (currentScreen === 'colosseum') colosseumHUD.update(hud);
     },
-    spawnOverride
-  );
-  activeOverworld.resize(window.innerWidth, window.innerHeight);
-  activeOverworld.warmUp(renderer);
-  inputController.setActive(true);
-  inputController.setBlueprintMode(false);
-  overworldHUD.show();
-  overworldHUD.update(activeOverworld.getHUDState());
+    onExitToWorldMap: () => {
+      enterLairHub('war_table');
+    },
+  });
+  activeColosseum.resize(window.innerWidth, window.innerHeight);
+  colosseumHUD.update(activeColosseum.getHUDState());
 }
 
 function enterLairHub(tab: LairTab = 'war_table', preselectLevelId?: string): void {
   disposeActiveSession();
-  disposeActiveOverworld();
+  disposeActiveColosseum();
   hideAllUI();
   currentScreen = 'lair_hub';
   currentLairTab = tab;
@@ -813,7 +790,7 @@ function enterLairHub(tab: LairTab = 'war_table', preselectLevelId?: string): vo
 
 const FIRST_MISSION_ID = 'r0_escape_pen';
 
-/** Progressive flow: story intro → solo Block B Escape → Lair once earned. */
+/** Progressive flow: story intro → solo Block B Escape → Boardroom Route World Map once earned. */
 function continueCampaign(): void {
   const save = saveStore.getState();
   if (!save.introSeen) {
@@ -827,7 +804,7 @@ function continueCampaign(): void {
     launchFirstMission();
     return;
   }
-  enterOverworld();
+  enterLairHub('war_table');
 }
 
 function launchFirstMission(): void {
@@ -841,7 +818,7 @@ function playStoryThen(beats: LevelDef['introBeats'], onDone: () => void): void 
     return;
   }
   disposeActiveSession();
-  disposeActiveOverworld();
+  disposeActiveColosseum();
   hideAllUI();
   currentScreen = 'story_intro';
   inputController.setActive(false);
@@ -858,6 +835,11 @@ function handleMissionHUDUpdate(hud: MissionHUDState): void {
   if (hud.isCrouching !== lastHudCrouch) {
     lastHudCrouch = hud.isCrouching;
     inputController.setCrouchToggle(hud.isCrouching);
+  }
+  const prone = Boolean(hud.isProne);
+  if (prone !== lastHudProne) {
+    lastHudProne = prone;
+    inputController.setProneToggle(prone);
   }
 
   if (hud.phase !== lastPhase) {
@@ -894,7 +876,7 @@ function handleMissionComplete(result: MissionResultPayload): void {
   }
 
   disposeActiveSession();
-  disposeActiveOverworld();
+  disposeActiveColosseum();
   hideAllUI();
   currentScreen = 'debrief';
   inputController.setActive(false);
@@ -936,7 +918,7 @@ function startMission(
     return;
   }
   disposeActiveSession();
-  disposeActiveOverworld();
+  disposeActiveColosseum();
   hideAllUI();
 
   activeLevel = level;
@@ -944,6 +926,9 @@ function startMission(
   currentScreen = 'mission';
 
   const save = saveStore.getState();
+  saveStore.setWorldMapNodeId(level.id);
+  raidHUD.applyHudLayout(save.settings.hudLayout ?? DEFAULT_HUD_LAYOUT);
+
   activeSession = new LevelSession(level, squad, save, {
     onHUDUpdate: handleMissionHUDUpdate,
     onMissionComplete: handleMissionComplete,
@@ -986,7 +971,7 @@ function handleResize(): void {
   renderer.setSize(w, h, false);
   lairScene.resize(w, h);
   activeSession?.resize(w, h);
-  activeOverworld?.resize(w, h);
+  activeColosseum?.resize(w, h);
 }
 window.addEventListener('resize', handleResize);
 handleResize();
@@ -1005,9 +990,11 @@ if (typeof window !== 'undefined' && window.location.search.includes('qa=1')) {
     saveStore,
     coopManager,
     openCoopLobby,
+    openButtonCustomizer,
     enterLairHub,
-    enterOverworld,
-    getOverworld: () => activeOverworld,
+    enterColosseum,
+    getColosseum: () => activeColosseum,
+    raidHUD,
     lairScene,
     startMission,
     getLevelById,
@@ -1080,10 +1067,9 @@ function tick(now: number): void {
     const input = inputController.getInputState();
     activeSession.update(dt, input);
     activeSession.render(renderer);
-  } else if (currentScreen === 'overworld' && activeOverworld) {
-    const input = inputController.getInputState();
-    activeOverworld.update(dt, input);
-    activeOverworld.render(renderer);
+  } else if (currentScreen === 'colosseum' && activeColosseum) {
+    activeColosseum.update(dt);
+    activeColosseum.render(renderer);
   } else if (currentScreen === 'story_intro') {
     // Pause background 3D rendering behind opaque full-screen story cutscenes
   } else {

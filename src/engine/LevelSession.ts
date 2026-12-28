@@ -139,6 +139,7 @@ interface ObstacleRuntime {
   sweepSpeed: number;
   sweepCenter: number;
   towerDeckY: number;
+  scanned?: boolean;
 }
 
 interface PlantedC4 {
@@ -219,7 +220,7 @@ interface ZombieEntity {
   hunger: number;
   mood: HeroMood;
   ravenousUnlocked: boolean;
-  level: 1 | 2 | 3;
+  level: 1 | 2 | 3 | 4 | 5;
   alive: boolean;
   active: boolean;
   orderTarget: THREE.Vector3 | null;
@@ -439,57 +440,57 @@ function getArchetypeStats(archetype: HumanArchetype): {
       };
     case 'shotgunner':
       return {
-        hp: 95,
-        speed: 2.15,
-        damage: 20,
-        fireRange: 9.0,
-        fireInterval: 1.45,
+        hp: 105,
+        speed: 2.25,
+        damage: 34,
+        fireRange: 9.8,
+        fireInterval: 1.15,
         defaultName: 'Shotgunner',
       };
     case 'sniper':
       return {
-        hp: 55,
-        speed: 2.0,
-        damage: 24,
-        fireRange: 21.0,
-        fireInterval: 1.85,
+        hp: 60,
+        speed: 2.05,
+        damage: 36,
+        fireRange: 22.0,
+        fireInterval: 1.45,
         defaultName: 'Sniper',
       };
     case 'pyro':
       return {
-        hp: 85,
-        speed: 2.2,
-        damage: 16,
-        fireRange: 6.4,
-        fireInterval: 0.95,
+        hp: 95,
+        speed: 2.3,
+        damage: 24,
+        fireRange: 6.8,
+        fireInterval: 0.78,
         defaultName: 'Pyro Tech',
       };
     case 'nemesis_dale':
       return {
-        hp: 125,
-        speed: 2.5,
-        damage: 16,
-        fireRange: 11.0,
-        fireInterval: 1.15,
+        hp: 145,
+        speed: 2.6,
+        damage: 24,
+        fireRange: 12.0,
+        fireInterval: 0.92,
         defaultName: 'Capt. Dale Vance',
       };
     case 'nemesis_mara':
       return {
-        hp: 170,
-        speed: 2.7,
-        damage: 18,
-        fireRange: 13.0,
-        fireInterval: 0.95,
+        hp: 195,
+        speed: 2.8,
+        damage: 28,
+        fireRange: 13.5,
+        fireInterval: 0.80,
         defaultName: 'Maj. Mara Kess',
       };
     case 'guard':
     default:
       return {
-        hp: 55,
-        speed: 2.35,
-        damage: 11,
-        fireRange: 11.0,
-        fireInterval: 1.05,
+        hp: 65,
+        speed: 2.45,
+        damage: 18,
+        fireRange: 12.0,
+        fireInterval: 0.82,
         defaultName: 'Guard',
       };
   }
@@ -573,8 +574,16 @@ export class LevelSession {
 
   // Movement posture state (NEVER fought by joystick!)
   private crouchToggle = true;
+  private proneToggle = false;
   private sprintToggle = false;
   private isCrouching = true;
+  private isProne = false;
+  private isLensActive = false;
+  private aimOrderSlot: 'A' | 'B' | null = null;
+  private aimOrderLabel = '';
+  private aimOrderPos: THREE.Vector3 | null = null;
+  private aimOrderHumanId: string | null = null;
+  private aimOrderObstacleId: string | null = null;
   private isSprinting = false;
   private lastMoveMag = 0;
   private diveTimer = 0;
@@ -1217,8 +1226,17 @@ export class LevelSession {
     this.insideBuildingLabel = null;
     this.hitstopTimer = 0;
     this.crouchToggle = false;
+    this.proneToggle = false;
     this.sprintToggle = false;
     this.isCrouching = false;
+    this.isProne = false;
+    this.isLensActive = false;
+    this.aimOrderSlot = null;
+    this.aimOrderLabel = '';
+    this.aimOrderPos = null;
+    this.aimOrderHumanId = null;
+    this.aimOrderObstacleId = null;
+    this.cameraRig.setLensMode(false);
     this.isSprinting = false;
     this.diveTimer = 0;
     for (const line of this.sniperLasers.values()) {
@@ -1778,11 +1796,16 @@ export class LevelSession {
   // =========================================================================
 
   public openBlueprint(): void {
+    if (this.phase === 'raid' || this.phase === 'tactical_pause') {
+      this.toggleTacticalPause();
+      return;
+    }
     if (this.phase !== 'scout') return;
-    if (!this.save.unlockedFeatures.blueprintDrops && this.totalDeployedAtStart === 0) return;
     sound.playClick();
     this.phase = 'blueprint';
     this.scanHeld = false;
+    this.isLensActive = false;
+    this.cameraRig.setLensMode(false);
     this.clearObstacleHighlights();
     this.fogOfWar.setVisible(true);
     if (this.blueprintGridMesh) this.blueprintGridMesh.visible = true;
@@ -2614,6 +2637,298 @@ export class LevelSession {
     this.cameraRig.endHeroCraneWatch();
   }
 
+  /**
+   * Hold A / B -> Look at a guard, alarm, lamp, vent, or ground spot -> Release to give a new live order!
+   */
+  public beginCompanionAim(slot: 'A' | 'B'): void {
+    if (this.phase !== 'raid' && this.phase !== 'scout' && this.phase !== 'tactical_pause') return;
+    if (this.phase === 'scout' && this.zombies.length === 0 && this.totalDeployedAtStart > 0) {
+      // Auto-deploy staged pack so holding A/B even from Scout works seamlessly!
+      this.autoPlan();
+      this.executeHeist();
+    }
+    this.aimOrderSlot = slot;
+    this.updateAimOrderTarget();
+    sound.playClick();
+    this.emitHUD();
+  }
+
+  /**
+   * Called on release of A or B:
+   * - Tap (`wasHold === false`): sends companion to its planned target (or launches if staged).
+   * - Hold (`wasHold === true`): sends companion straight to whatever Cole is looking at!
+   */
+  public commitCompanionOrder(slot: 'A' | 'B', wasHold: boolean): void {
+    const targetPos = this.aimOrderPos?.clone() ?? null;
+    const targetHumanId = this.aimOrderHumanId;
+    const targetObsId = this.aimOrderObstacleId;
+    const targetLabel = this.aimOrderLabel || 'WAYPOINT';
+    this.aimOrderSlot = null;
+    this.aimOrderLabel = '';
+    this.aimOrderPos = null;
+    this.aimOrderHumanId = null;
+    this.aimOrderObstacleId = null;
+
+    if (this.phase === 'scout' && this.zombies.length === 0 && this.totalDeployedAtStart > 0) {
+      this.autoPlan();
+      this.executeHeist();
+    }
+
+    if (!wasHold) {
+      // Short tap: launch staged companion to its planned objective (or re-commit active companion)
+      const alreadyFired = slot === 'A' ? this.goAFired : this.goBFired;
+      if (!alreadyFired) {
+        this.releaseGoCodeSquad(slot);
+      } else {
+        const z = this.zombies.find((item) => item.alive && item.goCode === slot);
+        if (z) {
+          sound.playHeroCall(z.zClass);
+          z.fleeTimer = 0;
+          z.frenzyTimer = Math.max(z.frenzyTimer, 2.0);
+          this.pushCallout(`${z.callsign} [${slot}] ADVANCING`, 'cyan', 1.6);
+        }
+      }
+      this.emitHUD();
+      return;
+    }
+
+    // Release after Hold: direct companion to live looked-at target!
+    if (slot === 'A') this.goAFired = true;
+    else this.goBFired = true;
+
+    let assigned = 0;
+    let callsign: string = slot;
+    for (const z of this.zombies) {
+      if (!z.alive || z.goCode !== slot) continue;
+      if (!z.active) {
+        z.active = true;
+        z.rig.group.visible = true;
+      }
+      if (targetPos) {
+        z.orderTarget = targetPos.clone();
+        z.targetObstacleId = targetObsId;
+        z.aggroHumanId = targetHumanId;
+        z.fleeTimer = 0;
+        z.frenzyTimer = 2.6;
+        z.path = [];
+        z.lastPathGoal = null;
+      }
+      callsign = z.callsign;
+      assigned++;
+    }
+
+    if (assigned > 0 && targetPos) {
+      sound.playGoCode();
+      this.effects.spawnLureRipple(targetPos);
+      this.pushCallout(`${callsign} [${slot}] → ${targetLabel}`, slot === 'A' ? 'cyan' : 'gold', 2.0);
+    } else {
+      sound.playClick();
+    }
+    this.emitHUD();
+  }
+
+  private updateAimOrderTarget(): void {
+    if (!this.aimOrderSlot) return;
+    const camPos = this.cameraRig.camera.position;
+    const dir = new THREE.Vector3();
+    this.cameraRig.getForwardVector(dir);
+
+    // 1. Check living guard/civilian near reticle
+    let bestHuman: HumanEntity | null = null;
+    let bestScore = 0.975;
+    for (const h of this.humans) {
+      if (!h.alive) continue;
+      const to = new THREE.Vector3(h.pos.x - camPos.x, h.pos.y + 1.15 - camPos.y, h.pos.z - camPos.z);
+      const d = to.length();
+      if (d > 48 || d < 0.8) continue;
+      to.divideScalar(d);
+      const dot = to.dot(dir);
+      if (dot > bestScore) {
+        bestScore = dot;
+        bestHuman = h;
+      }
+    }
+    if (bestHuman) {
+      this.aimOrderPos = bestHuman.pos.clone();
+      this.aimOrderHumanId = bestHuman.id;
+      this.aimOrderObstacleId = null;
+      this.aimOrderLabel = bestHuman.name.toUpperCase();
+      return;
+    }
+
+    // 2. Check tactical obstacle (alarm, generator, lamp, weak_wall, vent, gate, propane)
+    let bestObs: ObstacleRuntime | null = null;
+    let bestObsScore = 0.97;
+    for (const o of this.obstacles) {
+      if (o.destroyed) continue;
+      const k = o.def.kind;
+      if (
+        k !== 'alarm_post' &&
+        k !== 'generator' &&
+        k !== 'lamp_pole' &&
+        k !== 'wall_wood_weak' &&
+        k !== 'vent' &&
+        k !== 'gate' &&
+        k !== 'propane'
+      ) {
+        continue;
+      }
+      const to = new THREE.Vector3(o.def.x - camPos.x, o.def.h * 0.5 - camPos.y, o.def.z - camPos.z);
+      const d = to.length();
+      if (d > 48 || d < 1.0) continue;
+      to.divideScalar(d);
+      const dot = to.dot(dir);
+      if (dot > bestObsScore) {
+        bestObsScore = dot;
+        bestObs = o;
+      }
+    }
+    if (bestObs) {
+      this.aimOrderPos = new THREE.Vector3(bestObs.def.x, 0, bestObs.def.z);
+      this.aimOrderHumanId = null;
+      this.aimOrderObstacleId = bestObs.def.id;
+      this.aimOrderLabel = (bestObs.def.tagLabel ?? bestObs.def.kind.replace(/_/g, ' ')).toUpperCase();
+      return;
+    }
+
+    // 3. Fallback: ground plane raycast ahead of crosshair
+    let gx = this.alphaPos.x + dir.x * 16;
+    let gz = this.alphaPos.z + dir.z * 16;
+    if (dir.y < -0.04) {
+      const t = Math.min(46, Math.max(2, -camPos.y / dir.y));
+      gx = camPos.x + dir.x * t;
+      gz = camPos.z + dir.z * t;
+    }
+    const halfW = this.level.mapWidth * 0.48;
+    const halfD = this.level.mapDepth * 0.48;
+    this.aimOrderPos = new THREE.Vector3(
+      THREE.MathUtils.clamp(gx, -halfW, halfW),
+      0,
+      THREE.MathUtils.clamp(gz, -halfD, halfD)
+    );
+    this.aimOrderHumanId = null;
+    this.aimOrderObstacleId = null;
+    this.aimOrderLabel = 'MOVE HERE';
+  }
+
+  /** Toggle Far Cry 3 Recon Binoculars / Tactical Lens (zooms 30°, auto-tags enemies & sabotage targets). */
+  public toggleLens(): void {
+    if (this.phase !== 'scout' && this.phase !== 'raid' && this.phase !== 'captured') return;
+    this.isLensActive = !this.isLensActive;
+    if (this.isLensActive) {
+      this.isAiming = false;
+      this.cameraRig.setAimMode(false);
+    }
+    this.cameraRig.setLensMode(this.isLensActive);
+    this.scanHeld = this.isLensActive;
+    sound.playScan();
+    this.emitHUD();
+  }
+
+  /** Enter or exit Prone crawl stance (activated by holding Crouch button). */
+  public setProne(prone: boolean): void {
+    if (this.climbState) return;
+    this.proneToggle = prone;
+    this.isProne = prone;
+    if (prone) {
+      this.crouchToggle = false;
+      this.isCrouching = false;
+      this.sprintToggle = false;
+      this.isSprinting = false;
+      this.pushCallout('PRONE — LOW STEALTH PROFILE', 'emerald', 1.3);
+    }
+    sound.playClick();
+    this.emitHUD();
+  }
+
+  private computeActContext(
+    biteLock: ReturnType<LevelSession['findBiteTarget']>,
+    interactLock: ReturnType<LevelSession['findInteractTarget']>
+  ): { label: string; kind: NonNullable<MissionHUDState['actKind']> } {
+    if (this.phase === 'captured') {
+      if (interactLock) return { label: (interactLock.label || 'LOOT').slice(0, 12).toUpperCase(), kind: 'interact' };
+      return { label: 'EXTRACT', kind: 'extract' };
+    }
+    if (this.plantedC4.length > 0 && !biteLock) {
+      return { label: 'DETONATE', kind: 'detonate' };
+    }
+    if (biteLock && this.biteUnlocked) {
+      return {
+        label: biteLock.isStealth ? 'STEALTH BITE' : 'STRIKE',
+        kind: biteLock.isStealth ? 'stealth_bite' : 'bite',
+      };
+    }
+    if (interactLock) {
+      const k = interactLock.kind;
+      const lbl =
+        k === 'alarm'
+          ? 'DISABLE ALARM'
+          : k === 'generator'
+            ? 'CUT POWER'
+            : k === 'gate'
+              ? 'UNLOCK'
+              : k === 'plant_c4'
+                ? 'PLANT C4'
+                : k === 'armory'
+                  ? 'STEAL GUN'
+                  : k === 'cache'
+                    ? 'LOOT'
+                    : k === 'ladder'
+                      ? 'CLIMB'
+                      : k === 'revive_partner'
+                        ? 'REVIVE'
+                        : 'SABOTAGE';
+      return { label: lbl, kind: 'interact' };
+    }
+    if (this.isLensActive && this.lureUnlocked) {
+      return { label: 'THROW LURE', kind: 'lure' };
+    }
+    if (
+      this.equippedWeapon !== 'none' &&
+      (this.ammoByWeapon[this.equippedWeapon] ?? 0) > 0
+    ) {
+      return { label: this.equippedWeapon === 'shotgun' ? 'SHOTGUN' : 'SHOOT', kind: 'shoot' };
+    }
+    if (this.phase === 'scout' && (this.save.unlockedFeatures.blueprintDrops || this.totalDeployedAtStart > 0)) {
+      return { label: 'PLAN ATTACK', kind: 'plan' };
+    }
+    if (this.lureUnlocked) {
+      return { label: 'LURE STONE', kind: 'lure' };
+    }
+    return { label: 'STRIKE', kind: 'bite' };
+  }
+
+  /** Unified contextual Act button action (label changes with context, button NEVER moves/resizes). */
+  public actionContextAct(): void {
+    const biteLock = this.findBiteTarget();
+    const interactLock = this.findInteractTarget();
+    const ctx = this.computeActContext(biteLock, interactLock);
+    switch (ctx.kind) {
+      case 'extract':
+        this.finishCapturedOutpost();
+        break;
+      case 'detonate':
+        this.detonateC4();
+        break;
+      case 'stealth_bite':
+      case 'bite':
+        this.actionBite();
+        break;
+      case 'interact':
+        this.actionInteract();
+        break;
+      case 'shoot':
+        this.actionShoot();
+        break;
+      case 'lure':
+        this.actionLure();
+        break;
+      case 'plan':
+        this.openBlueprint();
+        break;
+    }
+  }
+
   public skipCinematic(): void {
     if (this.phase === 'captured' && this.cameraRig.isCaptureSweeping()) {
       this.cameraRig.skipCaptureSweep();
@@ -2762,11 +3077,15 @@ export class LevelSession {
       return;
     }
 
-    this.crouchToggle = !this.crouchToggle;
-    if (this.crouchToggle) {
-      this.sprintToggle = false;
+    if (this.proneToggle) {
+      this.proneToggle = false;
+      this.isProne = false;
+      this.crouchToggle = true;
+      this.isCrouching = true;
+    } else {
+      this.crouchToggle = !this.crouchToggle;
+      this.isCrouching = this.crouchToggle;
     }
-    this.isCrouching = this.crouchToggle;
     this.isSprinting = false;
     sound.playClick();
     this.emitHUD();
@@ -2909,8 +3228,46 @@ export class LevelSession {
     this.cameraRig.addShake(wasDropAssassination ? 0.28 : 0.2);
     this.effects.spawnBloodDecal(target.pos, true);
 
-    // Heal Alpha Z +35 HP on bite + bank Fresh Meat & feed active deployed Heroes!
-    this.alphaHp = Math.min(this.alphaMaxHp, this.alphaHp + 35);
+    // Check if any of Cole's Zombie Companions is currently pinning/distracting this guard within 3.2m!
+    const companionAssisting = this.zombies.some(
+      (z) => z.alive && z.active && Math.hypot(z.pos.x - target.pos.x, z.pos.z - target.pos.z) <= 3.4
+    );
+    const isCivilianPre = target.def.archetype === 'civilian';
+    const isBossPre =
+      target.def.archetype === 'nemesis_dale' || target.def.archetype === 'nemesis_mara';
+    const guardFacingAlpha =
+      (target.state === 'combat' || target.suspicion >= 0.85) &&
+      !isStealth &&
+      !target.injured &&
+      !isCivilianPre &&
+      !companionAssisting &&
+      target.slowTimer <= 0;
+
+    // FAR CRY 3 TACTICAL RISK-REWARD:
+    // Running straight at an alerted, combat-ready armed guard's face gets PARRY-SHOVED & blasted!
+    // Use stealth, flanking, shadows, or Companion A/B distractions to secure clean bites!
+    if (guardFacingAlpha) {
+      const pushDist = Math.max(0.1, Math.hypot(this.alphaPos.x - target.pos.x, this.alphaPos.z - target.pos.z));
+      const px = (this.alphaPos.x - target.pos.x) / pushDist;
+      const pz = (this.alphaPos.z - target.pos.z) / pushDist;
+      this.alphaPos.x += px * 2.1;
+      this.alphaPos.z += pz * 2.1;
+      this.clampToMap(this.alphaPos, 0.8);
+      target.hp = Math.max(1, target.hp - 14);
+      target.rig.setHealthBar?.(target.hp / target.maxHp, true);
+      const counterDmg = target.def.archetype === 'shotgunner' ? 32 : isBossPre ? 28 : 22;
+      this.damageAlphaZ(counterDmg, target.pos);
+      this.cameraRig.addShake(0.45);
+      sound.playWoodSmash();
+      this.pushCallout('GUARD PARRIED! FLANK OR SEND A/B FIRST', 'crimson', 2.2);
+      this.emitHUD();
+      return;
+    }
+
+    // Modest +12 HP heal ONLY on clean stealth/assisted bites (prevents infinite face-tanking!)
+    if (isStealth || isCivilianPre || companionAssisting || target.injured) {
+      this.alphaHp = Math.min(this.alphaMaxHp, this.alphaHp + 12);
+    }
     this.bioFeedEarned += 1;
     let fedHeroes = 0;
     for (const z of this.zombies) {
@@ -2950,7 +3307,7 @@ export class LevelSession {
       // Blast-injured human → Legless Crawler!
       this.convertHumanByBite(target, true);
       this.pushCallout(`CRAWLER INFECTED${feedSuffix}`, 'cyan', 2.0);
-    } else if (isCivilian || (isStealth && !isBoss)) {
+    } else if (isCivilian || ((isStealth || companionAssisting) && !isBoss)) {
       // 1-hit instant silent conversion on civilians & unaware/flanked guards/snipers!
       this.convertHumanByBite(target, false);
       this.pushCallout(
@@ -3720,15 +4077,45 @@ export class LevelSession {
       }
     }
 
+    if (this.aimOrderSlot) {
+      this.updateAimOrderTarget();
+    }
+    if (this.isLensActive) {
+      // Far Cry 3 Binoculars auto-tag enemies & tactical props inside reticle!
+      this.fogOfWar.revealCircle(this.alphaPos.x, this.alphaPos.z, 26);
+      const camDir = new THREE.Vector3();
+      this.cameraRig.getForwardVector(camDir);
+      const camP = this.cameraRig.camera.position;
+      for (const h of this.humans) {
+        if (!h.alive) continue;
+        const to = new THREE.Vector3(h.pos.x - camP.x, h.pos.y + 1.1 - camP.y, h.pos.z - camP.z);
+        const d = to.length();
+        if (d < 52 && to.normalize().dot(camDir) > 0.94) {
+          this.fogOfWar.revealCircle(h.pos.x, h.pos.z, 7);
+        }
+      }
+      for (const o of this.obstacles) {
+        if (o.destroyed || o.scanned) continue;
+        const to = new THREE.Vector3(o.def.x - camP.x, o.def.h * 0.5 - camP.y, o.def.z - camP.z);
+        const d = to.length();
+        if (d < 52 && to.normalize().dot(camDir) > 0.93) {
+          o.scanned = true;
+          this.fogOfWar.revealCircle(o.def.x, o.def.z, 6);
+        }
+      }
+    }
+
     // Camera posture framing + verticality tracking
     const posture: CameraPosture =
       this.diveTimer > 0
         ? 'dive'
-        : this.isSprinting
-          ? 'sprint'
+        : this.isProne
+          ? 'prone'
           : this.isCrouching
             ? 'crouch'
-            : 'stand';
+            : this.isSprinting
+              ? 'sprint'
+              : 'stand';
     const groundYNow = this.getWalkableSurfaceY(this.alphaPos.x, this.alphaPos.z);
     const isGrounded = this.alphaPos.y <= groundYNow + 0.16 && Math.abs(this.alphaVelY) < 0.25;
     this.cameraRig.update(rawDt, this.alphaPos, this.phase, posture, this.lastTouchMode, isGrounded);
@@ -3891,12 +4278,9 @@ export class LevelSession {
       return;
     }
 
-    // 3. Posture resolution: pushing full-sprint automatically stands up out of crouch!
-    if (input.sprintHeld && this.crouchToggle) {
-      this.crouchToggle = false;
-      this.sprintToggle = false;
-    }
-    this.isCrouching = this.crouchToggle;
+    // 3. Posture resolution: Crouch NEVER ends by itself; full stick while crouched is a crouch-run!
+    this.isProne = this.proneToggle;
+    this.isCrouching = this.crouchToggle && !this.isProne;
 
     const yaw = this.cameraRig.getForwardYaw();
     const fwdX = Math.sin(yaw);
@@ -3908,13 +4292,10 @@ export class LevelSession {
     let moveZ = rightZ * input.moveX + fwdZ * input.moveY;
     const mag = Math.hypot(moveX, moveZ);
     this.lastMoveMag = mag;
-    this.cameraRig.applyAutoFollow(dt, input.moveX, input.moveY, mag > 0.15, this.isCrouching);
+    this.cameraRig.applyAutoFollow(dt, input.moveX, input.moveY, mag > 0.15, this.isCrouching || this.isProne);
 
-    this.isSprinting =
-      !this.isCrouching &&
-      (this.sprintToggle || input.sprintHeld) &&
-      mag > 0.15 &&
-      this.phase !== 'tactical_pause';
+    const wantsRun = (this.sprintToggle || input.sprintHeld) && mag > 0.15 && this.phase !== 'tactical_pause';
+    this.isSprinting = !this.isProne && wantsRun;
 
     let speed = 0;
     if (mag > 0.05 && this.phase !== 'tactical_pause') {
@@ -3922,10 +4303,18 @@ export class LevelSession {
       moveX /= mag;
       moveZ /= mag;
 
-      const crouchSpeed = (this.hasQuietStride ? 5.0 : 4.4) * this.weakSpeedMult;
+      const proneSpeed = 2.4 * this.weakSpeedMult;
+      const crouchSpeed = (this.hasQuietStride ? 4.8 : 4.1) * this.weakSpeedMult;
+      const crouchRunSpeed = (this.hasQuietStride ? 6.1 : 5.4) * this.weakSpeedMult;
       const jogSpeed = 5.6 * this.weakSpeedMult;
       const sprintSpeed = 7.6 * this.weakSpeedMult;
-      const maxSpeed = this.isCrouching ? crouchSpeed : this.isSprinting ? sprintSpeed : jogSpeed;
+      const maxSpeed = this.isProne
+        ? proneSpeed
+        : this.isCrouching
+          ? (wantsRun ? crouchRunSpeed : crouchSpeed)
+          : this.isSprinting
+            ? sprintSpeed
+            : jogSpeed;
       speed = maxSpeed * clampedMag;
 
       this.alphaPos.x += moveX * speed * dt;
@@ -4532,7 +4921,7 @@ export class LevelSession {
     const spawnBaseZ = Math.min(this.level.mapDepth * 0.44, b.maxZ + 2.5);
 
     const archetypes: HumanArchetype[] =
-      this.level.order === 1 ? ['guard', 'guard'] : ['guard', 'shotgunner'];
+      this.level.order === 1 ? ['guard', 'guard', 'shotgunner'] : ['guard', 'shotgunner', 'guard'];
 
     archetypes.forEach((arch, idx) => {
       const reinfDef: GuardDef = {
@@ -6212,7 +6601,7 @@ export class LevelSession {
     // True Light-Level Stealth: deep shadow shrinks guard vision up to -58%, crouching cuts another -40%!
     const ptIllum = this.computePointIllumination(pt);
     const lightRangeMult = 0.42 + ptIllum * 0.68; // 0.51 in pitch dark -> 1.10 under floodlight
-    const crouchMult = targetIsCrouching ? 0.6 : 1.0;
+    const crouchMult = this.isProne && pt === this.alphaPos ? 0.42 : targetIsCrouching ? 0.6 : 1.0;
     const effectiveRange = h.visionRange * lightRangeMult * crouchMult;
     if (dist > effectiveRange) return false;
     if (dist < 0.75 && Math.abs(pt.y - h.pos.y) < 1.6) {
@@ -7053,8 +7442,13 @@ export class LevelSession {
 
   public getHUDState(): MissionHUDState {
     const hordeAlive = this.computeHordeAliveHUD();
+    const deployedClasses = ZOMBIE_CLASS_ORDER.filter((c) => this.deployedSquad[c] > 0);
     const goAHero = this.zombies.find((z) => z.alive && !z.convertedInRaid && z.goCode === 'A');
     const goBHero = this.zombies.find((z) => z.alive && !z.convertedInRaid && z.goCode === 'B');
+    const orderAClass = this.orders.find((o) => o.goCode === 'A')?.zombieClass ?? null;
+    const orderBClass = this.orders.find((o) => o.goCode === 'B')?.zombieClass ?? null;
+    const resolvedClassA: ZombieClass | null = goAHero?.zClass ?? orderAClass ?? deployedClasses[0] ?? null;
+    const resolvedClassB: ZombieClass | null = goBHero?.zClass ?? orderBClass ?? deployedClasses[1] ?? null;
     const goACount = this.zombies.filter((z) => z.alive && !z.active && z.goCode === 'A').length;
     const goBCount = this.zombies.filter((z) => z.alive && !z.active && z.goCode === 'B').length;
 
@@ -7135,8 +7529,8 @@ export class LevelSession {
       goBCount,
       goAFired: this.goAFired,
       goBFired: this.goBFired,
-      goAHeroClass: goAHero?.zClass ?? null,
-      goBHeroClass: goBHero?.zClass ?? null,
+      goAHeroClass: resolvedClassA,
+      goBHeroClass: resolvedClassB,
       craneWatchingSlot: this.craneWatchingSlot,
       pauseRouteSlot: this.pauseRouteSlot,
       canBite: Boolean(biteLock),
@@ -7200,6 +7594,26 @@ export class LevelSession {
       deployedHeroes: this.buildDeployedHeroHUD(),
       heroTrackers: this.buildWorldHeroTrackers(),
       coop: coopInfo,
+      isProne: this.isProne,
+      isLensActive: this.isLensActive,
+      aimOrderSlot: this.aimOrderSlot,
+      aimOrderLabel: this.aimOrderLabel,
+      ...(() => {
+        const act = this.computeActContext(biteLock, interactLock);
+        const objText =
+          this.phase === 'captured'
+            ? 'OUTPOST CAPTURED • EXTRACT'
+            : this.level.objectiveMode === 'escape'
+              ? 'ESCAPE BLOCK B NORTH FENCE'
+              : alarmsRemaining > 0
+                ? `DISABLE ${alarmsRemaining} ALARM${alarmsRemaining > 1 ? 'S' : ''} • ${humansRemaining} HOSTILES`
+                : `ELIMINATE ${humansRemaining} HOSTILES`;
+        return {
+          actLabel: act.label,
+          actKind: act.kind,
+          objectiveText: objText,
+        };
+      })(),
     };
   }
 

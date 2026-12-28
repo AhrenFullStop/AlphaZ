@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { MissionPhase } from '../types';
 
-export type CameraPosture = 'stand' | 'crouch' | 'sprint' | 'dive' | 'climb';
+export type CameraPosture = 'stand' | 'crouch' | 'prone' | 'sprint' | 'dive' | 'climb';
 
 const GROUND_PLANE = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 
@@ -49,10 +49,13 @@ export class CameraRig {
   private currentFov = 68;
 
   private crouchBlend = 0;
+  private proneBlend = 0;
   private sprintBlend = 0;
   private diveBlend = 0;
   private aimBlend = 0;
+  private lensBlend = 0;
   private aiming = false;
+  private lensActive = false;
   private eyeHeight = 1.62;
   private deadBlend = 0;
 
@@ -389,6 +392,10 @@ export class CameraRig {
     this.aiming = aiming;
   }
 
+  public setLensMode(active: boolean): void {
+    this.lensActive = active;
+  }
+
   public startCaptureSweep(centerX: number, centerZ: number, duration = 2.8): void {
     this.captureSweepCenter.set(centerX, 0, centerZ);
     this.captureSweepDuration = duration;
@@ -480,9 +487,11 @@ export class CameraRig {
 
     const blendRate = 1 - Math.exp(-12 * step);
     this.crouchBlend += ((posture === 'crouch' ? 1 : 0) - this.crouchBlend) * blendRate;
+    this.proneBlend += ((posture === 'prone' ? 1 : 0) - this.proneBlend) * blendRate;
     this.sprintBlend += ((posture === 'sprint' ? 1 : 0) - this.sprintBlend) * blendRate;
     this.diveBlend += ((posture === 'dive' ? 1 : 0) - this.diveBlend) * (1 - Math.exp(-16 * step));
     this.aimBlend += ((this.aiming ? 1 : 0) - this.aimBlend) * (1 - Math.exp(-15 * step));
+    this.lensBlend += ((this.lensActive ? 1 : 0) - this.lensBlend) * (1 - Math.exp(-13 * step));
     this.deadBlend += ((mode === 'defeat' ? 1 : 0) - this.deadBlend) * (1 - Math.exp(-3.2 * step));
 
     // Spring decays
@@ -515,14 +524,15 @@ export class CameraRig {
     const isFp = this.isFirstPersonActive(mode);
 
     if (isFp) {
-      // Smooth eye height: stand=1.62, crouch=0.92, dive/slide=0.56, dead=0.35
+      // Smooth eye height: stand=1.62, crouch=0.92, dive/slide=0.56, prone=0.42, dead=0.35
       let targetEye = 1.62;
       targetEye = THREE.MathUtils.lerp(targetEye, 0.92, this.crouchBlend);
       targetEye = THREE.MathUtils.lerp(targetEye, 0.56, this.diveBlend);
+      targetEye = THREE.MathUtils.lerp(targetEye, 0.42, this.proneBlend);
       targetEye = THREE.MathUtils.lerp(targetEye, 0.35, this.deadBlend);
       this.eyeHeight += (targetEye - this.eyeHeight) * (1 - Math.exp(-13 * step));
 
-      // Head bob scaled down in crouch/ADS
+      // Head bob scaled down in crouch/prone/ADS/lens
       const targetBob = isGrounded ? Math.min(1, moveSpeed / 4.8) : 0;
       this.bobStrength += (targetBob - this.bobStrength) * (1 - Math.exp(-10 * step));
       const strideLen = posture === 'sprint' ? STEP_LEN_SPRINT : STEP_LEN;
@@ -533,10 +543,11 @@ export class CameraRig {
       }
       this.lastStepIndex = stepIdx;
 
+      const zoomDamp = 1 - Math.max(this.aimBlend, this.lensBlend) * 0.92;
       const bobMod =
         this.bobStrength *
-        (posture === 'sprint' ? 1.25 : posture === 'crouch' ? 0.45 : 1.0) *
-        (1 - this.aimBlend * 0.92);
+        (posture === 'sprint' ? 1.25 : posture === 'prone' ? 0.25 : posture === 'crouch' ? 0.45 : 1.0) *
+        zoomDamp;
       const bobY = -BOB_Y * bobMod * Math.abs(Math.sin(this.bobPhase));
       const bobX = BOB_X * bobMod * Math.sin(this.bobPhase * 0.5);
       const bobRoll = BOB_ROLL * bobMod * Math.sin(this.bobPhase * 0.5);
@@ -569,9 +580,10 @@ export class CameraRig {
         this.currentPos.z + fz * 10
       );
 
-      // Zero sprint FOV kick on touch (prevents auto-sprint pumping)
+      // Zero sprint FOV kick on touch (prevents auto-sprint pumping); binoculars zoom smoothly to 30°
       const sprintFov = isTouchMode ? 0 : this.sprintBlend * 4.0;
-      const desiredFov = THREE.MathUtils.lerp(this.baseFov + sprintFov, 44, this.aimBlend);
+      const aimFov = THREE.MathUtils.lerp(this.baseFov + sprintFov, 44, this.aimBlend);
+      const desiredFov = THREE.MathUtils.lerp(aimFov, 30, this.lensBlend);
       const nextFov = this.currentFov + (desiredFov - this.currentFov) * (1 - Math.exp(-13 * step));
       if (Math.abs(nextFov - this.currentFov) > 0.02) {
         this.currentFov = nextFov;
