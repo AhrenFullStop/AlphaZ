@@ -1,4 +1,6 @@
 import {
+  HERO_COSMETICS,
+  HERO_SKILL_TREES,
   MAX_HERO_DEPLOY_SOLO,
   ZOMBIE_CLASSES,
   ZOMBIE_CLASS_ORDER,
@@ -31,14 +33,24 @@ export interface LairHubCallbacks {
   onEquipWeapon: (weaponId: WeaponId) => void;
   onBuyC4?: () => void;
   onOpenCoop?: () => void;
+  onUnlockSkill?: (zClass: ZombieClass, nodeId: string) => void;
+  onBuyCosmetic?: (zClass: ZombieClass, cosmeticId: string) => void;
+  /** Hero Lab 3D turntable focus (null when the lab is not showing). */
+  onHeroLabFocus?: (zClass: ZombieClass | null, cosmeticId: string) => void;
+  /** Drag-rotate the 3D Hero showcase (radians). */
+  onOrbitHero?: (dxRad: number) => void;
+  /** Enter walkable Haven Valley overworld (solo campaign). */
+  onEnterOverworld?: () => void;
+  /** Click/tap directly on the 3D garage canvas (NDC -1..1) to pick a station. */
+  onPickGarageCanvas?: (ndcX: number, ndcY: number) => void;
 }
 
 const UNLOCK_LABELS: Record<ZombieClass, string> = {
   normie: 'ESCAPE BLOCK B',
-  crawler: 'CLEAR OAKRIDGE',
-  skittish: 'CLEAR STRIP MALL',
-  brute: 'CLEAR PINECREST',
-  kamikaze: 'CLEAR SUBSTATION',
+  crawler: 'RESCUE: OAKRIDGE CULVERT',
+  skittish: 'RESCUE: MILLBROOK SHED',
+  brute: 'RESCUE: PINECREST PRISON VAN',
+  kamikaze: 'RESCUE: SUBSTATION TANKER',
 };
 
 function esc(text: string): string {
@@ -60,6 +72,10 @@ export class LairHubUI {
   private upgrades: AlphaUpgradeSpec[] = [];
 
   private activeTab: LairTab = 'war_table';
+  private labHero: ZombieClass | null = null;
+  private labTab: 'skills' | 'look' | 'care' = 'skills';
+  private labNode: string | null = null;
+  private labCosmetic: string | null = null;
   private selectedLevelId: string | null = null;
   private visible = false;
 
@@ -127,6 +143,7 @@ export class LairHubUI {
 
   public hide(): void {
     this.visible = false;
+    this.callbacks.onHeroLabFocus?.(null, 'default');
     this.root.classList.add('az-hidden');
   }
 
@@ -231,19 +248,31 @@ export class LairHubUI {
         </div>
 
         <nav class="az-lair-tabs">
+          <button type="button" class="az-tab-btn ${this.activeTab === 'garage' ? 'az-active' : ''}" data-tab="garage" title="3D Garage Stations">
+            ${iconSvg('building', 14)}
+            <span>BASE</span>
+          </button>
           <button type="button" class="az-tab-btn ${this.activeTab === 'war_table' ? 'az-active' : ''}" data-tab="war_table">
             ${iconSvg('map', 14)}
-            <span>MAP</span>
+            <span>OPS</span>
           </button>
           <button type="button" class="az-tab-btn ${this.activeTab === 'roster' ? 'az-active' : ''}" data-tab="roster">
             ${iconSvg('horde', 14)}
-            <span>PACK ${unlockedHeroes.length}/5</span>
+            <span>LAB ${unlockedHeroes.length}/5</span>
           </button>
           ${
             benchUnlocked
               ? `<button type="button" class="az-tab-btn ${this.activeTab === 'mutagen_bench' ? 'az-active' : ''}" data-tab="mutagen_bench">
                   ${iconSvg('bench', 14)}
-                  <span>MARKET</span>
+                  <span>GEAR</span>
+                </button>`
+              : ''
+          }
+          ${
+            this.callbacks.onEnterOverworld
+              ? `<button type="button" class="az-tab-btn az-tab-valley" data-action="enter-overworld" title="Walk out into Haven Valley">
+                  ${iconSvg('gate', 14)}
+                  <span>VALLEY</span>
                 </button>`
               : ''
           }
@@ -255,13 +284,14 @@ export class LairHubUI {
       </header>
 
       <main class="az-lair-main">
+        ${this.activeTab === 'garage' ? this.renderGarageStage() : ''}
         ${this.activeTab === 'war_table' ? this.renderWarTable() : ''}
         ${this.activeTab === 'mutagen_bench' ? this.renderMutagenBench() : ''}
         ${this.activeTab === 'roster' ? this.renderPackTab() : ''}
       </main>
 
       ${
-        this.save.lastRadioTicker
+        this.activeTab !== 'garage' && this.save.lastRadioTicker
           ? `<footer class="az-radio-bar">
               <span style="color:var(--az-brass);display:flex;">${iconSvg('radio', 13)}</span>
               <span class="az-radio-text">${esc(this.save.lastRadioTicker)}</span>
@@ -270,7 +300,86 @@ export class LairHubUI {
       }
     `;
 
+    this.root.classList.toggle('az-lab-mode', this.activeTab === 'roster');
+    this.root.classList.toggle('az-garage-mode', this.activeTab === 'garage');
     this.bindHandlers();
+    this.bindLabHandlers();
+    this.bindGarageHandlers();
+    if (this.activeTab === 'roster' && this.labHero) {
+      const eq = this.labCosmetic ?? this.save.heroes[this.labHero]?.equippedCosmetic ?? 'default';
+      this.callbacks.onHeroLabFocus?.(this.labHero, eq);
+    } else {
+      this.callbacks.onHeroLabFocus?.(null, 'default');
+    }
+  }
+
+  private renderGarageStage(): string {
+    return `
+      <div class="az-garage-stage" data-garage-stage>
+        <button type="button" class="az-station-tag" data-station-tag="war_table" style="--st-c:#f59e0b;left:28%;top:58%;">
+          ${iconSvg('map', 12)}<span>WAR TABLE</span>
+        </button>
+        <button type="button" class="az-station-tag" data-station-tag="heroes" style="--st-c:#4ade80;left:54%;top:36%;">
+          ${iconSvg('horde', 12)}<span>HERO LAB</span>
+        </button>
+        <button type="button" class="az-station-tag" data-station-tag="workbench" style="--st-c:#38bdf8;left:78%;top:48%;">
+          ${iconSvg('bench', 12)}<span>WORKBENCH</span>
+        </button>
+        <button type="button" class="az-station-tag" data-station-tag="exit_valley" style="--st-c:#34d399;left:58%;top:22%;">
+          ${iconSvg('gate', 12)}<span>HAVEN VALLEY</span>
+        </button>
+        <div class="az-garage-hint">TAP A 3D STATION OR WALK OUT TO HAVEN VALLEY</div>
+      </div>
+    `;
+  }
+
+  public updateStationTags(
+    points: Array<{ id: 'heroes' | 'war_table' | 'workbench' | 'exit_valley'; x: number; y: number; visible: boolean }>
+  ): void {
+    if (!this.visible || this.activeTab !== 'garage') return;
+    const stage = this.root.querySelector<HTMLElement>('[data-garage-stage]');
+    if (!stage) return;
+    const rect = this.root.getBoundingClientRect();
+    const sRect = stage.getBoundingClientRect();
+    for (const pt of points) {
+      const el = stage.querySelector<HTMLButtonElement>(`[data-station-tag="${pt.id}"]`);
+      if (!el) continue;
+      if (!pt.visible) {
+        el.style.display = 'none';
+        continue;
+      }
+      el.style.display = 'inline-flex';
+      const px = rect.left + pt.x * rect.width - sRect.left;
+      const py = rect.top + pt.y * rect.height - sRect.top;
+      el.style.left = `${Math.max(46, Math.min(sRect.width - 46, px)).toFixed(1)}px`;
+      el.style.top = `${Math.max(28, Math.min(sRect.height - 28, py)).toFixed(1)}px`;
+    }
+  }
+
+  private bindGarageHandlers(): void {
+    const stage = this.root.querySelector<HTMLElement>('[data-garage-stage]');
+    if (!stage) return;
+    stage.querySelectorAll<HTMLButtonElement>('[data-station-tag]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const st = btn.dataset.stationTag;
+        if (st === 'war_table') this.setTab('war_table');
+        else if (st === 'heroes') this.setTab('roster');
+        else if (st === 'workbench') {
+          if (this.save?.unlockedFeatures.lairHub || this.save?.unlockedFeatures.mutagenBench) {
+            this.setTab('mutagen_bench');
+          }
+        } else if (st === 'exit_valley') {
+          this.callbacks.onEnterOverworld?.();
+        }
+      });
+    });
+    stage.addEventListener('click', (e) => {
+      if ((e.target as HTMLElement).closest('button')) return;
+      const ndcX = (e.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
+      const ndcY = -(e.clientY / Math.max(1, window.innerHeight)) * 2 + 1;
+      this.callbacks.onPickGarageCanvas?.(ndcX, ndcY);
+    });
   }
 
   private renderWarTable(): string {
@@ -564,141 +673,264 @@ export class LairHubUI {
 
   private renderPackTab(): string {
     if (!this.save) return '';
-    const selectedSet = new Set(this.save.selectedHeroes);
-    const bioFeed = this.save.bioFeed;
+    const save = this.save;
+    const unlocked = this.unlockedHeroClasses();
+    if (!this.labHero || !save.heroes[this.labHero]?.unlocked) {
+      this.labHero = save.selectedHeroes[0] ?? unlocked[0] ?? null;
+      this.labNode = null;
+      this.labCosmetic = null;
+    }
+    const selectedSet = save.selectedHeroes;
 
-    const cards = ZOMBIE_CLASS_ORDER.map((cls) => {
-      const hero = this.save!.heroes[cls];
-      const spec = ZOMBIE_CLASSES[cls];
+    const strip = ZOMBIE_CLASS_ORDER.map((cls) => {
+      const hero = save.heroes[cls];
       const color = this.colorOf(cls);
-
+      const active = this.labHero === cls;
+      const slotIdx = selectedSet.indexOf(cls);
       if (!hero.unlocked) {
         return `
-          <div class="az-pack-card az-pack-locked" style="border-top-color:rgba(148,163,184,0.35);">
-            <div class="az-pack-hdr">
-              <span class="az-tag" style="color:var(--az-ink-muted);border-color:rgba(148,163,184,0.28);">${esc(CLASS_TAG[cls])}</span>
-              <span class="az-mono" style="font-size:9px;color:var(--az-ink-muted);">LOCKED</span>
-            </div>
-            <div class="az-pack-ico" style="color:rgba(148,163,184,0.45);">${classIcon(cls, 28)}</div>
-            <div class="az-pack-title">${esc(spec.defaultCallsign)}</div>
-            <div class="az-pack-role">${esc(spec.shortTag)}</div>
-            <div class="az-pack-unlock">${esc(UNLOCK_LABELS[cls])}</div>
-          </div>
-        `;
+          <button type="button" class="az-lab-av az-lab-av-locked" data-lab-hero="${cls}" title="${esc(UNLOCK_LABELS[cls])}">
+            <span class="az-lab-av-lock">?</span>
+          </button>`;
       }
+      return `
+        <button type="button" class="az-lab-av ${active ? 'az-on' : ''}" data-lab-hero="${cls}" style="--hc:${color};" title="${esc(hero.callsign)}">
+          <span class="az-lab-av-ico" style="color:${color};">${classIcon(cls, 20)}</span>
+          ${slotIdx >= 0 ? `<span class="az-lab-av-slot az-mono">${slotIdx === 0 ? 'A' : 'B'}</span>` : ''}
+        </button>`;
+    }).join('');
 
-      const eff = getHeroEffectiveStats(hero);
-      const moodMeta = getHeroMoodMeta(eff.mood);
-      const isSelected = selectedSet.has(cls);
+    if (!this.labHero) {
+      return `
+        <div class="az-lab">
+          <div class="az-lab-stage"><div class="az-lab-strip">${strip}</div></div>
+          <aside class="az-plate az-lab-drawer"><div class="az-lab-empty">NO HEROES YET<br/><span>FREE THEM IN THE VALLEY</span></div></aside>
+        </div>`;
+    }
+
+    const cls = this.labHero;
+    const hero = save.heroes[cls];
+    const spec = ZOMBIE_CLASSES[cls];
+    const color = this.colorOf(cls);
+    const eff = getHeroEffectiveStats(hero);
+    const moodMeta = getHeroMoodMeta(eff.mood);
+    const deployed = selectedSet.includes(cls);
+    const slotIdx = selectedSet.indexOf(cls);
+
+    const tabBtn = (id: 'skills' | 'look' | 'care', label: string): string =>
+      `<button type="button" class="az-lab-tab ${this.labTab === id ? 'az-on' : ''}" data-lab-tab="${id}">${label}</button>`;
+
+    let body = '';
+    let footer = '';
+
+    if (this.labTab === 'skills') {
+      const nodes = HERO_SKILL_TREES[cls];
+      const owned = new Set(hero.unlockedSkills);
+      const stateOf = (n: (typeof nodes)[number]): 'owned' | 'open' | 'locked' =>
+        owned.has(n.id) ? 'owned' : n.requires.every((r) => owned.has(r)) ? 'open' : 'locked';
+      const lines = nodes
+        .flatMap((n) =>
+          n.requires.map((r) => {
+            const from = nodes.find((x) => x.id === r);
+            if (!from) return '';
+            const on = owned.has(r) && owned.has(n.id);
+            const live = owned.has(r) && !owned.has(n.id);
+            return `<line x1="${from.treeX}" y1="${from.treeY}" x2="${n.treeX}" y2="${n.treeY}" class="${on ? 'az-ln-on' : live ? 'az-ln-live' : ''}" />`;
+          }),
+        )
+        .join('');
+      const nodeBtns = nodes
+        .map((n) => {
+          const st = stateOf(n);
+          const sel = this.labNode === n.id;
+          return `
+            <button type="button" class="az-sk-node az-sk-${st} ${sel ? 'az-sel' : ''}" data-sk-node="${n.id}" style="left:${n.treeX}%;top:${n.treeY}%;--hc:${color};">
+              <span class="az-sk-ring">${st === 'owned' ? '✓' : ['I', 'II', 'III'][n.tier]}</span>
+              <span class="az-sk-name">${esc(n.name)}</span>
+            </button>`;
+        })
+        .join('');
+      body = `
+        <div class="az-sk-tree">
+          <svg viewBox="0 0 100 100" preserveAspectRatio="none" class="az-sk-lines" style="--hc:${color};">${lines}</svg>
+          ${nodeBtns}
+        </div>`;
+      const sel = nodes.find((n) => n.id === this.labNode);
+      if (sel) {
+        const st = stateOf(sel);
+        const afford = save.supplies >= sel.supplyCost && save.mutagen >= sel.mutagenCost;
+        footer = `
+          <div class="az-lab-detail">
+            <div class="az-lab-detail-txt"><b>${esc(sel.name)}</b><span>${esc(sel.shortDesc)}</span></div>
+            ${
+              st === 'owned'
+                ? `<span class="az-tag" style="color:var(--az-emerald);">OWNED</span>`
+                : st === 'locked'
+                  ? `<span class="az-tag" style="color:var(--az-ink-muted);">LOCKED</span>`
+                  : `<button type="button" class="az-btn az-btn-sm ${afford ? 'az-btn-brass' : ''}" data-sk-buy="${sel.id}" ${afford ? '' : 'disabled'}>
+                      ${iconSvg('crate', 11)}${sel.supplyCost} ${iconSvg('flask', 11)}${sel.mutagenCost}
+                    </button>`
+            }
+          </div>`;
+      } else {
+        footer = `<div class="az-lab-detail az-lab-hint">TAP A NODE</div>`;
+      }
+    } else if (this.labTab === 'look') {
+      const cosmetics = HERO_COSMETICS[cls];
+      const preview = this.labCosmetic ?? hero.equippedCosmetic;
+      body = `
+        <div class="az-look-grid">
+          ${cosmetics
+            .map((c) => {
+              const own = hero.unlockedCosmetics.includes(c.id);
+              const eq = hero.equippedCosmetic === c.id;
+              const sel = preview === c.id;
+              return `
+                <button type="button" class="az-look-card ${sel ? 'az-sel' : ''} ${eq ? 'az-eq' : ''}" data-look="${c.id}" style="--ac:${c.accentHex};">
+                  <span class="az-look-swatch"></span>
+                  <span class="az-look-name">${esc(c.name)}</span>
+                  <span class="az-look-tag">${eq ? 'EQUIPPED' : own ? 'OWNED' : `${c.supplyCost} SUP`}</span>
+                </button>`;
+            })
+            .join('')}
+        </div>`;
+      const c = cosmetics.find((x) => x.id === preview) ?? cosmetics[0];
+      const own = hero.unlockedCosmetics.includes(c.id);
+      const eq = hero.equippedCosmetic === c.id;
+      const afford = save.supplies >= c.supplyCost;
+      footer = `
+        <div class="az-lab-detail">
+          <div class="az-lab-detail-txt"><b>${esc(c.name)}</b><span>${esc(c.tagline)}</span></div>
+          ${
+            eq
+              ? `<span class="az-tag" style="color:var(--az-emerald);">EQUIPPED</span>`
+              : `<button type="button" class="az-btn az-btn-sm ${own || afford ? 'az-btn-brass' : ''}" data-look-buy="${c.id}" ${own || afford ? '' : 'disabled'}>
+                  ${own ? 'EQUIP' : `${iconSvg('crate', 11)}${c.supplyCost} BUY`}
+                </button>`
+          }
+        </div>`;
+    } else {
       const upgCost =
         hero.level < 3
-          ? {
-              supplies: spec.upgradeCostSupplies[hero.level - 1],
-              mutagen: spec.upgradeCostMutagen[hero.level - 1],
-            }
+          ? { supplies: spec.upgradeCostSupplies[hero.level - 1], mutagen: spec.upgradeCostMutagen[hero.level - 1] }
           : null;
-      const canUpgrade =
-        upgCost !== null &&
-        this.save!.supplies >= upgCost.supplies &&
-        this.save!.mutagen >= upgCost.mutagen;
-      const canFeed = bioFeed >= 1 && hero.hunger < 100;
+      const canUpgrade = upgCost !== null && save.supplies >= upgCost.supplies && save.mutagen >= upgCost.mutagen;
+      const canFeed = save.bioFeed >= 1 && hero.hunger < 100;
       const canStarve = hero.hunger > 10;
       const ravCost = spec.ravenousMutagenCost;
-      const canUnlockRav = !hero.ravenousUnlocked && this.save!.mutagen >= ravCost;
-
-      return `
-        <div class="az-pack-card ${isSelected ? 'az-pack-active' : ''} ${eff.mood === 'ravenous' ? 'az-pack-ravenous' : ''}" style="border-top-color:${color};">
-          <div class="az-pack-hdr">
-            <button
-              type="button"
-              class="az-pack-slot-btn ${isSelected ? 'az-on' : ''}"
-              data-toggle-hero="${cls}"
-              style="${isSelected ? `border-color:${color};color:${color};` : ''}"
-              title="Toggle into 2-Hero Deployment Squad"
-            >
-              ${isSelected ? 'DEPLOY' : 'BENCH'}
-            </button>
-            <span class="az-mono az-pack-lv">LV${hero.level}</span>
+      const canRav = !hero.ravenousUnlocked && save.mutagen >= ravCost;
+      body = `
+        <div class="az-care">
+          <div class="az-care-stats az-mono">
+            <span>HP <b>${eff.maxHp}</b></span><span>DMG <b>${eff.damage}</b></span><span>SPD <b>${eff.speed.toFixed(1)}</b></span><span>LV <b>${hero.level}</b></span>
           </div>
-
-          <div class="az-pack-identity">
-            <span style="color:${color};display:flex;">${classIcon(cls, 22)}</span>
-            <div style="min-width:0;">
-              <div class="az-pack-title">${esc(hero.callsign)}</div>
-              <div class="az-pack-role" style="color:${color};">${esc(spec.shortTag)}</div>
-            </div>
+          <div class="az-care-hunger">
+            <span class="az-mono" style="color:${moodMeta.color};font-weight:900;">${moodMeta.label}</span>
+            <div class="az-bar-track" style="height:6px;flex:1;"><div class="az-bar-fill" style="width:${Math.round(hero.hunger)}%;background:${moodMeta.color};"></div></div>
+            <span class="az-mono">${Math.round(hero.hunger)}%</span>
           </div>
-
-          <div class="az-pack-traits">
-            <div class="az-trait-pro">+ ${esc(spec.pros)}</div>
-            <div class="az-trait-con">− ${esc(spec.cons)}</div>
-          </div>
-
-          <div class="az-pack-hunger">
-            <div class="az-pack-hunger-row">
-              <span class="az-mono" style="font-size:9px;font-weight:900;color:${moodMeta.color};">${moodMeta.label}</span>
-              <span class="az-mono" style="font-size:9px;color:var(--az-ink-dim);">${Math.round(hero.hunger)}%</span>
-            </div>
-            <div class="az-bar-track" style="height:5px;">
-              <div class="az-bar-fill" style="width:${Math.round(hero.hunger)}%;background:${moodMeta.color};"></div>
-            </div>
-            <div class="az-mono az-pack-stats">
-              <span>HP ${eff.maxHp}</span>
-              <span>DMG ${eff.damage}</span>
-              <span>SPD ${eff.speed.toFixed(1)}</span>
-            </div>
-          </div>
-
-          <div class="az-pack-actions">
-            <button type="button" class="az-pack-btn az-pack-feed" data-feed-hero="${cls}" ${canFeed ? '' : 'disabled'} title="Feed (-1 Meat → +35% Hunger)">
-              ${iconSvg('meat', 11)} FEED
-            </button>
-            <button type="button" class="az-pack-btn az-pack-starve" data-starve-hero="${cls}" ${canStarve ? '' : 'disabled'} title="Withhold rations (-35% Hunger${hero.ravenousUnlocked ? ' → triggers RAVENOUS!' : ''})">
-              STARVE
-            </button>
-          </div>
-
-          <div class="az-pack-actions">
+          <div class="az-care-pros"><span class="az-trait-pro">+ ${esc(spec.pros)}</span><span class="az-trait-con">− ${esc(spec.cons)}</span></div>
+          <div class="az-care-btns">
+            <button type="button" class="az-pack-btn az-pack-feed" data-feed-hero="${cls}" ${canFeed ? '' : 'disabled'}>${iconSvg('meat', 11)} FEED ${save.bioFeed}</button>
+            <button type="button" class="az-pack-btn az-pack-starve" data-starve-hero="${cls}" ${canStarve ? '' : 'disabled'}>STARVE</button>
             ${
               upgCost
-                ? `<button type="button" class="az-pack-btn az-pack-upg" data-upgrade-hero="${cls}" ${canUpgrade ? '' : 'disabled'} title="Upgrade to LV${hero.level + 1}">
-                    LV${hero.level + 1} (${upgCost.supplies}/${upgCost.mutagen})
-                  </button>`
+                ? `<button type="button" class="az-pack-btn az-pack-upg" data-upgrade-hero="${cls}" ${canUpgrade ? '' : 'disabled'}>LV${hero.level + 1} · ${upgCost.supplies}/${upgCost.mutagen}</button>`
                 : `<span class="az-pack-max az-mono">MAX LV3</span>`
             }
             ${
               hero.ravenousUnlocked
-                ? `<span class="az-pack-rav-on az-mono" title="Starving (<35%) triggers RAVENOUS berserk!">RAVENOUS</span>`
-                : `<button type="button" class="az-pack-btn az-pack-rav" data-unlock-ravenous="${cls}" ${canUnlockRav ? '' : 'disabled'} title="Unlock Tyrant Ravenous mutation (${ravCost} Mutagen)">
-                    ${iconSvg('flask', 10)} RAV ${ravCost}
-                  </button>`
+                ? `<span class="az-pack-rav-on az-mono">RAVENOUS</span>`
+                : `<button type="button" class="az-pack-btn az-pack-rav" data-unlock-ravenous="${cls}" ${canRav ? '' : 'disabled'}>${iconSvg('flask', 10)} RAV ${ravCost}</button>`
             }
           </div>
-        </div>
-      `;
-    }).join('');
+        </div>`;
+    }
 
     return `
-      <section class="az-plate az-pack-pane">
-        <div class="az-pack-topbar">
-          <div style="display:flex;align-items:center;gap:8px;">
-            <span class="az-mono" style="font-size:11px;font-weight:900;color:var(--az-lamp);letter-spacing:0.08em;">
-              SPECIALIST PACK &bull; MAX ${MAX_HERO_DEPLOY_SOLO} DEPLOYED
-            </span>
-            <span class="az-tag" style="color:#fca5a5;border-color:rgba(248,113,113,0.4);">
-              ${iconSvg('meat', 11)} ${bioFeed} MEAT (BITE HUMANS TO FEED)
-            </span>
+      <div class="az-lab">
+        <div class="az-lab-stage" data-lab-stage>
+          <div class="az-lab-strip">${strip}</div>
+          <div class="az-lab-nameplate" style="--hc:${color};">
+            <div class="az-lab-nm">${esc(hero.callsign)} <span class="az-mono">LV${hero.level}</span></div>
+            <div class="az-lab-role" style="color:${color};">${esc(spec.shortTag)}</div>
+            <button type="button" class="az-lab-deploy ${deployed ? 'az-on' : ''}" data-toggle-hero="${cls}" style="--hc:${color};">
+              ${deployed ? `DEPLOYED · SLOT ${slotIdx === 0 ? 'A' : 'B'}` : 'BENCHED · TAP TO DEPLOY'}
+            </button>
           </div>
-          <span style="font-size:10px;color:var(--az-ink-dim);font-weight:700;">
-            WELL-FED = 100% &bull; STARVING = WEAK &bull; RAVENOUS = BERSERK GLASS CANNON
-          </span>
+          <div class="az-lab-drag-hint">DRAG TO ROTATE</div>
         </div>
+        <aside class="az-plate az-lab-drawer">
+          <div class="az-lab-tabs">${tabBtn('skills', 'SKILLS')}${tabBtn('look', 'LOOK')}${tabBtn('care', 'CARE')}</div>
+          <div class="az-lab-body">${body}</div>
+          ${footer}
+        </aside>
+      </div>`;
+  }
 
-        <div class="az-pack-grid">
-          ${cards}
-        </div>
-      </section>
-    `;
+  private bindLabHandlers(): void {
+    this.root.querySelectorAll<HTMLButtonElement>('[data-lab-hero]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const cls = btn.dataset.labHero as ZombieClass | undefined;
+        if (!cls || !this.save?.heroes[cls]?.unlocked) return;
+        this.labHero = cls;
+        this.labNode = null;
+        this.labCosmetic = null;
+        this.render();
+      });
+    });
+    this.root.querySelectorAll<HTMLButtonElement>('[data-lab-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.labTab = btn.dataset.labTab as 'skills' | 'look' | 'care';
+        if (this.labTab !== 'look') this.labCosmetic = null;
+        this.render();
+      });
+    });
+    this.root.querySelectorAll<HTMLButtonElement>('[data-sk-node]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.labNode = btn.dataset.skNode ?? null;
+        this.render();
+      });
+    });
+    this.root.querySelector<HTMLButtonElement>('[data-sk-buy]')?.addEventListener('click', (e) => {
+      const id = (e.currentTarget as HTMLElement).dataset.skBuy;
+      if (id && this.labHero) this.callbacks.onUnlockSkill?.(this.labHero, id);
+    });
+    this.root.querySelectorAll<HTMLButtonElement>('[data-look]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.labCosmetic = btn.dataset.look ?? null;
+        this.render();
+      });
+    });
+    this.root.querySelector<HTMLButtonElement>('[data-look-buy]')?.addEventListener('click', (e) => {
+      const id = (e.currentTarget as HTMLElement).dataset.lookBuy;
+      if (id && this.labHero) {
+        this.callbacks.onBuyCosmetic?.(this.labHero, id);
+        this.labCosmetic = id;
+      }
+    });
+
+    // Drag-to-rotate the 3D Hero on the stage area (not on buttons)
+    const stage = this.root.querySelector<HTMLElement>('[data-lab-stage]');
+    if (stage) {
+      let lastX: number | null = null;
+      stage.addEventListener('pointerdown', (e) => {
+        if ((e.target as HTMLElement).closest('button')) return;
+        lastX = e.clientX;
+        stage.setPointerCapture(e.pointerId);
+      });
+      stage.addEventListener('pointermove', (e) => {
+        if (lastX === null) return;
+        const dx = e.clientX - lastX;
+        lastX = e.clientX;
+        this.callbacks.onOrbitHero?.(dx * 0.012);
+      });
+      const end = (): void => {
+        lastX = null;
+      };
+      stage.addEventListener('pointerup', end);
+      stage.addEventListener('pointercancel', end);
+    }
   }
 
   private renderMutagenBench(): string {
@@ -838,6 +1070,10 @@ export class LairHubUI {
 
     this.root.querySelector('[data-action="open-coop"]')?.addEventListener('click', () => {
       this.callbacks.onOpenCoop?.();
+    });
+
+    this.root.querySelector('[data-action="enter-overworld"]')?.addEventListener('click', () => {
+      this.callbacks.onEnterOverworld?.();
     });
 
     this.root.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((btn) => {

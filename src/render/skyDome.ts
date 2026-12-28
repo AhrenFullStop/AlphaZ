@@ -165,6 +165,12 @@ export class NightSkyDome {
     return this.flash;
   }
 
+  public setBiomePalette(horizonHex: number, moonHex: number, coverage: number): void {
+    this.mat.uniforms.uHorizon.value.setHex(horizonHex);
+    this.mat.uniforms.uMoonColor.value.setHex(moonHex);
+    this.mat.uniforms.uCoverage.value = coverage;
+  }
+
   public consumeFlashTrigger(): boolean {
     if (!this.flashTriggered) return false;
     this.flashTriggered = false;

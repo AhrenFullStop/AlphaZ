@@ -9,7 +9,12 @@ import {
   createWoodPlankTexture,
 } from './textures';
 
-export type LairCameraView = 'main_menu' | 'war_table' | 'mutagen_bench' | 'roster';
+export type LairCameraView = 'main_menu' | 'war_table' | 'mutagen_bench' | 'roster' | 'hero_lab';
+
+export type GarageStation = 'heroes' | 'war_table' | 'workbench' | 'exit_valley';
+
+/** World-space anchor of the Hero Lab turntable pad (left of centre on screen so the right drawer stays clear). */
+const LAB_PAD = new THREE.Vector3(-0.5, 0, 1.75);
 
 interface CameraPreset {
   pos: THREE.Vector3;
@@ -32,6 +37,10 @@ const CAMERA_PRESETS: Record<LairCameraView, CameraPreset> = {
   roster: {
     pos: new THREE.Vector3(-0.15, 3.15, 6.75),
     lookAt: new THREE.Vector3(0.35, 1.32, -2.0),
+  },
+  hero_lab: {
+    pos: new THREE.Vector3(LAB_PAD.x + 1.05, 1.45, LAB_PAD.z + 4.9),
+    lookAt: new THREE.Vector3(LAB_PAD.x + 1.05, 1.12, LAB_PAD.z),
   },
 };
 
@@ -161,6 +170,16 @@ export class LairDioramaScene {
   private readonly alphaRig: AnimatedRig;
   private readonly hordeRigs: Array<{ rig: AnimatedRig; phase: number; zClass: ZombieClass }> = [];
 
+  private readonly labSpot: THREE.SpotLight;
+  private readonly labPad = new THREE.Group();
+  private labRig: AnimatedRig | null = null;
+  private labKey = '';
+  private labSpin = 0;
+  private labSpinVel = 0.35;
+  private labDragIdle = 0;
+  private readonly stationBoxes: Array<{ id: GarageStation; mesh: THREE.Mesh; anchor: THREE.Vector3 }> = [];
+  private readonly raycaster = new THREE.Raycaster();
+
   private elapsed = 0;
   private lastRosterKey = '';
   private shadowDirty = true;
@@ -205,6 +224,14 @@ export class LairDioramaScene {
     this.mutagenLight = new THREE.PointLight(0x4ade80, 7.2, 7.8, 1.4);
     this.mutagenLight.position.set(3.8, 1.75, 0.25);
     this.scene.add(this.mutagenLight);
+
+    // Hero Lab: cold-white spotlight + glowing turntable pad (inactive until `hero_lab` view)
+    this.labSpot = new THREE.SpotLight(0xdff3ff, 0, 11, Math.PI * 0.2, 0.55, 1.2);
+    this.labSpot.position.set(LAB_PAD.x + 0.9, 4.6, LAB_PAD.z + 2.2);
+    this.labSpot.target.position.set(LAB_PAD.x, 1.0, LAB_PAD.z);
+    this.scene.add(this.labSpot, this.labSpot.target);
+    this.buildLabPad();
+    this.buildStationHitBoxes();
 
     this.shaftMat = new THREE.ShaderMaterial({
       vertexShader: SHAFT_VERT,
@@ -735,20 +762,133 @@ export class LairDioramaScene {
     this.dioramaRoot.add(toolBoard);
   }
 
+  private buildLabPad(): void {
+    const padMat = new THREE.MeshStandardMaterial({ color: 0x1b2230, roughness: 0.5, metalness: 0.6 });
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.12, 0.1, 40), padMat);
+    disc.position.y = 0.05;
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0x4ade80, transparent: true, opacity: 0.85 });
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.0, 0.025, 8, 56), ringMat);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = 0.11;
+    const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.014, 8, 40), ringMat);
+    ring2.rotation.x = Math.PI / 2;
+    ring2.position.y = 0.11;
+    this.labPad.add(disc, ring, ring2);
+    this.labPad.position.copy(LAB_PAD);
+    this.labPad.visible = false;
+    this.dioramaRoot.add(this.labPad);
+  }
+
+  private buildStationHitBoxes(): void {
+    const defs: Array<{ id: GarageStation; pos: [number, number, number]; size: [number, number, number]; anchor: [number, number, number] }> = [
+      { id: 'war_table', pos: [-2.1, 0.95, 0.9], size: [2.6, 1.9, 1.8], anchor: [-2.1, 2.0, 0.9] },
+      { id: 'workbench', pos: [3.8, 1.1, 0.3], size: [1.9, 2.2, 3.0], anchor: [3.8, 2.45, 0.3] },
+      { id: 'heroes', pos: [0.4, 1.2, -1.7], size: [6.4, 2.6, 3.4], anchor: [1.75, 1.65, -1.25] },
+      { id: 'exit_valley', pos: [1.5, 1.9, -4.4], size: [3.2, 3.8, 1.6], anchor: [1.35, 3.15, -4.2] },
+    ];
+    for (const d of defs) {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(...d.size), new THREE.MeshBasicMaterial({ visible: false }));
+      mesh.position.set(...d.pos);
+      mesh.userData.station = d.id;
+      this.dioramaRoot.add(mesh);
+      this.stationBoxes.push({ id: d.id, mesh, anchor: new THREE.Vector3(...d.anchor) });
+    }
+
+    // Subtle glowing emerald threshold strip under the roll-up garage door (no extra PointLight)
+    const threshold = new THREE.Mesh(
+      new THREE.PlaneGeometry(3.0, 0.16),
+      new THREE.MeshBasicMaterial({ color: 0x4ade80, transparent: true, opacity: 0.72, side: THREE.DoubleSide })
+    );
+    threshold.rotation.x = -Math.PI / 2;
+    threshold.position.set(1.5, 0.025, -4.15);
+    this.dioramaRoot.add(threshold);
+    const thresholdGlow = new THREE.Mesh(
+      new THREE.PlaneGeometry(3.15, 0.55),
+      new THREE.MeshBasicMaterial({
+        color: 0x4ade80,
+        transparent: true,
+        opacity: 0.14,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    thresholdGlow.rotation.x = -Math.PI / 2;
+    thresholdGlow.position.set(1.5, 0.018, -3.9);
+    this.dioramaRoot.add(thresholdGlow);
+  }
+
+  /** Diegetic garage picking: raycast an NDC point (-1..1) against the invisible station volumes. */
+  public pickGarageStation(ndcX: number, ndcY: number): GarageStation | null {
+    this.camera.updateMatrixWorld();
+    this.raycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), this.camera);
+    const hits = this.raycaster.intersectObjects(
+      this.stationBoxes.map((b) => b.mesh),
+      false,
+    );
+    return hits.length ? (hits[0].object.userData.station as GarageStation) : null;
+  }
+
+  /** Projected 0..1 screen anchors for floating holo-tags above each garage station. */
+  public getStationScreenPoints(): Array<{ id: GarageStation; x: number; y: number; visible: boolean }> {
+    this.camera.updateMatrixWorld();
+    return this.stationBoxes.map((b) => {
+      const v = b.anchor.clone().project(this.camera);
+      return { id: b.id, x: (v.x + 1) / 2, y: (1 - v.y) / 2, visible: v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1 };
+    });
+  }
+
+  /**
+   * Hero Lab turntable: show one Hero (with equipped/previewed cosmetic) under a spotlight.
+   * Pass `null` to dismiss. Rebuilds the rig only when class/cosmetic changes.
+   */
+  public setHeroShowcase(zClass: ZombieClass | null, cosmetic = 'default'): void {
+    const key = zClass ? `${zClass}|${cosmetic}` : '';
+    if (key === this.labKey) return;
+    this.labKey = key;
+    if (this.labRig) {
+      this.labPad.remove(this.labRig.group);
+      this.labRig = null;
+    }
+    if (!zClass) return;
+    const keepSpin = this.labSpin;
+    const rig = createZombieMesh(zClass, cosmetic);
+    rig.group.position.set(0, 0.1, 0);
+    rig.group.rotation.y = keepSpin;
+    this.labPad.add(rig.group);
+    this.labRig = rig;
+    this.shadowDirty = true;
+  }
+
+  /** Drag-to-rotate the showcased Hero (radians). */
+  public orbitHeroShowcase(dx: number): void {
+    this.labSpin += dx;
+    this.labSpinVel = 0;
+    this.labDragIdle = 1.6;
+  }
+
   public setView(view: LairCameraView): void {
     this.currentView = view;
     this.shadowDirty = true;
+    const lab = view === 'hero_lab';
+    this.labPad.visible = lab;
+    this.rosterGroup.visible = !lab;
+    this.labSpot.intensity = lab ? 34 : 0;
+    if (!lab) this.setHeroShowcase(null);
   }
 
   /**
    * Synchronizes the live loitering zombies inside the garage with the 3-class SaveState.roster
    * (`normie`, `crawler`, `brute`) and reveals unlocked firearms on the Mutagen Workbench.
    */
-  public syncRoster(roster: HordeCounts, unlockedWeapons: WeaponId[]): void {
+  public syncRoster(
+    roster: HordeCounts,
+    unlockedWeapons: WeaponId[],
+    cosmetics: Partial<Record<ZombieClass, string>> = {},
+  ): void {
     this.benchPistol.visible = unlockedWeapons.includes('pistol');
     this.benchShotgun.visible = unlockedWeapons.includes('shotgun');
 
-    const key = `${roster.normie}|${roster.crawler}|${roster.skittish}|${roster.brute}|${roster.kamikaze}`;
+    const key = `${roster.normie}|${roster.crawler}|${roster.skittish}|${roster.brute}|${roster.kamikaze}|${Object.entries(cosmetics).map(([k, v]) => `${k}:${v}`).join(',')}`;
     if (key === this.lastRosterKey) return;
     this.lastRosterKey = key;
     this.shadowDirty = true;
@@ -794,7 +934,7 @@ export class LairDioramaScene {
       usedSlotIndices.add(slotIdx);
 
       const slot = LOITER_SLOTS[slotIdx];
-      const rig = createZombieMesh(zClass);
+      const rig = createZombieMesh(zClass, cosmetics[zClass] ?? 'default');
       rig.group.position.set(slot.x, 0, slot.z);
       rig.group.rotation.y = slot.rotY;
       this.rosterGroup.add(rig.group);
@@ -837,6 +977,15 @@ export class LairDioramaScene {
     dustAttr.needsUpdate = true;
 
     this.alphaRig.update(step, 0, 'idle', this.elapsed);
+    if (this.labRig) {
+      if (this.labDragIdle > 0) {
+        this.labDragIdle -= step;
+        if (this.labDragIdle <= 0) this.labSpinVel = 0.35;
+      }
+      this.labSpin += this.labSpinVel * step;
+      this.labRig.group.rotation.y = this.labSpin;
+      this.labRig.update(step, 0, 'idle', this.elapsed);
+    }
     for (let i = 0; i < this.hordeRigs.length; i++) {
       const h = this.hordeRigs[i];
       h.rig.update(step, 0, 'idle', this.elapsed + h.phase);

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { GraphicsQuality } from '../types';
+import type { BiomeTheme, GraphicsQuality } from '../types';
 import { sound } from './audio';
 import { NightSkyDome } from './skyDome';
 
@@ -297,6 +297,138 @@ export class DynamicLightingRig {
   public setQuality(quality: GraphicsQuality): void {
     if (quality === this.quality) return;
     this.applyQuality(quality);
+  }
+
+  /**
+   * Re-skins sky, fog, moon, bounce fill, and rain tint per outpost biome without creating new lights
+   * (preserves shader program invariance: programsDelta === 0).
+   */
+  public applyBiomeTheme(theme: BiomeTheme = 'lumberyard'): void {
+    const presets: Record<
+      BiomeTheme,
+      {
+        bg: number;
+        fogDensity: number;
+        moonColor: number;
+        moonInt: number;
+        hemiSky: number;
+        hemiGround: number;
+        hemiInt: number;
+        bounceColor: number;
+        bounceInt: number;
+        rainColor: number;
+        rainOpacity: number;
+        skyCoverage: number;
+      }
+    > = {
+      detention: {
+        bg: 0x112233,
+        fogDensity: 0.0074,
+        moonColor: 0xdceeff,
+        moonInt: 2.0,
+        hemiSky: 0x86c5f4,
+        hemiGround: 0x263848,
+        hemiInt: 1.48,
+        bounceColor: 0x7dd3fc,
+        bounceInt: 0.48,
+        rainColor: 0xe0f2fe,
+        rainOpacity: 0.34,
+        skyCoverage: 0.56,
+      },
+      lumberyard: {
+        bg: 0x162426,
+        fogDensity: 0.0072,
+        moonColor: 0xcbe0f2,
+        moonInt: 1.75,
+        hemiSky: 0x88b4cc,
+        hemiGround: 0x333c32,
+        hemiInt: 1.45,
+        bounceColor: 0xffc67d,
+        bounceInt: 0.58,
+        rainColor: 0xd6e8f2,
+        rainOpacity: 0.26,
+        skyCoverage: 0.52,
+      },
+      strip_mall: {
+        bg: 0x1a1630,
+        fogDensity: 0.0068,
+        moonColor: 0xd4c8ff,
+        moonInt: 1.72,
+        hemiSky: 0x9b8be8,
+        hemiGround: 0x382848,
+        hemiInt: 1.5,
+        bounceColor: 0xf472b6,
+        bounceInt: 0.62,
+        rainColor: 0xe9d5ff,
+        rainOpacity: 0.30,
+        skyCoverage: 0.48,
+      },
+      suburban: {
+        bg: 0x131d32,
+        fogDensity: 0.0062,
+        moonColor: 0xd8e6ff,
+        moonInt: 1.88,
+        hemiSky: 0x89b1e8,
+        hemiGround: 0x2e3b4e,
+        hemiInt: 1.42,
+        bounceColor: 0xfde68a,
+        bounceInt: 0.44,
+        rainColor: 0xcbd5e1,
+        rainOpacity: 0.20,
+        skyCoverage: 0.44,
+      },
+      substation: {
+        bg: 0x0f1f38,
+        fogDensity: 0.0078,
+        moonColor: 0x9ee7ff,
+        moonInt: 1.9,
+        hemiSky: 0x5ca4e8,
+        hemiGround: 0x1f2f45,
+        hemiInt: 1.46,
+        bounceColor: 0x22d3ee,
+        bounceInt: 0.66,
+        rainColor: 0xbae6fd,
+        rainOpacity: 0.36,
+        skyCoverage: 0.68,
+      },
+      industrial: {
+        bg: 0x241c1a,
+        fogDensity: 0.0080,
+        moonColor: 0xffd7b0,
+        moonInt: 1.68,
+        hemiSky: 0xb08b72,
+        hemiGround: 0x3b2c25,
+        hemiInt: 1.44,
+        bounceColor: 0xf97316,
+        bounceInt: 0.68,
+        rainColor: 0xfde6cc,
+        rainOpacity: 0.25,
+        skyCoverage: 0.62,
+      },
+    };
+
+    const p = presets[theme] ?? presets.lumberyard;
+    if (this.scene.background instanceof THREE.Color) {
+      this.scene.background.setHex(p.bg);
+    } else {
+      this.scene.background = new THREE.Color(p.bg);
+    }
+    if (this.scene.fog instanceof THREE.FogExp2) {
+      this.scene.fog.color.setHex(p.bg);
+      this.scene.fog.density = p.fogDensity;
+    } else {
+      this.scene.fog = new THREE.FogExp2(p.bg, p.fogDensity);
+    }
+    this.skyDome.setBiomePalette(p.bg, p.moonColor, p.skyCoverage);
+    this.hemiLight.color.setHex(p.hemiSky);
+    this.hemiLight.groundColor.setHex(p.hemiGround);
+    this.hemiLight.intensity = p.hemiInt;
+    this.moonLight.color.setHex(p.moonColor);
+    this.moonLight.intensity = p.moonInt;
+    this.warmBounceLight.color.setHex(p.bounceColor);
+    this.warmBounceLight.intensity = p.bounceInt;
+    this.rainMaterial.color.setHex(p.rainColor);
+    this.rainMaterial.opacity = p.rainOpacity;
   }
 
   /**

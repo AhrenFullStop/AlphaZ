@@ -1163,6 +1163,38 @@ body {
   transition: color 0.14s ease;
 }
 
+.az-eye-meter {
+  border-radius: 50%;
+  transition: box-shadow 0.22s ease, background 0.22s ease;
+}
+
+.az-eye-meter.az-lit-shadow {
+  background: radial-gradient(circle, rgba(16, 185, 129, 0.16) 0%, rgba(4, 12, 16, 0.72) 72%);
+  box-shadow: inset 0 0 8px rgba(4, 24, 18, 0.9), 0 0 0 1px rgba(74, 222, 128, 0.28);
+}
+
+.az-eye-meter.az-lit-dim {
+  background: radial-gradient(circle, rgba(148, 163, 184, 0.14) 0%, rgba(10, 16, 26, 0.45) 72%);
+  box-shadow: 0 0 0 1px rgba(226, 232, 240, 0.22);
+}
+
+.az-eye-meter.az-lit-exposed {
+  background: radial-gradient(circle, rgba(251, 191, 36, 0.42) 0%, rgba(245, 158, 11, 0.14) 72%);
+  box-shadow: 0 0 12px rgba(251, 191, 36, 0.65), 0 0 0 1.5px rgba(253, 224, 71, 0.85);
+}
+
+.az-ammo-low {
+  border-color: #ef4444 !important;
+  color: #fecaca !important;
+  animation: az-ammo-pulse 1.1s ease-in-out infinite;
+}
+
+@keyframes az-ammo-pulse {
+  50% {
+    box-shadow: 0 0 12px rgba(239, 68, 68, 0.8);
+  }
+}
+
 .az-hp-slim-wrap {
   display: flex;
   flex-direction: column;
@@ -3693,24 +3725,1128 @@ body {
 
 @media (max-width: 720px) {
   .az-lair-topbar {
-    padding: 4px 6px;
-    gap: 4px;
-  }
-  .az-res-strip {
-    gap: 4px;
-  }
-  .az-res-pill {
-    padding: 4px 6px;
-    font-size: 10.5px;
+    padding: 3px 5px;
     gap: 3px;
   }
+  .az-res-strip {
+    gap: 3px;
+  }
+  .az-res-strip .az-rank-pill {
+    display: none;
+  }
+  .az-res-pill {
+    height: 28px;
+    padding: 0 5px;
+    font-size: 9.5px;
+    gap: 2px;
+  }
   .az-lair-tabs {
-    gap: 4px;
+    gap: 3px;
   }
   .az-tab-btn {
-    padding: 5px 7px;
-    font-size: 10px;
-    gap: 4px;
-    min-height: 30px;
+    padding: 0 5px;
+    font-size: 8.5px;
+    letter-spacing: 0.04em;
+    gap: 3px;
+    min-height: 28px;
   }
+}
+
+/* ==========================================================================
+   ALPHA Z 7.0 — Hero Lab (3D showcase + skill tree + cosmetics)
+   ========================================================================== */
+.az-lair-root.az-lab-mode {
+  background: radial-gradient(ellipse at 30% 55%, rgba(8, 14, 24, 0) 0%, rgba(4, 8, 14, 0.55) 100%);
+}
+.az-lab {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+.az-lab-stage {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  pointer-events: auto;
+  touch-action: pan-y;
+  cursor: grab;
+}
+.az-lab-strip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  z-index: 2;
+}
+.az-lab-av {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(148, 163, 184, 0.35);
+  background: rgba(7, 11, 18, 0.72);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+.az-lab-av.az-on {
+  border-color: var(--hc, #4ade80);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.08), 0 0 14px var(--hc, #4ade80);
+  background: rgba(14, 24, 36, 0.92);
+}
+.az-lab-av-locked {
+  opacity: 0.55;
+  border-style: dashed;
+}
+.az-lab-av-lock {
+  font-weight: 900;
+  color: var(--az-ink-muted);
+  font-size: 15px;
+}
+.az-lab-av-slot {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--az-brass);
+  color: #111;
+  font-size: 9px;
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.az-lab-nameplate {
+  position: absolute;
+  left: 50px;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: linear-gradient(90deg, rgba(5, 9, 15, 0.78), rgba(5, 9, 15, 0.2));
+  border-left: 3px solid var(--hc, #4ade80);
+  pointer-events: none;
+}
+.az-lab-nameplate .az-lab-deploy {
+  pointer-events: auto;
+}
+.az-lab-nm {
+  font-size: 16px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+}
+.az-lab-nm .az-mono {
+  font-size: 10px;
+  color: var(--az-ink-dim);
+}
+.az-lab-role {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.az-lab-deploy {
+  margin-top: 3px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.4);
+  background: rgba(7, 11, 18, 0.75);
+  color: var(--az-ink-dim);
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+.az-lab-deploy.az-on {
+  border-color: var(--hc, #4ade80);
+  color: var(--hc, #4ade80);
+  background: rgba(10, 30, 22, 0.8);
+}
+.az-lab-drag-hint {
+  position: absolute;
+  right: 6px;
+  top: 4px;
+  font-size: 8.5px;
+  letter-spacing: 0.14em;
+  color: rgba(203, 213, 225, 0.5);
+  font-weight: 800;
+  pointer-events: none;
+}
+.az-lab-drawer {
+  flex: 0 0 min(47%, 400px);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 7px;
+  pointer-events: auto;
+  min-height: 0;
+  overflow: hidden;
+}
+.az-lab-tabs {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.az-lab-tab {
+  flex: 1;
+  height: 28px;
+  border-radius: 6px;
+  border: 1px solid var(--az-line);
+  background: rgba(7, 11, 18, 0.6);
+  color: var(--az-ink-muted);
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  cursor: pointer;
+}
+.az-lab-tab.az-on {
+  border-color: rgba(245, 158, 11, 0.7);
+  background: rgba(245, 158, 11, 0.16);
+  color: var(--az-lamp);
+}
+.az-lab-body {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+}
+.az-lab-empty {
+  margin: auto;
+  text-align: center;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  font-size: 13px;
+  color: var(--az-ink-dim);
+}
+.az-lab-empty span {
+  font-size: 10px;
+  color: var(--az-ink-muted);
+}
+.az-lab-detail {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: rgba(7, 11, 18, 0.7);
+  border: 1px solid var(--az-line);
+  min-height: 38px;
+}
+.az-lab-hint {
+  justify-content: center;
+  color: var(--az-ink-muted);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+}
+.az-lab-detail-txt {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.az-lab-detail-txt b {
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+}
+.az-lab-detail-txt span {
+  font-size: 10px;
+  color: var(--az-ink-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.az-lab-detail .az-btn {
+  flex-shrink: 0;
+  gap: 4px;
+  min-height: 28px;
+  padding: 0 10px;
+  font-size: 10.5px;
+}
+
+/* Skill tree */
+.az-sk-tree {
+  position: absolute;
+  inset: 4px 10px 4px 10px;
+}
+.az-sk-lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.az-sk-lines line {
+  stroke: rgba(148, 163, 184, 0.28);
+  stroke-width: 1.6;
+  vector-effect: non-scaling-stroke;
+  stroke-dasharray: 4 4;
+}
+.az-sk-lines line.az-ln-live {
+  stroke: var(--hc);
+  stroke-dasharray: 5 3;
+  opacity: 0.85;
+  animation: az-dash 1.2s linear infinite;
+}
+.az-sk-lines line.az-ln-on {
+  stroke: var(--hc);
+  stroke-dasharray: none;
+  stroke-width: 2.6;
+}
+@keyframes az-dash {
+  to {
+    stroke-dashoffset: -16;
+  }
+}
+.az-sk-node {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  width: 76px;
+}
+.az-sk-ring {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 900;
+  font-size: 12px;
+  border: 2px solid rgba(148, 163, 184, 0.4);
+  background: rgba(7, 11, 18, 0.9);
+  color: var(--az-ink-muted);
+}
+.az-sk-name {
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: var(--az-ink-dim);
+  line-height: 1.05;
+  text-align: center;
+  text-shadow: 0 1px 3px #000;
+}
+.az-sk-open .az-sk-ring {
+  border-color: var(--hc);
+  color: var(--hc);
+  animation: az-sk-pulse 1.6s ease-in-out infinite;
+}
+.az-sk-owned .az-sk-ring {
+  background: var(--hc);
+  border-color: #fff;
+  color: #06120b;
+  box-shadow: 0 0 14px var(--hc);
+}
+.az-sk-locked {
+  opacity: 0.55;
+}
+.az-sk-node.az-sel .az-sk-ring {
+  outline: 2px solid var(--az-lamp);
+  outline-offset: 2px;
+}
+@keyframes az-sk-pulse {
+  50% {
+    box-shadow: 0 0 12px var(--hc);
+  }
+}
+
+/* Cosmetics */
+.az-look-grid {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+  gap: 6px;
+}
+.az-look-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 4px;
+  border-radius: 9px;
+  border: 1.5px solid rgba(148, 163, 184, 0.25);
+  background: rgba(9, 14, 24, 0.85);
+  color: var(--az-ink);
+  cursor: pointer;
+  min-height: 0;
+}
+.az-look-card.az-sel {
+  border-color: var(--ac);
+  box-shadow: inset 0 0 14px rgba(255, 255, 255, 0.05), 0 0 10px var(--ac);
+}
+.az-look-swatch {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff 0%, var(--ac) 42%, #0b0f17 100%);
+}
+.az-look-name {
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+}
+.az-look-tag {
+  font-size: 8.5px;
+  font-weight: 800;
+  color: var(--az-ink-muted);
+  letter-spacing: 0.08em;
+}
+.az-look-card.az-eq .az-look-tag {
+  color: var(--az-emerald);
+}
+
+/* Care */
+.az-care {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  justify-content: center;
+}
+.az-care-stats {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--az-ink-dim);
+}
+.az-care-stats b {
+  color: var(--az-ink);
+}
+.az-care-hunger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 10px;
+}
+.az-care-pros {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 10px;
+  font-weight: 700;
+}
+.az-care-btns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+}
+.az-care-btns .az-pack-btn,
+.az-care-btns .az-pack-max,
+.az-care-btns .az-pack-rav-on {
+  height: 28px;
+  font-size: 10px;
+}
+
+/* ==========================================================================
+   ALPHA Z 7.0 — Floating world-space Hero trackers + crane banner + pause slots
+   ========================================================================== */
+.az-world-trackers {
+  position: fixed;
+  inset: 0;
+  z-index: 15;
+  pointer-events: none;
+  overflow: hidden;
+}
+.az-world-tracker {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px 2px 3px;
+  border-radius: 999px;
+  background: rgba(5, 9, 15, 0.62);
+  border: 1px solid var(--trk-c, #4ade80);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+  box-shadow: 0 0 10px color-mix(in srgb, var(--trk-c, #4ade80) 40%, transparent);
+}
+.az-world-tracker::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -5px;
+  transform: translateX(-50%);
+  border: 4px solid transparent;
+  border-top-color: var(--trk-c, #4ade80);
+  border-bottom: 0;
+}
+.az-world-tracker.az-offscreen {
+  transform: translate(-50%, -50%);
+  opacity: 0.85;
+}
+.az-world-tracker.az-offscreen::after {
+  display: none;
+}
+.az-world-tracker.az-staged {
+  opacity: 0.6;
+  border-style: dashed;
+}
+.az-trk-slot {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--trk-c, #4ade80);
+  color: #06120b;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9px;
+  font-weight: 900;
+}
+.az-trk-dist {
+  color: var(--az-ink-dim);
+  font-size: 9px;
+}
+.az-trk-hp {
+  width: 22px;
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.15);
+  overflow: hidden;
+}
+.az-trk-hp i {
+  display: block;
+  height: 100%;
+  background: var(--trk-c, #4ade80);
+}
+.az-crane-banner {
+  position: fixed;
+  top: calc(var(--safe-top) + 48px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 17;
+  padding: 4px 14px;
+  border-radius: 999px;
+  background: rgba(5, 9, 15, 0.78);
+  border: 1px solid rgba(56, 189, 248, 0.6);
+  color: #bae6fd;
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  pointer-events: none;
+}
+.az-crane-holding {
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.85), 0 0 18px rgba(56, 189, 248, 0.7) !important;
+}
+.az-pause-slots {
+  display: flex;
+  gap: 3px;
+}
+.az-pause-slot {
+  min-width: 30px;
+  height: 28px;
+  border-radius: 999px;
+  border: 1px solid var(--az-line-strong);
+  background: rgba(7, 11, 18, 0.7);
+  color: var(--az-ink-dim);
+  font-size: 11px;
+  font-weight: 900;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.az-pause-slot.az-active {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: #38bdf8;
+  color: #e0f2fe;
+}
+
+/* ==========================================================================
+   ALPHA Z 7.0 — Blueprint avatars (A/B allocation, no "NOW")
+   ========================================================================== */
+.az-bp-avatar-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 21;
+  pointer-events: none;
+  overflow: hidden;
+}
+.az-bp-lines-svg {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.az-bp-avatar {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px 3px 4px;
+  border-radius: 999px;
+  border: 2px solid var(--av-c);
+  background: rgba(6, 10, 17, 0.86);
+  color: var(--az-ink);
+  font-size: 10px;
+  font-weight: 900;
+  cursor: pointer;
+  pointer-events: auto;
+  box-shadow: 0 0 12px color-mix(in srgb, var(--av-c) 55%, transparent);
+}
+.az-bp-avatar.az-selected {
+  outline: 2px solid var(--az-lamp);
+  outline-offset: 2px;
+}
+.az-bp-av-slot {
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: var(--slot-c);
+  color: #04101a;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+}
+.az-bp-av-ico {
+  display: flex;
+  color: var(--av-c);
+}
+.az-bp-target-dot {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid var(--av-c);
+  background: rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+.az-bp-target-dot span {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 8.5px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  color: var(--av-c);
+  white-space: nowrap;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(5, 9, 15, 0.72);
+  text-shadow: 0 1px 3px #000;
+}
+.az-bp-target-dot.az-selected {
+  box-shadow: 0 0 12px var(--av-c);
+}
+.az-bp-dock-wrap {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: calc(var(--safe-bottom) + 10px);
+  display: flex;
+  justify-content: center;
+  padding: 0 10px;
+  pointer-events: none;
+  z-index: 23;
+}
+.az-bp-dock-v7 {
+  gap: 8px;
+}
+.az-bp-hero-cards {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.az-bp-hero-card {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 9px;
+  border: 1.5px solid rgba(148, 163, 184, 0.25);
+  background: rgba(7, 11, 18, 0.72);
+  cursor: pointer;
+}
+.az-bp-hero-card.az-selected {
+  border-color: var(--hc);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--hc) 40%, transparent);
+}
+.az-bp-hc-meta {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.1;
+  min-width: 0;
+}
+.az-bp-hc-meta strong {
+  font-size: 10.5px;
+  font-weight: 900;
+}
+.az-bp-hc-meta span {
+  font-size: 8.5px;
+  color: var(--az-ink-muted);
+  font-weight: 800;
+  white-space: nowrap;
+}
+.az-bp-slot-toggle {
+  display: flex;
+  border-radius: 999px;
+  overflow: hidden;
+  border: 1px solid var(--az-line-strong);
+}
+.az-bp-slot-btn {
+  width: 26px;
+  height: 24px;
+  border: none;
+  background: rgba(7, 11, 18, 0.8);
+  color: var(--az-ink-muted);
+  font-weight: 900;
+  font-size: 11px;
+  cursor: pointer;
+}
+.az-bp-slot-btn.az-on-a {
+  background: #38bdf8;
+  color: #04101a;
+}
+.az-bp-slot-btn.az-on-b {
+  background: #f97316;
+  color: #1a0a02;
+}
+
+@media (max-height: 410px), (max-width: 720px) {
+  .az-lab-av {
+    width: 36px;
+    height: 36px;
+  }
+  .az-lab-drawer {
+    flex-basis: min(50%, 360px);
+    padding: 5px;
+    gap: 4px;
+  }
+  .az-sk-ring {
+    width: 34px;
+    height: 34px;
+  }
+  .az-sk-node {
+    width: 70px;
+  }
+  .az-lab-nm {
+    font-size: 14px;
+  }
+}
+
+/* ==========================================================================
+   ALPHA Z 7.0 — Diegetic 3D Garage Station Tags
+   ========================================================================== */
+.az-lair-root.az-garage-mode {
+  background: radial-gradient(ellipse at 50% 55%, rgba(8, 14, 24, 0) 0%, rgba(4, 8, 14, 0.36) 100%);
+}
+.az-garage-stage {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.az-station-tag {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(7, 11, 18, 0.78);
+  border: 1.5px solid var(--st-c, #f59e0b);
+  color: var(--az-ink);
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+  pointer-events: auto;
+  backdrop-filter: blur(6px);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--st-c, #f59e0b) 42%, transparent);
+  transition: transform 0.12s ease, background 0.12s ease;
+}
+.az-station-tag::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  transform: translateX(-50%);
+  border: 5px solid transparent;
+  border-top-color: var(--st-c, #f59e0b);
+  border-bottom: 0;
+}
+.az-station-tag:hover,
+.az-station-tag:active {
+  transform: translate(-50%, -108%) scale(1.04);
+  background: rgba(15, 23, 36, 0.92);
+}
+.az-tab-btn.az-tab-valley {
+  border-color: rgba(74, 222, 128, 0.52);
+  color: #bbf7d0;
+  background: rgba(20, 83, 45, 0.36);
+}
+.az-garage-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 4px;
+  transform: translateX(-50%);
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(6, 10, 17, 0.65);
+  border: 1px solid var(--az-line);
+  color: var(--az-ink-dim);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  pointer-events: none;
+}
+
+/* ==========================================================================
+   ALPHA Z 7.0 — Walkable Haven Valley Overworld HUD (Zero Scrollbar Mobile)
+   ========================================================================== */
+.az-ow-root {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  pointer-events: none;
+  padding:
+    calc(var(--safe-top) + 8px)
+    calc(var(--safe-right) + 12px)
+    calc(var(--safe-bottom) + 10px)
+    calc(var(--safe-left) + 12px);
+}
+.az-ow-markers {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.az-ow-marker {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 7px;
+  background: rgba(5, 9, 15, 0.66);
+  border: 1px solid var(--mk-c, #f59e0b);
+  white-space: nowrap;
+  box-shadow: 0 0 12px color-mix(in srgb, var(--mk-c, #f59e0b) 35%, transparent);
+}
+.az-ow-marker b {
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: var(--mk-c, #f59e0b);
+}
+.az-ow-marker span {
+  font-size: 8px;
+  color: var(--az-ink-dim);
+  letter-spacing: 0.05em;
+}
+.az-ow-marker.az-mk-hero {
+  border-width: 1.5px;
+}
+.az-ow-top {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.az-ow-tl {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.az-ow-zone {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+}
+.az-ow-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #4ade80;
+  box-shadow: 0 0 8px #4ade80;
+}
+.az-ow-res {
+  display: flex;
+  gap: 4px;
+}
+.az-ow-rpill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(6, 10, 17, 0.72);
+  border: 1px solid var(--az-line);
+  font-size: 10px;
+  font-weight: 800;
+}
+.az-ow-pack {
+  display: flex;
+  gap: 4px;
+}
+.az-ow-hero {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(6, 10, 17, 0.72);
+  border: 1px solid;
+  font-size: 9px;
+  font-weight: 900;
+}
+.az-ow-compass {
+  position: relative;
+  width: min(300px, 42vw);
+  height: 28px;
+  border-radius: 999px;
+  background: rgba(6, 10, 17, 0.72);
+  border: 1px solid var(--az-line-strong);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.az-ow-compass-track {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+.az-ow-compass-tick {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 1.5px;
+  background: rgba(253, 230, 138, 0.55);
+  transform: translateX(-50%);
+}
+.az-ow-card {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 10px;
+  font-weight: 900;
+  color: rgba(226, 232, 240, 0.72);
+}
+.az-ow-pip {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-size: 10px;
+  line-height: 0.9;
+  font-weight: 900;
+  text-shadow: 0 1px 3px #000;
+}
+.az-ow-pip i {
+  font-style: normal;
+  font-size: 7px;
+  color: #e2e8f0;
+}
+.az-ow-tr {
+  display: flex;
+  gap: 5px;
+  pointer-events: auto;
+}
+.az-ow-callout {
+  position: fixed;
+  top: calc(var(--safe-top) + 48px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: rgba(6, 10, 17, 0.86);
+  border: 1.5px solid #4ade80;
+  color: #dcfce7;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  white-space: nowrap;
+}
+.az-ow-tone-gold { border-color: #f59e0b; color: #fef3c7; }
+.az-ow-tone-cyan { border-color: #38bdf8; color: #e0f2fe; }
+.az-ow-controls {
+  position: fixed;
+  right: calc(var(--safe-right) + 14px);
+  bottom: calc(var(--safe-bottom) + 14px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: auto;
+}
+.az-ow-prompt {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 2px solid #f59e0b;
+  background: rgba(12, 18, 28, 0.9);
+  color: #fef3c7;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  box-shadow: 0 0 18px rgba(245, 158, 11, 0.35);
+}
+.az-ow-prompt.az-hero {
+  border-color: #4ade80;
+  color: #dcfce7;
+  box-shadow: 0 0 18px rgba(74, 222, 128, 0.55);
+}
+.az-ow-prompt.az-locked {
+  border-color: #ef4444;
+  color: #fecaca;
+  opacity: 0.85;
+}
+.az-ow-prompt-key {
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.14);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+}
+.az-ow-bite {
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  border: 2px solid #ef4444;
+  background: rgba(68, 12, 18, 0.85);
+  color: #fecaca;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  box-shadow: 0 0 16px rgba(239, 68, 68, 0.35);
+}
+.az-ow-pad-row {
+  display: flex;
+  gap: 8px;
+}
+.az-ow-mini {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(226, 232, 240, 0.28);
+  background: rgba(10, 16, 26, 0.82);
+  color: #e2e8f0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.38);
+}
+.az-ow-mini.az-pad-emerald {
+  border-color: #4ade80;
+  background: rgba(20, 83, 45, 0.65);
+  color: #bbf7d0;
+}
+.az-ow-mini.az-pad-cyan {
+  border-color: #38bdf8;
+  background: rgba(12, 74, 110, 0.65);
+  color: #bae6fd;
+}
+.az-ow-modal-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(4, 8, 14, 0.65);
+  pointer-events: auto;
+}
+.az-ow-modal {
+  width: min(560px, 92vw);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.az-ow-modal-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  color: var(--az-lamp);
+}
+.az-ow-dest-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 6px;
+}
+.az-ow-dest {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--az-line-strong);
+  background: rgba(7, 11, 18, 0.85);
+  color: var(--az-ink);
+  cursor: pointer;
+  text-align: left;
+}
+.az-ow-dest.az-cleared {
+  border-color: rgba(74, 222, 128, 0.55);
+}
+.az-ow-dest:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+.az-ow-dest strong {
+  font-size: 11px;
+  font-weight: 900;
+}
+.az-ow-dest span {
+  font-size: 9px;
+  color: var(--az-ink-dim);
 }

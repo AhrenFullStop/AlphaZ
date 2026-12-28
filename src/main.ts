@@ -4,6 +4,7 @@ import './ui/styles.css';
 import { ALPHA_UPGRADES, ZOMBIE_CLASSES, ZOMBIE_CLASS_ORDER } from './data/classes';
 import { ALL_LEVELS, getLevelById } from './data/levels';
 import { LevelSession, type MissionResultPayload } from './engine/LevelSession';
+import { OverworldSession } from './engine/OverworldSession';
 import { CoopManager } from './net/CoopManager';
 import { preloadCharacterModels } from './render/gltfRig';
 import { sound } from './render/audio';
@@ -19,12 +20,15 @@ import type {
   LevelDef,
   MissionHUDState,
   MissionPhase,
+  SaveState,
+  ZombieClass,
 } from './types';
 import { BlueprintHUD } from './ui/BlueprintHUD';
 import { CoopLobbyUI } from './ui/CoopLobbyUI';
 import { DebriefUI } from './ui/DebriefUI';
 import { LairHubUI } from './ui/LairHubUI';
 import { MainMenuUI } from './ui/MainMenuUI';
+import { OverworldHUD } from './ui/OverworldHUD';
 import { RaidHUD } from './ui/RaidHUD';
 import { InputController } from './ui/TouchControls';
 import { StoryUI, preloadStoryArt } from './ui/StoryUI';
@@ -101,7 +105,12 @@ window.addEventListener('keydown', unlockAudioOnce);
 
 // Persistent 3D Lair Diorama (used for Main Menu, Lair Hub, and Debrief backdrop)
 const lairScene = new LairDioramaScene();
-lairScene.syncRoster(initialSave.roster, initialSave.unlockedWeapons);
+function syncLair(st: SaveState): void {
+  const cosmetics: Partial<Record<ZombieClass, string>> = {};
+  for (const cls of ZOMBIE_CLASS_ORDER) cosmetics[cls] = st.heroes[cls]?.equippedCosmetic ?? 'default';
+  lairScene.syncRoster(st.roster, st.unlockedWeapons, cosmetics);
+}
+syncLair(initialSave);
 
 const ZERO_SQUAD: HordeCounts = { normie: 0, crawler: 0, skittish: 0, brute: 0, kamikaze: 0 };
 
@@ -109,6 +118,7 @@ const ZERO_SQUAD: HordeCounts = { normie: 0, crawler: 0, skittish: 0, brute: 0, 
 let currentScreen: AppScreen = 'main_menu';
 let currentLairTab: LairTab = 'war_table';
 let activeSession: LevelSession | null = null;
+let activeOverworld: OverworldSession | null = null;
 let activeLevel: LevelDef | null = null;
 let lastDeployedSquad: HordeCounts = { ...ZERO_SQUAD };
 let lastPhase: MissionPhase | null = null;
@@ -221,7 +231,7 @@ const mainMenuUI = new MainMenuUI(uiLayer, {
     sound.playClick();
     saveStore.resetCampaign();
     const fresh = saveStore.getState();
-    lairScene.syncRoster(fresh.roster, fresh.unlockedWeapons);
+    syncLair(fresh);
     continueCampaign();
   },
   onSelectArchiveLevel: (levelId: string) => {
@@ -253,7 +263,7 @@ const lairHubUI = new LairHubUI(uiLayer, {
   onTabChange: (tab: LairTab) => {
     sound.playClick();
     currentLairTab = tab;
-    lairScene.setView(tab);
+    lairScene.setView(tab === 'garage' ? 'main_menu' : tab === 'roster' ? 'hero_lab' : tab);
   },
   onLaunchMission: (levelId: string, squad: HordeCounts) => {
     sound.playClick();
@@ -323,6 +333,64 @@ const lairHubUI = new LairHubUI(uiLayer, {
     sound.playClick();
     openCoopLobby();
   },
+  onUnlockSkill: (zClass, nodeId) => {
+    if (saveStore.unlockHeroSkill(zClass, nodeId)) {
+      sound.playHeroUnlock();
+    } else {
+      sound.playClick();
+    }
+  },
+  onBuyCosmetic: (zClass, cosmeticId) => {
+    if (saveStore.buyOrEquipCosmetic(zClass, cosmeticId)) {
+      sound.playScan();
+    } else {
+      sound.playClick();
+    }
+  },
+  onHeroLabFocus: (zClass, cosmeticId) => {
+    lairScene.setHeroShowcase(zClass, cosmeticId);
+  },
+  onOrbitHero: (dx) => {
+    lairScene.orbitHeroShowcase(dx);
+  },
+  onEnterOverworld: () => {
+    sound.playClick();
+    enterOverworld();
+  },
+  onPickGarageCanvas: (ndcX, ndcY) => {
+    const st = lairScene.pickGarageStation(ndcX, ndcY);
+    if (st === 'heroes') lairHubUI.setTab('roster');
+    else if (st === 'war_table') lairHubUI.setTab('war_table');
+    else if (st === 'workbench') {
+      const f = saveStore.getState().unlockedFeatures;
+      if (f.lairHub || f.mutagenBench) lairHubUI.setTab('mutagen_bench');
+    } else if (st === 'exit_valley') {
+      sound.playGateUnlock();
+      enterOverworld();
+    }
+  },
+});
+
+const overworldHUD = new OverworldHUD(uiLayer, {
+  onInteract: () => activeOverworld?.actionInteract(),
+  onBite: () => activeOverworld?.actionBite(),
+  onToggleCrouch: () => activeOverworld?.toggleCrouch(),
+  onToggleSprint: () => activeOverworld?.toggleSprint(),
+  onJump: () => activeOverworld?.actionJump(),
+  onEnterGarage: () => {
+    sound.playGateUnlock();
+    enterLairHub('garage');
+  },
+  onOpenCoop: () => {
+    sound.playClick();
+    openCoopLobby();
+  },
+  onBackToMenu: () => {
+    sound.playClick();
+    enterMainMenu();
+  },
+  onFastTravel: (destId) => activeOverworld?.fastTravelTo(destId),
+  onCloseSignpost: () => activeOverworld?.closeSignpost(),
 });
 
 const blueprintHUD = new BlueprintHUD(uiLayer, {
@@ -352,6 +420,10 @@ const blueprintHUD = new BlueprintHUD(uiLayer, {
   onSelectIntelPin: (pin) => {
     sound.playClick();
     activeSession?.handleSelectIntelPin(pin, blueprintHUD.getSelection());
+  },
+  onSetOrderSlot: (orderId, slot) => {
+    sound.playClick();
+    activeSession?.setOrderSlot(orderId, slot);
   },
 });
 
@@ -407,12 +479,33 @@ const raidHUD = new RaidHUD(uiLayer, {
     activeSession?.swapWeapon();
   },
   onGoA: () => {
+    const already = Boolean(activeSession?.getHUDState().goAFired);
     activeSession?.triggerGoA();
-    if (activeCoopRaid) coopManager.sendAction('go_a', '', 0, 0, 0);
+    if (activeCoopRaid && !already) coopManager.sendAction('go_a', '', 0, 0, 0);
+  },
+  onGoAStart: () => {
+    const already = Boolean(activeSession?.getHUDState().goAFired);
+    activeSession?.beginGoCrane('A');
+    if (activeCoopRaid && !already) coopManager.sendAction('go_a', '', 0, 0, 0);
+  },
+  onGoAEnd: () => {
+    activeSession?.endGoCrane();
   },
   onGoB: () => {
+    const already = Boolean(activeSession?.getHUDState().goBFired);
     activeSession?.triggerGoB();
-    if (activeCoopRaid) coopManager.sendAction('go_b', '', 0, 0, 0);
+    if (activeCoopRaid && !already) coopManager.sendAction('go_b', '', 0, 0, 0);
+  },
+  onGoBStart: () => {
+    const already = Boolean(activeSession?.getHUDState().goBFired);
+    activeSession?.beginGoCrane('B');
+    if (activeCoopRaid && !already) coopManager.sendAction('go_b', '', 0, 0, 0);
+  },
+  onGoBEnd: () => {
+    activeSession?.endGoCrane();
+  },
+  onSetPauseSlot: (slot) => {
+    activeSession?.setPauseRouteSlot(slot);
   },
   onToggleCrouch: () => {
     sound.playClick();
@@ -505,6 +598,26 @@ inputController.setBlueprintCallbacks({
 
 // Wire desktop keyboard action shortcuts
 inputController.onKeyAction((action) => {
+  if (currentScreen === 'overworld' && activeOverworld) {
+    switch (action) {
+      case 'interact':
+        activeOverworld.actionInteract();
+        break;
+      case 'bite':
+        activeOverworld.actionBite();
+        break;
+      case 'crouch_toggle':
+        activeOverworld.toggleCrouch();
+        break;
+      case 'jump':
+        activeOverworld.actionJump();
+        break;
+      case 'menu':
+        enterLairHub('garage');
+        break;
+    }
+    return;
+  }
   if (currentScreen !== 'mission' || !activeSession) return;
   const hud = activeSession.getHUDState();
 
@@ -534,10 +647,24 @@ inputController.onKeyAction((action) => {
       activeSession.toggleCrouch();
       break;
     case 'go_a':
-      if (hud.phase === 'raid' || hud.phase === 'tactical_pause') activeSession.triggerGoA();
+      if (hud.phase === 'raid' || hud.phase === 'tactical_pause' || hud.phase === 'go_cinematic') {
+        const already = Boolean(hud.goAFired);
+        activeSession.beginGoCrane('A');
+        if (activeCoopRaid && !already) coopManager.sendAction('go_a', '', 0, 0, 0);
+      }
+      break;
+    case 'go_a_up':
+      activeSession.endGoCrane();
       break;
     case 'go_b':
-      if (hud.phase === 'raid' || hud.phase === 'tactical_pause') activeSession.triggerGoB();
+      if (hud.phase === 'raid' || hud.phase === 'tactical_pause' || hud.phase === 'go_cinematic') {
+        const already = Boolean(hud.goBFired);
+        activeSession.beginGoCrane('B');
+        if (activeCoopRaid && !already) coopManager.sendAction('go_b', '', 0, 0, 0);
+      }
+      break;
+    case 'go_b_up':
+      activeSession.endGoCrane();
       break;
     case 'bite':
       activeSession.actionBite();
@@ -571,9 +698,12 @@ inputController.onKeyAction((action) => {
 
 // Keep Lair scene + Hub UI synced whenever save state updates
 saveStore.subscribe((save) => {
-  lairScene.syncRoster(save.roster, save.unlockedWeapons);
+  syncLair(save);
   if (currentScreen === 'lair_hub') {
     lairHubUI.refresh(save);
+  }
+  if (currentScreen === 'overworld') {
+    activeOverworld?.syncSave(save);
   }
   if (coopLobbyUI.isVisible()) {
     coopLobbyUI.update(save, coopManager.getLobbyState());
@@ -589,10 +719,18 @@ function disposeActiveSession(): void {
   lastHudCrouch = null;
 }
 
+function disposeActiveOverworld(): void {
+  if (activeOverworld) {
+    activeOverworld.dispose();
+    activeOverworld = null;
+  }
+}
+
 function hideAllUI(): void {
   storyUI.hide();
   mainMenuUI.hide();
   lairHubUI.hide();
+  overworldHUD.hide();
   raidHUD.hide();
   blueprintHUD.hide();
   debriefUI.hide();
@@ -601,19 +739,62 @@ function hideAllUI(): void {
 
 function enterMainMenu(): void {
   disposeActiveSession();
+  disposeActiveOverworld();
   hideAllUI();
   currentScreen = 'main_menu';
   inputController.setActive(false);
   inputController.setBlueprintMode(false);
   sound.setRainAmbience(false);
   const save = saveStore.getState();
-  lairScene.syncRoster(save.roster, save.unlockedWeapons);
+  syncLair(save);
   lairScene.setView('main_menu');
   mainMenuUI.show(save, ALL_LEVELS);
 }
 
+function enterOverworld(spawnOverride?: { x: number; z: number }): void {
+  disposeActiveSession();
+  disposeActiveOverworld();
+  hideAllUI();
+  currentScreen = 'overworld';
+  sound.setTensionLevel(0);
+
+  const save = saveStore.getState();
+  activeOverworld = new OverworldSession(
+    save,
+    {
+      onHUDUpdate: (hud) => {
+        if (currentScreen === 'overworld') overworldHUD.update(hud);
+      },
+      onEnterGarage: () => {
+        enterLairHub('garage');
+      },
+      onEnterStronghold: (levelId) => {
+        const lvl = getLevelById(levelId);
+        if (!lvl) return;
+        const st = saveStore.getState();
+        const sq: HordeCounts = { ...ZERO_SQUAD };
+        if (!lvl.forceSoloStart) {
+          for (const cls of st.selectedHeroes.slice(0, 2)) {
+            if (st.heroes[cls]?.unlocked) sq[cls] = 1;
+          }
+        }
+        activeCoopRaid = false;
+        startMission(lvl, sq);
+      },
+    },
+    spawnOverride
+  );
+  activeOverworld.resize(window.innerWidth, window.innerHeight);
+  activeOverworld.warmUp(renderer);
+  inputController.setActive(true);
+  inputController.setBlueprintMode(false);
+  overworldHUD.show();
+  overworldHUD.update(activeOverworld.getHUDState());
+}
+
 function enterLairHub(tab: LairTab = 'war_table', preselectLevelId?: string): void {
   disposeActiveSession();
+  disposeActiveOverworld();
   hideAllUI();
   currentScreen = 'lair_hub';
   currentLairTab = tab;
@@ -623,8 +804,10 @@ function enterLairHub(tab: LairTab = 'war_table', preselectLevelId?: string): vo
 
   const save = saveStore.getState();
   const zombieSpecs = ZOMBIE_CLASS_ORDER.map((id) => ZOMBIE_CLASSES[id]);
-  lairScene.syncRoster(save.roster, save.unlockedWeapons);
-  lairScene.setView(currentLairTab);
+  syncLair(save);
+  lairScene.setView(
+    currentLairTab === 'garage' ? 'main_menu' : currentLairTab === 'roster' ? 'hero_lab' : currentLairTab
+  );
   lairHubUI.show(save, ALL_LEVELS, zombieSpecs, ALPHA_UPGRADES, currentLairTab, preselectLevelId);
 }
 
@@ -644,7 +827,7 @@ function continueCampaign(): void {
     launchFirstMission();
     return;
   }
-  enterLairHub('war_table');
+  enterOverworld();
 }
 
 function launchFirstMission(): void {
@@ -658,6 +841,7 @@ function playStoryThen(beats: LevelDef['introBeats'], onDone: () => void): void 
     return;
   }
   disposeActiveSession();
+  disposeActiveOverworld();
   hideAllUI();
   currentScreen = 'story_intro';
   inputController.setActive(false);
@@ -710,6 +894,7 @@ function handleMissionComplete(result: MissionResultPayload): void {
   }
 
   disposeActiveSession();
+  disposeActiveOverworld();
   hideAllUI();
   currentScreen = 'debrief';
   inputController.setActive(false);
@@ -717,7 +902,7 @@ function handleMissionComplete(result: MissionResultPayload): void {
   sound.setRainAmbience(false);
 
   const updated = saveStore.getState();
-  lairScene.syncRoster(updated.roster, updated.unlockedWeapons);
+  syncLair(updated);
   lairScene.setView('main_menu');
   const showDebrief = (): void => {
     hideAllUI();
@@ -751,6 +936,7 @@ function startMission(
     return;
   }
   disposeActiveSession();
+  disposeActiveOverworld();
   hideAllUI();
 
   activeLevel = level;
@@ -800,6 +986,7 @@ function handleResize(): void {
   renderer.setSize(w, h, false);
   lairScene.resize(w, h);
   activeSession?.resize(w, h);
+  activeOverworld?.resize(w, h);
 }
 window.addEventListener('resize', handleResize);
 handleResize();
@@ -819,6 +1006,9 @@ if (typeof window !== 'undefined' && window.location.search.includes('qa=1')) {
     coopManager,
     openCoopLobby,
     enterLairHub,
+    enterOverworld,
+    getOverworld: () => activeOverworld,
+    lairScene,
     startMission,
     getLevelById,
     getPerf: () => ({
@@ -890,11 +1080,18 @@ function tick(now: number): void {
     const input = inputController.getInputState();
     activeSession.update(dt, input);
     activeSession.render(renderer);
+  } else if (currentScreen === 'overworld' && activeOverworld) {
+    const input = inputController.getInputState();
+    activeOverworld.update(dt, input);
+    activeOverworld.render(renderer);
   } else if (currentScreen === 'story_intro') {
     // Pause background 3D rendering behind opaque full-screen story cutscenes
   } else {
     lairScene.update(dt);
     lairScene.render(renderer);
+    if (currentScreen === 'lair_hub' && currentLairTab === 'garage') {
+      lairHubUI.updateStationTags(lairScene.getStationScreenPoints());
+    }
   }
 }
 requestAnimationFrame(tick);

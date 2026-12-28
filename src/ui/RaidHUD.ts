@@ -14,6 +14,11 @@ export interface RaidHUDCallbacks {
   onDetonateC4: () => void;
   onGoA: () => void;
   onGoB: () => void;
+  onGoAStart?: () => void;
+  onGoAEnd?: () => void;
+  onGoBStart?: () => void;
+  onGoBEnd?: () => void;
+  onSetPauseSlot?: (slot: 'all' | 'A' | 'B') => void;
   onToggleCrouch: () => void;
   onToggleSprint?: () => void;
   onJump: () => void;
@@ -142,6 +147,9 @@ export class RaidHUD {
   private readonly defeatBackdrop: HTMLDivElement;
   private readonly defeatRetryBpBtn: HTMLButtonElement;
   private readonly heroStripEl: HTMLDivElement;
+  private readonly heroTrackersEl: HTMLDivElement;
+  private readonly craneBannerEl: HTMLDivElement;
+  private readonly pauseSlotBtns: HTMLButtonElement[];
   private readonly coopBarEl: HTMLDivElement;
   private readonly coopPartnerEl: HTMLSpanElement;
   private readonly coopVoiceBtn: HTMLButtonElement;
@@ -259,6 +267,9 @@ export class RaidHUD {
     this.defeatBackdrop = this.q<HTMLDivElement>('[data-el="defeat-backdrop"]');
     this.defeatRetryBpBtn = this.q<HTMLButtonElement>('[data-defeat-act="retry-bp"]');
     this.heroStripEl = this.q<HTMLDivElement>('[data-el="hero-strip"]');
+    this.heroTrackersEl = this.q<HTMLDivElement>('[data-el="hero-trackers"]');
+    this.craneBannerEl = this.q<HTMLDivElement>('[data-el="crane-banner"]');
+    this.pauseSlotBtns = Array.from(this.root.querySelectorAll<HTMLButtonElement>('[data-pause-slot]'));
     this.coopBarEl = this.q<HTMLDivElement>('[data-el="coop-bar"]');
     this.coopPartnerEl = this.q<HTMLSpanElement>('[data-el="coop-partner"]');
     this.coopVoiceBtn = this.q<HTMLButtonElement>('[data-btn="coop-voice"]');
@@ -358,6 +369,13 @@ export class RaidHUD {
       this.suspicionArc.style.strokeDashoffset = `${(RING_CIRCUMFERENCE * (1 - susp)).toFixed(2)}`;
       this.suspicionArc.style.stroke = susp > 0.04 ? eyeColor : 'transparent';
       this.eyeGlyph.style.color = eyeColor;
+    }
+    const eyeMeter = this.eyeGlyph.parentElement;
+    if (eyeMeter) {
+      const illum = state.illumination ?? (state.inShadow ? 0.2 : 0.5);
+      eyeMeter.classList.toggle('az-lit-shadow', illum < 0.34);
+      eyeMeter.classList.toggle('az-lit-dim', illum >= 0.34 && illum < 0.68);
+      eyeMeter.classList.toggle('az-lit-exposed', illum >= 0.68);
     }
 
     const hpPct =
@@ -584,27 +602,70 @@ export class RaidHUD {
       }
     }
 
-    // Go-Codes A / B (only shown in Raid when horde or queued orders exist)
+    // Go-Codes A / B (Hold to launch & watch Hero live from overhead crane; hold again to re-watch!)
     const showGo =
-      isRaid && (state.totalHordeAlive > 0 || state.goACount > 0 || state.goBCount > 0);
+      isRaid &&
+      (state.totalHordeAlive > 0 || state.goACount > 0 || state.goBCount > 0 || Boolean(state.goAHeroClass) || Boolean(state.goBHeroClass));
     this.goABtn.classList.toggle('az-hidden', !showGo);
     this.goBBtn.classList.toggle('az-hidden', !showGo);
     if (showGo) {
+      const aWatching = state.craneWatchingSlot === 'A';
       if (this.lastGoAState !== state.goAFired) {
         this.lastGoAState = state.goAFired;
-        this.goAIcon.innerHTML = state.goAFired ? iconSvg('rally', 19) : 'A';
+        this.goAIcon.innerHTML = state.goAFired ? `${iconSvg('eye', 16)}<span style="font-size:10px;margin-left:2px;">A</span>` : 'A';
         this.goABtn.classList.toggle('az-pad-emerald', state.goAFired);
         this.goABtn.classList.toggle('az-pad-cyan', !state.goAFired);
       }
-      this.goAPip.textContent = `${state.goACount}`;
-      this.goAPip.classList.toggle('az-hidden', state.goAFired || state.goACount <= 0);
+      this.goABtn.classList.toggle('az-crane-holding', aWatching);
+      this.goAPip.textContent = state.goAFired ? 'CAM' : `${state.goACount}`;
+      this.goAPip.classList.toggle('az-hidden', !state.goAFired && state.goACount <= 0);
 
+      const bWatching = state.craneWatchingSlot === 'B';
       if (this.lastGoBState !== state.goBFired) {
         this.lastGoBState = state.goBFired;
-        this.goBIcon.innerHTML = state.goBFired ? iconSvg('charge', 19) : 'B';
+        this.goBIcon.innerHTML = state.goBFired ? `${iconSvg('eye', 16)}<span style="font-size:10px;margin-left:2px;">B</span>` : 'B';
       }
-      this.goBPip.textContent = `${state.goBCount}`;
-      this.goBPip.classList.toggle('az-hidden', state.goBFired || state.goBCount <= 0);
+      this.goBBtn.classList.toggle('az-crane-holding', bWatching);
+      this.goBPip.textContent = state.goBFired ? 'CAM' : `${state.goBCount}`;
+      this.goBPip.classList.toggle('az-hidden', !state.goBFired && state.goBCount <= 0);
+    }
+
+    // Hold-to-Watch Crane live banner
+    if (state.craneWatchingSlot) {
+      this.craneBannerEl.textContent = state.goCinematicLabel || `HERO CAM [${state.craneWatchingSlot}] • RELEASE TO RETURN`;
+      this.craneBannerEl.classList.remove('az-hidden');
+    } else {
+      this.craneBannerEl.classList.add('az-hidden');
+    }
+
+    // Tactical Pause slot selector pills (ALL / A / B)
+    if (isPause) {
+      const activeSlot = state.pauseRouteSlot ?? 'all';
+      for (const btn of this.pauseSlotBtns) {
+        btn.classList.toggle('az-active', btn.dataset.pauseSlot === activeSlot);
+      }
+    }
+
+    // Floating World-Space Hero Trackers ("Huddle Indicator")
+    const trackers = state.heroTrackers ?? [];
+    if (trackers.length > 0 && (isRaid || isPause)) {
+      this.heroTrackersEl.classList.remove('az-hidden');
+      this.heroTrackersEl.innerHTML = trackers
+        .map((t) => {
+          const pct = Math.round(t.hpRatio * 100);
+          const lx = t.offscreen ? Math.max(0.09, Math.min(0.91, t.screenX)) : Math.max(0.07, Math.min(0.93, t.screenX));
+          const ly = t.offscreen ? Math.max(0.18, Math.min(0.84, t.screenY)) : Math.max(0.16, Math.min(0.86, t.screenY));
+          return `<div class="az-world-tracker ${t.offscreen ? 'az-offscreen' : ''} ${t.staged ? 'az-staged' : ''}" style="left:${(lx * 100).toFixed(2)}%;top:${(ly * 100).toFixed(2)}%;--trk-c:${t.color};">
+            <span class="az-trk-slot">${t.slot}</span>
+            <span class="az-trk-name">${t.callsign}</span>
+            <span class="az-trk-dist az-mono">${t.distanceM}m</span>
+            <span class="az-trk-hp"><i style="width:${pct}%;"></i></span>
+          </div>`;
+        })
+        .join('');
+    } else {
+      this.heroTrackersEl.classList.add('az-hidden');
+      if (this.heroTrackersEl.childElementCount > 0) this.heroTrackersEl.innerHTML = '';
     }
 
     // Scan & Lure (Scout + unlocked) vs Shoot/Weapon (only when armed)
@@ -629,6 +690,9 @@ export class RaidHUD {
       }
       this.shootBtn.classList.toggle('az-hidden', state.equippedWeapon === 'none');
       this.ammoPip.textContent = `${state.ammo}`;
+      const ammoLow = state.equippedWeapon !== 'none' && state.ammo <= 1;
+      this.ammoPip.classList.toggle('az-ammo-low', ammoLow);
+      this.shootBtn.classList.toggle('az-ammo-low', ammoLow);
       this.shootBtn.disabled = !state.isAiming && state.ammo <= 0;
     }
 
@@ -1007,6 +1071,8 @@ export class RaidHUD {
           </svg>
         </div>
       </div>
+      <div class="az-world-trackers az-hidden" data-el="hero-trackers" aria-hidden="true"></div>
+      <div class="az-crane-banner az-hidden" data-el="crane-banner"></div>
       <div class="az-callout az-hidden" data-el="callout"></div>
       <div class="az-center-prompt az-hidden" data-el="center-prompt"></div>
       <div data-el="chrome">
@@ -1194,7 +1260,12 @@ export class RaidHUD {
       <!-- TACTICAL PAUSE (10% SLOW-MO — BOTTOM-CENTER ZERO OVERLAP) -->
       <div class="az-pause-frame az-hidden" data-el="pause-frame"></div>
       <div class="az-pause-pill az-hidden" data-el="pause-pill">
-        <span class="az-pause-label">10% &bull; TAP TO ROUTE</span>
+        <span class="az-pause-label">TAP MAP TO ROUTE:</span>
+        <div class="az-pause-slots">
+          <button type="button" class="az-pause-slot az-active" data-pause-slot="all">ALL</button>
+          <button type="button" class="az-pause-slot" data-pause-slot="A">A</button>
+          <button type="button" class="az-pause-slot" data-pause-slot="B">B</button>
+        </div>
         <button type="button" class="az-btn az-btn-sm az-btn-go" data-btn="resume-pause" style="border-radius:999px;min-height:32px;padding:0 12px;">
           ${iconSvg('play', 14)}
         </button>
@@ -1314,8 +1385,55 @@ export class RaidHUD {
     bindLookDragButton(this.biteBtn, () => this.callbacks.onBite());
     bindMultiTouch(this.crouchBtn, () => this.callbacks.onToggleCrouch());
     bindMultiTouch(this.jumpBtn, () => this.callbacks.onJump());
-    bindMultiTouch(this.goABtn, () => this.callbacks.onGoA());
-    bindMultiTouch(this.goBBtn, () => this.callbacks.onGoB());
+    const bindHoldCrane = (
+      btn: HTMLButtonElement,
+      onStart: () => void,
+      onEnd: () => void
+    ) => {
+      let holding = false;
+      btn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (btn.disabled) return;
+        holding = true;
+        try {
+          btn.setPointerCapture?.(e.pointerId);
+        } catch {
+          // ignore synthetic event capture issues
+        }
+        onStart();
+      });
+      const release = (e: Event) => {
+        if (!holding) return;
+        holding = false;
+        e.preventDefault();
+        e.stopPropagation();
+        onEnd();
+      };
+      btn.addEventListener('pointerup', release);
+      btn.addEventListener('pointercancel', release);
+    };
+
+    bindHoldCrane(
+      this.goABtn,
+      () => (this.callbacks.onGoAStart ? this.callbacks.onGoAStart() : this.callbacks.onGoA()),
+      () => this.callbacks.onGoAEnd?.()
+    );
+    bindHoldCrane(
+      this.goBBtn,
+      () => (this.callbacks.onGoBStart ? this.callbacks.onGoBStart() : this.callbacks.onGoB()),
+      () => this.callbacks.onGoBEnd?.()
+    );
+    for (const slotBtn of this.pauseSlotBtns) {
+      slotBtn.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+      });
+      slotBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const s = slotBtn.dataset.pauseSlot as 'all' | 'A' | 'B';
+        if (s) this.callbacks.onSetPauseSlot?.(s);
+      });
+    }
     bindMultiTouch(this.swapBtn, () => this.callbacks.onSwapWeapon());
     bindLookDragButton(this.shootBtn, () => this.callbacks.onToggleAim());
     this.mapBtn.addEventListener('click', () => this.callbacks.onOpenWorldMap?.());

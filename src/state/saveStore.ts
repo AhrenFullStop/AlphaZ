@@ -3,6 +3,8 @@ import {
   MAX_HERO_DEPLOY_SOLO,
   ZOMBIE_CLASSES,
   ZOMBIE_CLASS_ORDER,
+  HERO_COSMETICS,
+  HERO_SKILL_TREES,
   createInitialHeroes,
   getHeroMood,
 } from '../data/classes';
@@ -136,12 +138,17 @@ export function cloneHorde(h: Partial<HordeCounts> | undefined): HordeCounts {
 }
 
 function cloneHeroes(heroes: Record<ZombieClass, HeroZombieState>): Record<ZombieClass, HeroZombieState> {
+  const c = (h: HeroZombieState): HeroZombieState => ({
+    ...h,
+    unlockedSkills: [...(h.unlockedSkills ?? [])],
+    unlockedCosmetics: [...(h.unlockedCosmetics ?? ['default'])],
+  });
   return {
-    normie: { ...heroes.normie },
-    crawler: { ...heroes.crawler },
-    skittish: { ...heroes.skittish },
-    brute: { ...heroes.brute },
-    kamikaze: { ...heroes.kamikaze },
+    normie: c(heroes.normie),
+    crawler: c(heroes.crawler),
+    skittish: c(heroes.skittish),
+    brute: c(heroes.brute),
+    kamikaze: c(heroes.kamikaze),
   };
 }
 
@@ -175,6 +182,8 @@ function cloneState(state: SaveState): SaveState {
     },
     settings: { ...state.settings },
     lastRadioTicker: state.lastRadioTicker,
+    discoveredHeroes: [...(state.discoveredHeroes ?? [])],
+    overworldPos: state.overworldPos ? { ...state.overworldPos } : undefined,
   };
 }
 
@@ -258,6 +267,21 @@ export class SaveStore {
             ravenousUnlocked: Boolean(rh.ravenousUnlocked),
             raidsCompleted: typeof rh.raidsCompleted === 'number' ? Math.max(0, Math.floor(rh.raidsCompleted)) : 0,
             kills: typeof rh.kills === 'number' ? Math.max(0, Math.floor(rh.kills)) : 0,
+            unlockedSkills: Array.isArray(rh.unlockedSkills)
+              ? rh.unlockedSkills.filter((id): id is string => typeof id === 'string' && HERO_SKILL_TREES[cls].some((n) => n.id === id))
+              : [],
+            unlockedCosmetics: Array.from(
+              new Set([
+                'default',
+                ...(Array.isArray(rh.unlockedCosmetics)
+                  ? rh.unlockedCosmetics.filter((id): id is string => typeof id === 'string' && HERO_COSMETICS[cls].some((c) => c.id === id))
+                  : []),
+              ]),
+            ),
+            equippedCosmetic:
+              typeof rh.equippedCosmetic === 'string' && HERO_COSMETICS[cls].some((c) => c.id === rh.equippedCosmetic)
+                ? rh.equippedCosmetic
+                : 'default',
           };
         }
       }
@@ -312,6 +336,13 @@ export class SaveStore {
           typeof parsed.lastRadioTicker === 'string' && parsed.lastRadioTicker.length > 0
             ? parsed.lastRadioTicker
             : fallback.lastRadioTicker,
+        discoveredHeroes: Array.isArray(parsed.discoveredHeroes)
+          ? parsed.discoveredHeroes.filter((id): id is ZombieClass => ZOMBIE_CLASS_ORDER.includes(id as ZombieClass))
+          : [],
+        overworldPos:
+          parsed.overworldPos && typeof parsed.overworldPos.x === 'number' && typeof parsed.overworldPos.z === 'number'
+            ? { x: parsed.overworldPos.x, z: parsed.overworldPos.z }
+            : undefined,
       };
     } catch {
       return fallback;
@@ -371,6 +402,18 @@ export class SaveStore {
 
   addSupplies(delta: number): void {
     this.state.supplies = Math.max(0, this.state.supplies + Math.floor(delta));
+    this.persist();
+    this.notify();
+  }
+
+  addMutagen(delta: number): void {
+    this.state.mutagen = Math.max(0, this.state.mutagen + Math.floor(delta));
+    this.persist();
+    this.notify();
+  }
+
+  addBioFeed(delta: number): void {
+    this.state.bioFeed = Math.max(0, this.state.bioFeed + Math.floor(delta));
     this.persist();
     this.notify();
   }
@@ -520,6 +563,67 @@ export class SaveStore {
     if (this.state.mutagen < spec.ravenousMutagenCost) return false;
     this.state.mutagen -= spec.ravenousMutagenCost;
     hero.ravenousUnlocked = true;
+    this.persist();
+    this.notify();
+    return true;
+  }
+
+  /** Buy a node on a Hero's branching skill tree (needs all prerequisites owned). */
+  unlockHeroSkill(heroId: ZombieClass, nodeId: string): boolean {
+    const hero = this.state.heroes[heroId];
+    const node = HERO_SKILL_TREES[heroId]?.find((n) => n.id === nodeId);
+    if (!hero || !hero.unlocked || !node || hero.unlockedSkills.includes(nodeId)) return false;
+    if (!node.requires.every((r) => hero.unlockedSkills.includes(r))) return false;
+    if (this.state.supplies < node.supplyCost || this.state.mutagen < node.mutagenCost) return false;
+    this.state.supplies -= node.supplyCost;
+    this.state.mutagen -= node.mutagenCost;
+    hero.unlockedSkills.push(nodeId);
+    this.persist();
+    this.notify();
+    return true;
+  }
+
+  /** Buy (first time) or equip an owned cosmetic skin for a Hero. */
+  buyOrEquipCosmetic(heroId: ZombieClass, cosmeticId: string): boolean {
+    const hero = this.state.heroes[heroId];
+    const spec = HERO_COSMETICS[heroId]?.find((c) => c.id === cosmeticId);
+    if (!hero || !hero.unlocked || !spec) return false;
+    if (!hero.unlockedCosmetics.includes(cosmeticId)) {
+      if (this.state.supplies < spec.supplyCost) return false;
+      this.state.supplies -= spec.supplyCost;
+      hero.unlockedCosmetics.push(cosmeticId);
+    }
+    hero.equippedCosmetic = cosmeticId;
+    this.persist();
+    this.notify();
+    return true;
+  }
+
+  /** Mark a Hero as discovered in the open valley (shows on world map / unlocks join). */
+  markHeroDiscovered(heroId: ZombieClass): void {
+    const list = (this.state.discoveredHeroes ??= []);
+    if (!list.includes(heroId)) list.push(heroId);
+    this.persist();
+    this.notify();
+  }
+
+  /** Persist the player's last on-foot position in the valley. */
+  setOverworldPos(x: number, z: number): void {
+    this.state.overworldPos = { x, z };
+    this.persist();
+  }
+
+  /** Unlock a Hero directly (valley rescue). Returns true if newly unlocked. */
+  rescueHero(heroId: ZombieClass): boolean {
+    const hero = this.state.heroes[heroId];
+    if (!hero) return false;
+    this.markHeroDiscovered(heroId);
+    if (hero.unlocked) return false;
+    hero.unlocked = true;
+    if (this.state.selectedHeroes.length < MAX_HERO_DEPLOY_SOLO && !this.state.selectedHeroes.includes(heroId)) {
+      this.state.selectedHeroes.push(heroId);
+    }
+    this.state.roster = deriveRosterFromHeroes(this.state.heroes);
     this.persist();
     this.notify();
     return true;

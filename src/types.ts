@@ -17,8 +17,15 @@ export type WeaponId = 'none' | 'pistol' | 'shotgun';
 export type GoCode = 'start' | 'A' | 'B';
 export type GraphicsQuality = 'low' | 'medium' | 'high';
 
-export type AppScreen = 'main_menu' | 'story_intro' | 'lair_hub' | 'mission' | 'debrief';
-export type LairTab = 'war_table' | 'mutagen_bench' | 'roster';
+export type AppScreen = 'main_menu' | 'story_intro' | 'overworld' | 'lair_hub' | 'mission' | 'debrief';
+export type LairTab = 'garage' | 'war_table' | 'mutagen_bench' | 'roster';
+export type BiomeTheme =
+  | 'detention'
+  | 'lumberyard'
+  | 'strip_mall'
+  | 'suburban'
+  | 'substation'
+  | 'industrial';
 export type MissionPhase =
   | 'scout'
   | 'blueprint'
@@ -41,6 +48,36 @@ export interface StoryBeat {
   portrait: 'cole' | 'elena' | 'dale' | 'mara' | 'radio' | 'shopkeeper';
   text: string;
   broll?: 'evac_gate' | 'valley_outpost' | 'horde_rising';
+}
+
+export interface HeroSkillNode {
+  id: string;
+  heroId: ZombieClass;
+  name: string;
+  shortDesc: string;
+  tier: 0 | 1 | 2;
+  /** X position 0..100 for interactive SVG tree layout */
+  treeX: number;
+  /** Y position 0..100 for interactive SVG tree layout */
+  treeY: number;
+  requires: string[];
+  supplyCost: number;
+  mutagenCost: number;
+  hpBonus?: number;
+  speedBonus?: number;
+  damageBonus?: number;
+  stealthBonus?: number;
+  blastRadiusBonus?: number;
+  sabotageSpeedBonus?: number;
+}
+
+export interface HeroCosmeticSpec {
+  id: string;
+  heroId: ZombieClass;
+  name: string;
+  tagline: string;
+  supplyCost: number;
+  accentHex: string;
 }
 
 export interface ZombieClassSpec {
@@ -80,6 +117,9 @@ export interface HeroZombieState {
   ravenousUnlocked: boolean;
   raidsCompleted: number;
   kills: number;
+  unlockedSkills: string[];
+  unlockedCosmetics: string[];
+  equippedCosmetic: string;
 }
 
 export interface AlphaUpgradeSpec {
@@ -182,6 +222,7 @@ export interface LevelDef {
   order: number;
   name: string;
   shortName: string;
+  biomeTheme?: BiomeTheme;
   isStragglerHunt?: boolean;
   /** Mission 1 / Escape forces solo start (0 zombies) */
   forceSoloStart?: boolean;
@@ -278,6 +319,8 @@ export interface SaveState {
   adaptation: AdaptationState;
   settings: GameSettings;
   lastRadioTicker: string;
+  discoveredHeroes?: ZombieClass[];
+  overworldPos?: Vec2;
 }
 
 /**
@@ -436,6 +479,34 @@ export interface DeployedHeroHUD {
   mood: HeroMood;
   alive: boolean;
   state: string;
+  slot?: 'A' | 'B';
+}
+
+export interface WorldHeroTrackerHUD {
+  id: ZombieClass;
+  callsign: string;
+  slot: 'A' | 'B';
+  color: string;
+  state: string;
+  hpRatio: number;
+  distanceM: number;
+  screenX: number; // 0..1 normalized viewport
+  screenY: number; // 0..1 normalized viewport
+  offscreen: boolean;
+  staged: boolean;
+}
+
+export interface BlueprintHeroPinHUD {
+  orderId: string;
+  zombieClass: ZombieClass;
+  callsign: string;
+  slot: 'A' | 'B';
+  color: string;
+  dropScreenX: number;
+  dropScreenY: number;
+  targetScreenX: number;
+  targetScreenY: number;
+  targetLabel?: string;
 }
 
 export interface MissionHUDState {
@@ -455,6 +526,8 @@ export interface MissionHUDState {
   isDiving: boolean;
   elevationY: number;
   inShadow: boolean;
+  /** 0 (pitch shadow) to 1 (fully lit under floodlight/lamp) */
+  illumination?: number;
   insideBuildingLabel: string | null;
   humansRemaining: number;
   humansTotal: number;
@@ -464,10 +537,15 @@ export interface MissionHUDState {
   stagedUnassigned: HordeCounts;
   orders: BlueprintOrder[];
   scannedPins: ScannedIntelPin[];
+  blueprintHeroPins?: BlueprintHeroPinHUD[];
   goACount: number;
   goBCount: number;
   goAFired: boolean;
   goBFired: boolean;
+  goAHeroClass?: ZombieClass | null;
+  goBHeroClass?: ZombieClass | null;
+  craneWatchingSlot?: 'A' | 'B' | null;
+  pauseRouteSlot?: 'all' | 'A' | 'B';
   canBite: boolean;
   biteIsStealth: boolean;
   biteTargetLabel: string;
@@ -516,6 +594,7 @@ export interface MissionHUDState {
   playerRank?: number;
   bioFeedEarned?: number;
   deployedHeroes?: DeployedHeroHUD[];
+  heroTrackers?: WorldHeroTrackerHUD[];
   coop?: CoopHUDInfo | null;
 }
 

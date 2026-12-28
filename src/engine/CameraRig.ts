@@ -92,17 +92,29 @@ export class CameraRig {
   private initialized = false;
   private wasNonFp = false;
 
-  // 1.2s Half-Crane Go-Code cinematic
+  // Live Hold-to-Watch Hero Crane (holds overhead tracking Hero while button held!)
+  private heroCraneActive = false;
+  private heroCraneHeld = false;
+  private heroCraneElapsed = 0;
+  private heroCraneMinDuration = 0.65;
+  private heroCraneGetter: (() => THREE.Vector3 | null) | null = null;
+  private readonly heroCraneLastPos = new THREE.Vector3();
+  private onHeroCraneEnd: (() => void) | null = null;
+
+  // Legacy short Go-Code cinematic
   private goCinematicActive = false;
   private goCinematicTimer = 0;
   private goCinematicDuration = 1.2;
   private readonly goCinematicTarget = new THREE.Vector3();
   private onGoCinematicEnd: (() => void) | null = null;
 
-  // Zoomed-out Capture Crane Sweep
+  // Smooth Jitter-Free Zoomed-out Capture Crane Sweep
   private captureSweepTimer = 0;
   private captureSweepDuration = 2.6;
   private readonly captureSweepCenter = new THREE.Vector3();
+  private readonly captureStartPos = new THREE.Vector3();
+  private readonly captureStartLook = new THREE.Vector3();
+  private captureStartYaw = 0;
 
   // Trauma shake
   private shakeIntensity = 0;
@@ -154,6 +166,7 @@ export class CameraRig {
     return (
       (mode === 'scout' || mode === 'raid' || mode === 'captured' || mode === 'defeat') &&
       !this.goCinematicActive &&
+      !this.heroCraneActive &&
       this.captureSweepTimer <= 0
     );
   }
@@ -308,6 +321,42 @@ export class CameraRig {
     this.blueprintCenter.z = THREE.MathUtils.clamp(this.blueprintCenter.z, -halfD, halfD);
   }
 
+  /**
+   * Live Hold-to-Watch Hero Crane: smoothly cranes above the Hero's moving 3D position
+   * and holds as long as the player holds A/B (or 1/2), returning smoothly to FP on release!
+   */
+  public startHeroCraneWatch(
+    getPos: () => THREE.Vector3 | null,
+    minDuration = 0.65,
+    onEnd?: () => void
+  ): void {
+    const p = getPos();
+    if (p) this.heroCraneLastPos.copy(p);
+    this.heroCraneGetter = getPos;
+    this.heroCraneActive = true;
+    this.heroCraneHeld = true;
+    this.heroCraneElapsed = 0;
+    this.heroCraneMinDuration = Math.max(0.2, minDuration);
+    this.onHeroCraneEnd = onEnd ?? null;
+  }
+
+  public endHeroCraneWatch(): void {
+    this.heroCraneHeld = false;
+  }
+
+  public stopHeroCraneImmediate(): void {
+    if (!this.heroCraneActive) return;
+    this.heroCraneActive = false;
+    this.heroCraneHeld = false;
+    const cb = this.onHeroCraneEnd;
+    this.onHeroCraneEnd = null;
+    cb?.();
+  }
+
+  public isHeroCraneActive(): boolean {
+    return this.heroCraneActive;
+  }
+
   public triggerGoCinematic(targetPos: THREE.Vector3, duration = 1.2, onEnd?: () => void): void {
     this.goCinematicActive = true;
     this.goCinematicTimer = 0;
@@ -317,6 +366,9 @@ export class CameraRig {
   }
 
   public skipGoCinematic(): void {
+    if (this.heroCraneActive) {
+      this.stopHeroCraneImmediate();
+    }
     if (!this.goCinematicActive) return;
     this.goCinematicActive = false;
     const cb = this.onGoCinematicEnd;
@@ -325,7 +377,7 @@ export class CameraRig {
   }
 
   public isGoCinematicActive(): boolean {
-    return this.goCinematicActive;
+    return this.goCinematicActive || this.heroCraneActive;
   }
 
   public addShake(amount: number): void {
@@ -337,10 +389,20 @@ export class CameraRig {
     this.aiming = aiming;
   }
 
-  public startCaptureSweep(centerX: number, centerZ: number, duration = 2.6): void {
+  public startCaptureSweep(centerX: number, centerZ: number, duration = 2.8): void {
     this.captureSweepCenter.set(centerX, 0, centerZ);
     this.captureSweepDuration = duration;
     this.captureSweepTimer = duration;
+    // Zero residual combat recoil/flinch so frame 1 of the capture orbit is rock steady.
+    this.shakeIntensity = 0;
+    this.recoilP = 0;
+    this.recoilY = 0;
+    this.hitPitch = 0;
+    this.hitRoll = 0;
+    // Capture exact current camera pose so entry onto the orbit is cubic-smoothstepped with ZERO jitter!
+    this.captureStartPos.copy(this.currentPos);
+    this.captureStartLook.copy(this.currentLook);
+    this.captureStartYaw = this.orbitYaw;
   }
 
   public isCaptureSweeping(): boolean {
@@ -520,11 +582,35 @@ export class CameraRig {
       return;
     }
 
-    // Non-FP Tactical / Cinematic Modes (Blueprint, Tactical Pause, Go-Code Half-Crane, Capture Sweep)
+    // Non-FP Tactical / Cinematic Modes (Hold-to-Watch Hero Crane, Blueprint, Tactical Pause, Smooth Capture Orbit)
     let dampSpeed = 10.5;
-    let desiredFov = 52;
+    let desiredFov = 54;
+    let directPose = false;
 
-    if (this.goCinematicActive) {
+    if (this.heroCraneActive) {
+      this.heroCraneElapsed += step;
+      const livePos = this.heroCraneGetter?.() ?? null;
+      if (livePos) {
+        this.heroCraneLastPos.copy(livePos);
+      }
+
+      const fx = Math.sin(this.orbitYaw);
+      const fz = -Math.cos(this.orbitYaw);
+      const target = this.heroCraneLastPos;
+      // Overhead tactical crane smoothly tracking the Hero's live 3D movement!
+      this.desiredPos.set(target.x - fx * 12.5, target.y + 16.5, target.z - fz * 12.5);
+      this.desiredLook.set(target.x + fx * 1.4, target.y + 1.0, target.z + fz * 1.4);
+      desiredFov = 56;
+      dampSpeed = 7.5;
+
+      // Release crane once player lets go AND minimum preview time passed
+      if (!this.heroCraneHeld && this.heroCraneElapsed >= this.heroCraneMinDuration) {
+        this.heroCraneActive = false;
+        const cb = this.onHeroCraneEnd;
+        this.onHeroCraneEnd = null;
+        cb?.();
+      }
+    } else if (this.goCinematicActive) {
       this.goCinematicTimer += step;
       const t = Math.min(1, this.goCinematicTimer / this.goCinematicDuration);
       const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
@@ -564,34 +650,48 @@ export class CameraRig {
     } else if (mode === 'tactical_pause') {
       const fx = Math.sin(this.orbitYaw);
       const fz = -Math.cos(this.orbitYaw);
-      this.desiredPos.set(playerPos.x - fx * 14.0, playerPos.y + 17.5, playerPos.z - fz * 14.0);
+      this.desiredPos.set(playerPos.x - fx * 15.0, playerPos.y + 20.5, playerPos.z - fz * 15.0);
       this.desiredLook.set(playerPos.x + fx * 3.0, playerPos.y + 0.6, playerPos.z + fz * 3.0);
       desiredFov = 54;
       dampSpeed = 10.5;
     } else if (this.captureSweepTimer > 0) {
       this.captureSweepTimer = Math.max(0, this.captureSweepTimer - step);
-      const progress = 1 - this.captureSweepTimer / Math.max(0.1, this.captureSweepDuration);
-      const angle = this.orbitYaw + progress * 1.15;
-      const sweepRadius = 26 + Math.sin(progress * Math.PI) * 8;
-      const sweepHeight = 20 + Math.sin(progress * Math.PI) * 9;
-      this.desiredPos.set(
-        this.captureSweepCenter.x - Math.sin(angle) * sweepRadius,
-        sweepHeight,
-        this.captureSweepCenter.z + Math.cos(angle) * sweepRadius
+      const elapsed = this.captureSweepDuration - this.captureSweepTimer;
+      const progress = Math.min(1, elapsed / Math.max(0.1, this.captureSweepDuration));
+      // Smooth cubic ease-in onto the orbital circle over the first 1.0s — ZERO damped-chase jitter!
+      const u = Math.min(1, elapsed / 1.0);
+      const smoothEntry = u * u * (3 - 2 * u);
+
+      const angle = this.captureStartYaw + progress * 1.25;
+      const sweepRadius = 27 + Math.sin(progress * Math.PI) * 5.5;
+      const sweepHeight = 21 + Math.sin(progress * Math.PI) * 6.5;
+
+      const orbitX = this.captureSweepCenter.x - Math.sin(angle) * sweepRadius;
+      const orbitZ = this.captureSweepCenter.z + Math.cos(angle) * sweepRadius;
+
+      this.currentPos.set(
+        THREE.MathUtils.lerp(this.captureStartPos.x, orbitX, smoothEntry),
+        THREE.MathUtils.lerp(this.captureStartPos.y, sweepHeight, smoothEntry),
+        THREE.MathUtils.lerp(this.captureStartPos.z, orbitZ, smoothEntry)
       );
-      this.desiredLook.set(this.captureSweepCenter.x, 1.2, this.captureSweepCenter.z);
-      desiredFov = 56;
-      dampSpeed = 4.2;
+      this.currentLook.set(
+        THREE.MathUtils.lerp(this.captureStartLook.x, this.captureSweepCenter.x, smoothEntry),
+        THREE.MathUtils.lerp(this.captureStartLook.y, 1.2, smoothEntry),
+        THREE.MathUtils.lerp(this.captureStartLook.z, this.captureSweepCenter.z, smoothEntry)
+      );
+      desiredFov = THREE.MathUtils.lerp(this.baseFov, 56, smoothEntry);
+      directPose = true;
     }
 
     if (!this.wasNonFp) {
-      // Seed transition smoothly from current FP pose
       this.wasNonFp = true;
     }
 
-    const alpha = 1 - Math.exp(-dampSpeed * step);
-    this.currentPos.lerp(this.desiredPos, alpha);
-    this.currentLook.lerp(this.desiredLook, alpha);
+    if (!directPose) {
+      const alpha = 1 - Math.exp(-dampSpeed * step);
+      this.currentPos.lerp(this.desiredPos, alpha);
+      this.currentLook.lerp(this.desiredLook, alpha);
+    }
 
     const nextFov = this.currentFov + (desiredFov - this.currentFov) * (1 - Math.exp(-10 * step));
     if (Math.abs(nextFov - this.currentFov) > 0.02) {

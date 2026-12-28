@@ -746,6 +746,10 @@ export class InputController {
     if (code === 'KeyR' && this.scanKeyHeld) {
       this.scanKeyHeld = false;
       this.emitKeyAction('scan_up');
+    } else if (code === 'Digit1') {
+      this.emitKeyAction('go_a_up');
+    } else if (code === 'Digit2') {
+      this.emitKeyAction('go_b_up');
     }
   };
 

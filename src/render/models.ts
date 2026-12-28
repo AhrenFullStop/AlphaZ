@@ -19,12 +19,10 @@ import {
   createWoodPlankTexture,
 } from './textures';
 import {
-  getAlphaZRigSpec,
-  getCoopPartnerRigSpec,
-  getHumanRigSpec,
-  getZombieRigSpec,
-  wrapWithRiggedGLB,
-} from './gltfRig';
+  createBespokeAlphaZRig,
+  createBespokeHumanRig,
+  createBespokeZombieRig,
+} from './characterArt';
 
 export type RigAnimState =
   | 'idle'
@@ -49,6 +47,7 @@ export interface AnimatedRig {
   flashlightOrigin?: THREE.Object3D;
   setHighlighted?(colorHex: number | null): void;
   setHealthBar?(ratio: number, visible: boolean): void;
+  setCosmetic?(cosmeticId: string): void;
 }
 
 export interface ObstacleMeshHandle {
@@ -474,7 +473,7 @@ function buildOrganicLeg(opts: {
  * crouch-dive, and ladder climb!
  */
 export function createAlphaZMesh(): AnimatedRig {
-  return wrapWithRiggedGLB(createAlphaZProceduralMesh(), getAlphaZRigSpec());
+  return createBespokeAlphaZRig(false);
 }
 
 function createAlphaZProceduralMesh(): AnimatedRig {
@@ -835,11 +834,11 @@ function createAlphaZProceduralMesh(): AnimatedRig {
  * - 'brute': massive V-tapered hulking build in vivid orange hi-vis vest (#f97316) + reflective stripes!
  */
 export function createCoopPartnerMesh(): AnimatedRig {
-  return wrapWithRiggedGLB(createAlphaZProceduralMesh(), getCoopPartnerRigSpec());
+  return createBespokeAlphaZRig(true);
 }
 
-export function createZombieMesh(zClass: ZombieClass): AnimatedRig {
-  return wrapWithRiggedGLB(createZombieProceduralMesh(zClass), getZombieRigSpec(zClass));
+export function createZombieMesh(zClass: ZombieClass, cosmetic = 'default'): AnimatedRig {
+  return createBespokeZombieRig(zClass, cosmetic);
 }
 
 function createZombieProceduralMesh(zClass: ZombieClass): AnimatedRig {
@@ -1236,7 +1235,7 @@ const CIVILIAN_JACKET_PALETTE = [
  * All feature crisp #0d1524 ink outlines, floating health bars, and blast-injured ground crawl!
  */
 export function createHumanMesh(archetype: HumanArchetype): AnimatedRig {
-  return wrapWithRiggedGLB(createHumanProceduralMesh(archetype), getHumanRigSpec(archetype));
+  return createBespokeHumanRig(archetype);
 }
 
 function createHumanProceduralMesh(archetype: HumanArchetype): AnimatedRig {

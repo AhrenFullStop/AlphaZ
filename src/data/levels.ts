@@ -438,6 +438,7 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
   // -----------------------------------------------------------------------
   {
     id: 'r0_escape_pen',
+    biomeTheme: 'detention',
     region: 1,
     regionName: 'Sector 1 • Block B Holding',
     order: 0,
@@ -611,6 +612,7 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
   // -----------------------------------------------------------------------
   {
     id: 'r1_s1_oakridge',
+    biomeTheme: 'lumberyard',
     region: 1,
     regionName: 'Sector 1 • Highway Quarantine',
     order: 1,
@@ -851,6 +853,8 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
       { id: 'oak_lamp_gate', kind: 'lamp_pole', x: -8.5, z: 18, w: 0.7, d: 0.7, h: 6.4 },
       { id: 'oak_lamp_yard', kind: 'lamp_pole', x: 6.5, z: -2, w: 0.7, d: 0.7, h: 6.4 },
       { id: 'oak_lamp_west', kind: 'lamp_pole', x: -24.5, z: 2, w: 0.7, d: 0.7, h: 6.4 },
+      { id: 'oak_lamp_flank_e', kind: 'lamp_pole', x: 19, z: 12, w: 0.7, d: 0.7, h: 6.4 },
+      { id: 'oak_lamp_north', kind: 'lamp_pole', x: -12, z: -16, w: 0.7, d: 0.7, h: 6.4 },
       { id: 'oak_bar_ext_w', kind: 'barrier', x: -5.5, z: 24.5, w: 3.4, d: 0.8, h: 1.05 },
       { id: 'oak_bar_ext_e', kind: 'barrier', x: 7.5, z: 23, w: 3.4, d: 0.8, h: 1.05 },
       { id: 'oak_bar_yard_w', kind: 'barrier', x: -12, z: 14, w: 3.4, d: 0.8, h: 1.05 },
@@ -950,6 +954,7 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
   // -----------------------------------------------------------------------
   {
     id: 'r1_s2_strip_mall',
+    biomeTheme: 'strip_mall',
     region: 1,
     regionName: 'Sector 1 • Highway Quarantine',
     order: 2,
@@ -1152,6 +1157,8 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
       { id: 'mall_lamp_gate', kind: 'lamp_pole', x: 9, z: 19, w: 0.7, d: 0.7, h: 6.4 },
       { id: 'mall_lamp_lot_w', kind: 'lamp_pole', x: -19, z: 10, w: 0.7, d: 0.7, h: 6.4 },
       { id: 'mall_lamp_lot_e', kind: 'lamp_pole', x: 19, z: 8, w: 0.7, d: 0.7, h: 6.4 },
+      { id: 'mall_lamp_alley_w', kind: 'lamp_pole', x: -27, z: -2, w: 0.7, d: 0.7, h: 6.4 },
+      { id: 'mall_lamp_gate_w', kind: 'lamp_pole', x: -14, z: 18, w: 0.7, d: 0.7, h: 6.4 },
       { id: 'mall_bar_ext', kind: 'barrier', x: -7, z: 25, w: 3.6, d: 0.8, h: 1.05 },
       { id: 'mall_bar_lot_c', kind: 'barrier', x: 0, z: 12, w: 3.6, d: 0.8, h: 1.05 },
       { id: 'mall_bar_lot_w', kind: 'barrier', x: -10, z: 14.5, w: 0.8, d: 3.4, h: 1.05 },
@@ -1276,6 +1283,7 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
   // -----------------------------------------------------------------------
   {
     id: 'r1_s3_pinecrest_hoa',
+    biomeTheme: 'suburban',
     region: 1,
     regionName: 'Sector 1 • Highway Quarantine',
     order: 3,
@@ -1492,6 +1500,8 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
       { id: 'hoa_lamp_gate', kind: 'lamp_pole', x: -9.5, z: 19.5, w: 0.7, d: 0.7, h: 6.4 },
       { id: 'hoa_lamp_lawn', kind: 'lamp_pole', x: 12, z: 2, w: 0.7, d: 0.7, h: 6.4 },
       { id: 'hoa_lamp_west', kind: 'lamp_pole', x: -22, z: -4, w: 0.7, d: 0.7, h: 6.4 },
+      { id: 'hoa_lamp_drive_e', kind: 'lamp_pole', x: 10, z: 18, w: 0.7, d: 0.7, h: 6.4 },
+      { id: 'hoa_lamp_rear', kind: 'lamp_pole', x: -4, z: -14, w: 0.7, d: 0.7, h: 6.4 },
       { id: 'hoa_bar_ext_w', kind: 'barrier', x: -8, z: 26.5, w: 3.6, d: 0.8, h: 1.05 },
       { id: 'hoa_bar_ext_e', kind: 'barrier', x: 9, z: 26.5, w: 3.6, d: 0.8, h: 1.05 },
       { id: 'hoa_bar_yard_w', kind: 'barrier', x: -14, z: 8, w: 3.4, d: 0.8, h: 1.05 },
@@ -1633,6 +1643,7 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
   // -----------------------------------------------------------------------
   {
     id: 'r2_s4_substation',
+    biomeTheme: 'substation',
     region: 2,
     regionName: 'Sector 2 • Municipal Containment',
     order: 4,
@@ -1860,6 +1871,8 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
       { id: 'sub_lamp_gate', kind: 'lamp_pole', x: -10.5, z: 19.5, w: 0.7, d: 0.7, h: 6.4 },
       { id: 'sub_lamp_west', kind: 'lamp_pole', x: -24, z: -10, w: 0.7, d: 0.7, h: 6.4 },
       { id: 'sub_lamp_east', kind: 'lamp_pole', x: 23, z: -8, w: 0.7, d: 0.7, h: 6.4 },
+      { id: 'sub_lamp_gate_e', kind: 'lamp_pole', x: 10.5, z: 19.5, w: 0.7, d: 0.7, h: 6.4 },
+      { id: 'sub_lamp_yard_c', kind: 'lamp_pole', x: -6, z: 10, w: 0.7, d: 0.7, h: 6.4 },
       { id: 'sub_bar_ext', kind: 'barrier', x: 7.5, z: 26.5, w: 3.6, d: 0.8, h: 1.05 },
       { id: 'sub_bar_mid_w', kind: 'barrier', x: -13, z: 5, w: 3.4, d: 0.8, h: 1.05 },
       { id: 'sub_bar_mid_e', kind: 'barrier', x: 12, z: 11.5, w: 3.4, d: 0.8, h: 1.05 },
@@ -1998,6 +2011,7 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
   // -----------------------------------------------------------------------
   {
     id: 'r2_s5_freight_yard',
+    biomeTheme: 'industrial',
     region: 2,
     regionName: 'Sector 2 • Municipal Containment',
     order: 5,
@@ -2249,6 +2263,8 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
       { id: 'fr_lamp_mid_w', kind: 'lamp_pole', x: -16, z: -6, w: 0.7, d: 0.7, h: 6.4 },
       { id: 'fr_lamp_mid_e', kind: 'lamp_pole', x: 17, z: -6, w: 0.7, d: 0.7, h: 6.4 },
       { id: 'fr_lamp_north', kind: 'lamp_pole', x: 2, z: -28, w: 0.7, d: 0.7, h: 6.4 },
+      { id: 'fr_lamp_gate_e', kind: 'lamp_pole', x: 11, z: 22, w: 0.7, d: 0.7, h: 6.4 },
+      { id: 'fr_lamp_lane_w', kind: 'lamp_pole', x: -22, z: 6, w: 0.7, d: 0.7, h: 6.4 },
       { id: 'fr_bar_ext_w', kind: 'barrier', x: -9, z: 29, w: 3.6, d: 0.8, h: 1.05 },
       { id: 'fr_bar_ext_e', kind: 'barrier', x: 9, z: 29, w: 3.6, d: 0.8, h: 1.05 },
       { id: 'fr_bar_lane_w', kind: 'barrier', x: -12, z: 15, w: 0.8, d: 3.6, h: 1.05 },
@@ -2395,6 +2411,7 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
   // -----------------------------------------------------------------------
   {
     id: 'r2_s6_civic_hq',
+    biomeTheme: 'detention',
     region: 2,
     regionName: 'Sector 2 • Municipal Containment',
     order: 6,
@@ -2676,6 +2693,8 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
       { id: 'civ_lamp_plaza_w', kind: 'lamp_pole', x: -18, z: -8, w: 0.7, d: 0.7, h: 6.4 },
       { id: 'civ_lamp_plaza_e', kind: 'lamp_pole', x: 18, z: -8, w: 0.7, d: 0.7, h: 6.4 },
       { id: 'civ_lamp_south', kind: 'lamp_pole', x: 13, z: 15, w: 0.7, d: 0.7, h: 6.4 },
+      { id: 'civ_lamp_gate_e', kind: 'lamp_pole', x: 10.5, z: 23, w: 0.7, d: 0.7, h: 6.4 },
+      { id: 'civ_lamp_north', kind: 'lamp_pole', x: 0, z: -16, w: 0.7, d: 0.7, h: 6.4 },
       { id: 'civ_bar_ext_w', kind: 'barrier', x: -8.5, z: 30.5, w: 3.6, d: 0.8, h: 1.05 },
       { id: 'civ_bar_ext_e', kind: 'barrier', x: 8.5, z: 30.5, w: 3.6, d: 0.8, h: 1.05 },
       { id: 'civ_bar_plaza_w', kind: 'barrier', x: -11, z: -9.5, w: 3.6, d: 0.8, h: 1.05 },
@@ -2835,6 +2854,7 @@ export const CAMPAIGN_LEVELS: LevelDef[] = [
 export const STRAGGLER_HUNTS: LevelDef[] = [
   {
     id: 'hunt_overpass',
+    biomeTheme: 'lumberyard',
     region: 1,
     regionName: 'Straggler Hunt',
     order: 101,
@@ -2955,6 +2975,7 @@ export const STRAGGLER_HUNTS: LevelDef[] = [
 
   {
     id: 'hunt_gas_station',
+    biomeTheme: 'strip_mall',
     region: 1,
     regionName: 'Straggler Hunt',
     order: 102,
@@ -3075,6 +3096,7 @@ export const STRAGGLER_HUNTS: LevelDef[] = [
 
   {
     id: 'hunt_canal',
+    biomeTheme: 'substation',
     region: 2,
     regionName: 'Straggler Hunt',
     order: 103,

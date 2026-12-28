@@ -1,6 +1,8 @@
 import type {
   AlphaUpgradeSpec,
+  HeroCosmeticSpec,
   HeroMood,
+  HeroSkillNode,
   HeroZombieState,
   ZombieClass,
   ZombieClassSpec,
@@ -151,59 +153,98 @@ export const ZOMBIE_CLASSES: Record<ZombieClass, ZombieClassSpec> = {
 };
 
 export function createInitialHeroes(): Record<ZombieClass, HeroZombieState> {
+  const make = (id: ZombieClass): HeroZombieState => ({
+    id,
+    callsign: ZOMBIE_CLASSES[id].defaultCallsign,
+    unlocked: false,
+    level: 1,
+    hunger: 90,
+    ravenousUnlocked: false,
+    raidsCompleted: 0,
+    kills: 0,
+    unlockedSkills: [],
+    unlockedCosmetics: ['default'],
+    equippedCosmetic: 'default',
+  });
   return {
-    normie: {
-      id: 'normie',
-      callsign: ZOMBIE_CLASSES.normie.defaultCallsign,
-      unlocked: false,
-      level: 1,
-      hunger: 90,
-      ravenousUnlocked: false,
-      raidsCompleted: 0,
-      kills: 0,
-    },
-    crawler: {
-      id: 'crawler',
-      callsign: ZOMBIE_CLASSES.crawler.defaultCallsign,
-      unlocked: false,
-      level: 1,
-      hunger: 90,
-      ravenousUnlocked: false,
-      raidsCompleted: 0,
-      kills: 0,
-    },
-    skittish: {
-      id: 'skittish',
-      callsign: ZOMBIE_CLASSES.skittish.defaultCallsign,
-      unlocked: false,
-      level: 1,
-      hunger: 90,
-      ravenousUnlocked: false,
-      raidsCompleted: 0,
-      kills: 0,
-    },
-    brute: {
-      id: 'brute',
-      callsign: ZOMBIE_CLASSES.brute.defaultCallsign,
-      unlocked: false,
-      level: 1,
-      hunger: 90,
-      ravenousUnlocked: false,
-      raidsCompleted: 0,
-      kills: 0,
-    },
-    kamikaze: {
-      id: 'kamikaze',
-      callsign: ZOMBIE_CLASSES.kamikaze.defaultCallsign,
-      unlocked: false,
-      level: 1,
-      hunger: 90,
-      ravenousUnlocked: false,
-      raidsCompleted: 0,
-      kills: 0,
-    },
+    normie: make('normie'),
+    crawler: make('crawler'),
+    skittish: make('skittish'),
+    brute: make('brute'),
+    kamikaze: make('kamikaze'),
   };
 }
+
+export const HERO_SKILL_TREES: Record<ZombieClass, HeroSkillNode[]> = {
+  normie: [
+    { id: 'h_pack_instinct', heroId: 'normie', name: 'Pack Instinct', shortDesc: '+25 HP • +0.4 SPD', tier: 0, treeX: 50, treeY: 16, requires: [], supplyCost: 20, mutagenCost: 8, hpBonus: 25, speedBonus: 0.4 },
+    { id: 'h_feral_lunge', heroId: 'normie', name: 'Feral Lunge', shortDesc: '+0.8 SPD • Sprint Chase', tier: 1, treeX: 25, treeY: 50, requires: ['h_pack_instinct'], supplyCost: 30, mutagenCost: 14, speedBonus: 0.8 },
+    { id: 'h_jagged_fangs', heroId: 'normie', name: 'Jagged Fangs', shortDesc: '+10 BITE DMG', tier: 1, treeX: 75, treeY: 50, requires: ['h_pack_instinct'], supplyCost: 30, mutagenCost: 14, damageBonus: 10 },
+    { id: 'h_ghost_runner', heroId: 'normie', name: 'Shadow Runner', shortDesc: '+0.7 SPD • -30% Noise', tier: 2, treeX: 25, treeY: 84, requires: ['h_feral_lunge'], supplyCost: 45, mutagenCost: 22, speedBonus: 0.7, stealthBonus: 0.3 },
+    { id: 'h_alpha_hound', heroId: 'normie', name: 'Alpha Hound', shortDesc: '+55 HP • +14 DMG', tier: 2, treeX: 75, treeY: 84, requires: ['h_jagged_fangs'], supplyCost: 50, mutagenCost: 24, hpBonus: 55, damageBonus: 14 },
+  ],
+  crawler: [
+    { id: 'v_greased_rails', heroId: 'crawler', name: 'Vent Stalker', shortDesc: '+0.5 SPD • Quiet', tier: 0, treeX: 50, treeY: 16, requires: [], supplyCost: 20, mutagenCost: 8, speedBonus: 0.5, stealthBonus: 0.15 },
+    { id: 'v_ghost_drag', heroId: 'crawler', name: 'Low Silhouette', shortDesc: '-35% Detect Range', tier: 1, treeX: 25, treeY: 50, requires: ['v_greased_rails'], supplyCost: 30, mutagenCost: 14, stealthBonus: 0.35, speedBonus: 0.35 },
+    { id: 'v_tendon_rip', heroId: 'crawler', name: 'Ankle Ripper', shortDesc: '+12 DMG • +20 HP', tier: 1, treeX: 75, treeY: 50, requires: ['v_greased_rails'], supplyCost: 30, mutagenCost: 14, damageBonus: 12, hpBonus: 20 },
+    { id: 'v_phantom_vent', heroId: 'crawler', name: 'Phantom Ducts', shortDesc: '+0.75 SPD • Zero Alarm', tier: 2, treeX: 25, treeY: 84, requires: ['v_ghost_drag'], supplyCost: 45, mutagenCost: 22, speedBonus: 0.75, stealthBonus: 0.25 },
+    { id: 'v_bone_claws', heroId: 'crawler', name: 'Bone Claws', shortDesc: '+35 HP • +16 DMG', tier: 2, treeX: 75, treeY: 84, requires: ['v_tendon_rip'], supplyCost: 48, mutagenCost: 22, hpBonus: 35, damageBonus: 16 },
+  ],
+  skittish: [
+    { id: 't_insulated', heroId: 'skittish', name: 'Wire Snipper', shortDesc: '+0.4 SPD • Fast Cut', tier: 0, treeX: 50, treeY: 16, requires: [], supplyCost: 22, mutagenCost: 10, speedBonus: 0.4, sabotageSpeedBonus: 0.35 },
+    { id: 't_blackout', heroId: 'skittish', name: 'Grid Blackout', shortDesc: '2x Sabotage • Stealth', tier: 1, treeX: 25, treeY: 50, requires: ['t_insulated'], supplyCost: 32, mutagenCost: 15, sabotageSpeedBonus: 0.5, stealthBonus: 0.25 },
+    { id: 't_panic_dash', heroId: 'skittish', name: 'Panic Dash', shortDesc: '+0.9 SPD • +25 HP', tier: 1, treeX: 75, treeY: 50, requires: ['t_insulated'], supplyCost: 32, mutagenCost: 15, speedBonus: 0.9, hpBonus: 25 },
+    { id: 't_emp_surge', heroId: 'skittish', name: 'EMP Surge', shortDesc: 'Instant Light Kill', tier: 2, treeX: 25, treeY: 84, requires: ['t_blackout'], supplyCost: 48, mutagenCost: 24, sabotageSpeedBonus: 0.8, stealthBonus: 0.25 },
+    { id: 't_iron_nerves', heroId: 'skittish', name: 'Iron Nerves', shortDesc: '+50 HP • +12 DMG', tier: 2, treeX: 75, treeY: 84, requires: ['t_panic_dash'], supplyCost: 48, mutagenCost: 24, hpBonus: 50, damageBonus: 12 },
+  ],
+  brute: [
+    { id: 'b_riot_plates', heroId: 'brute', name: 'Riot Plates', shortDesc: '+70 HP • Heavy Hide', tier: 0, treeX: 50, treeY: 16, requires: [], supplyCost: 25, mutagenCost: 12, hpBonus: 70 },
+    { id: 'b_juggernaut', heroId: 'brute', name: 'Juggernaut', shortDesc: '+0.65 SPD • Charge', tier: 1, treeX: 25, treeY: 50, requires: ['b_riot_plates'], supplyCost: 38, mutagenCost: 18, speedBonus: 0.65, hpBonus: 40 },
+    { id: 'b_rebar_fists', heroId: 'brute', name: 'Rebar Fists', shortDesc: '+18 DMG • Wall Smash', tier: 1, treeX: 75, treeY: 50, requires: ['b_riot_plates'], supplyCost: 38, mutagenCost: 18, damageBonus: 18 },
+    { id: 'b_unstoppable', heroId: 'brute', name: 'Unstoppable', shortDesc: '+140 HP • Tank Aura', tier: 2, treeX: 25, treeY: 84, requires: ['b_juggernaut'], supplyCost: 58, mutagenCost: 28, hpBonus: 140 },
+    { id: 'b_siege_king', heroId: 'brute', name: 'Siege Breaker', shortDesc: '+26 DMG • +0.4 SPD', tier: 2, treeX: 75, treeY: 84, requires: ['b_rebar_fists'], supplyCost: 58, mutagenCost: 28, damageBonus: 26, speedBonus: 0.4 },
+  ],
+  kamikaze: [
+    { id: 'k_volatile_mix', heroId: 'kamikaze', name: 'Volatile Mix', shortDesc: '+1.0m Blast • +20 DMG', tier: 0, treeX: 50, treeY: 16, requires: [], supplyCost: 25, mutagenCost: 12, blastRadiusBonus: 1.0, damageBonus: 20 },
+    { id: 'k_adrenaline', heroId: 'kamikaze', name: 'Fuse Sprint', shortDesc: '+0.9 SPD • Rush', tier: 1, treeX: 25, treeY: 50, requires: ['k_volatile_mix'], supplyCost: 36, mutagenCost: 18, speedBonus: 0.9 },
+    { id: 'k_shrapnel', heroId: 'kamikaze', name: 'Shrapnel Core', shortDesc: '+35 Blast DMG • +30 HP', tier: 1, treeX: 75, treeY: 50, requires: ['k_volatile_mix'], supplyCost: 36, mutagenCost: 18, damageBonus: 35, hpBonus: 30 },
+    { id: 'k_overpressure', heroId: 'kamikaze', name: 'Overpressure', shortDesc: '+2.0m Blast Radius', tier: 2, treeX: 25, treeY: 84, requires: ['k_adrenaline'], supplyCost: 55, mutagenCost: 26, blastRadiusBonus: 2.0, speedBonus: 0.4 },
+    { id: 'k_thermobaric', heroId: 'kamikaze', name: 'Thermobaric', shortDesc: '+60 Blast DMG • +40 HP', tier: 2, treeX: 75, treeY: 84, requires: ['k_shrapnel'], supplyCost: 58, mutagenCost: 28, damageBonus: 60, hpBonus: 40 },
+  ],
+};
+
+export const HERO_COSMETICS: Record<ZombieClass, HeroCosmeticSpec[]> = {
+  normie: [
+    { id: 'default', heroId: 'normie', name: 'Torn Hoodie', tagline: 'Original street predator', supplyCost: 0, accentHex: '#4ade80' },
+    { id: 'barbed_crown', heroId: 'normie', name: 'Barbed Crown', tagline: 'Razor wire skull halo', supplyCost: 25, accentHex: '#94a3b8' },
+    { id: 'dog_collar', heroId: 'normie', name: 'Spiked Collar', tagline: 'Crimson iron hound collar', supplyCost: 40, accentHex: '#ef4444' },
+    { id: 'hood_gold', heroId: 'normie', name: 'Raider Gold', tagline: 'Gilded pauldrons & chestplate', supplyCost: 65, accentHex: '#eab308' },
+  ],
+  crawler: [
+    { id: 'default', heroId: 'crawler', name: 'Hospital Rags', tagline: 'Bloodstained ward scrubs', supplyCost: 0, accentHex: '#38bdf8' },
+    { id: 'gasmask', heroId: 'crawler', name: 'Ward Mask', tagline: 'Cracked cyan respirator', supplyCost: 25, accentHex: '#0ea5e9' },
+    { id: 'vent_blades', heroId: 'crawler', name: 'Duct Blades', tagline: 'Strapped scrap wrist-shivs', supplyCost: 45, accentHex: '#cbd5e1' },
+    { id: 'neon_spines', heroId: 'crawler', name: 'Bio Spines', tagline: 'Glowing cyan dorsal spikes', supplyCost: 65, accentHex: '#22d3ee' },
+  ],
+  skittish: [
+    { id: 'default', heroId: 'skittish', name: 'Rain Poncho', tagline: 'Oversized storm saboteur', supplyCost: 0, accentHex: '#a78bfa' },
+    { id: 'nvg_goggles', heroId: 'skittish', name: 'Tri-Lens NVG', tagline: 'Violet night-vision optics', supplyCost: 30, accentHex: '#c084fc' },
+    { id: 'spark_hood', heroId: 'skittish', name: 'Tesla Coils', tagline: 'Twin copper arc antennas', supplyCost: 45, accentHex: '#f59e0b' },
+    { id: 'copper_crown', heroId: 'skittish', name: 'Breaker King', tagline: 'Salvaged copper crown & pad', supplyCost: 65, accentHex: '#d97706' },
+  ],
+  brute: [
+    { id: 'default', heroId: 'brute', name: 'Riot Brute', tagline: 'Iron jaw & ripped riot vest', supplyCost: 0, accentHex: '#f97316' },
+    { id: 'riot_helm', heroId: 'brute', name: 'Cracked Visor', tagline: 'Shattered SWAT riot helm', supplyCost: 30, accentHex: '#fb923c' },
+    { id: 'steel_chains', heroId: 'brute', name: 'Iron Mantle', tagline: 'Heavy padlocked steel chains', supplyCost: 50, accentHex: '#94a3b8' },
+    { id: 'war_spikes', heroId: 'brute', name: 'Furnace Siege', tagline: 'Rebar spikes & ember chest', supplyCost: 75, accentHex: '#ea580c' },
+  ],
+  kamikaze: [
+    { id: 'default', heroId: 'kamikaze', name: 'Bio Canisters', tagline: 'Twin pressurized fuel tanks', supplyCost: 0, accentHex: '#ef4444' },
+    { id: 'hazard_cone', heroId: 'kamikaze', name: 'Road Cone', tagline: 'Impaled highway cone hat', supplyCost: 25, accentHex: '#f97316' },
+    { id: 'flare_pack', heroId: 'kamikaze', name: 'Flare Rig', tagline: 'Triple burning road flares', supplyCost: 45, accentHex: '#fde047' },
+    { id: 'molten_core', heroId: 'kamikaze', name: 'Molten Ribs', tagline: 'Exposed glowing magma core', supplyCost: 75, accentHex: '#dc2626' },
+  ],
+};
 
 export function getHeroMood(hero: Pick<HeroZombieState, 'hunger' | 'ravenousUnlocked'>): HeroMood {
   if (hero.hunger >= 70) return 'fed';
@@ -274,11 +315,26 @@ export function getHeroEffectiveStats(hero: HeroZombieState): {
   const lvlScale = hero.level === 3 ? 1.48 : hero.level === 2 ? 1.22 : 1.0;
   const spdLvl = hero.level === 3 ? 1.16 : hero.level === 2 ? 1.08 : 1.0;
 
+  let bonusHp = 0;
+  let bonusSpd = 0;
+  let bonusDmg = 0;
+  let bonusBlast = 0;
+  const unlocked = new Set(hero.unlockedSkills ?? []);
+  for (const node of HERO_SKILL_TREES[hero.id] ?? []) {
+    if (!unlocked.has(node.id)) continue;
+    bonusHp += node.hpBonus ?? 0;
+    bonusSpd += node.speedBonus ?? 0;
+    bonusDmg += node.damageBonus ?? 0;
+    bonusBlast += node.blastRadiusBonus ?? 0;
+  }
+
   return {
-    maxHp: Math.max(30, Math.round(spec.maxHp * lvlScale * meta.hpMult)),
-    speed: Number((spec.speed * spdLvl * meta.speedMult).toFixed(2)),
-    damage: Math.max(6, Math.round(spec.damage * lvlScale * meta.damageMult)),
-    blastRadius: Number((5.2 * (hero.level === 3 ? 1.28 : hero.level === 2 ? 1.14 : 1.0) * meta.blastMult).toFixed(2)),
+    maxHp: Math.max(30, Math.round((spec.maxHp * lvlScale + bonusHp) * meta.hpMult)),
+    speed: Number(((spec.speed * spdLvl + bonusSpd) * meta.speedMult).toFixed(2)),
+    damage: Math.max(6, Math.round((spec.damage * lvlScale + bonusDmg) * meta.damageMult)),
+    blastRadius: Number(
+      ((5.2 * (hero.level === 3 ? 1.28 : hero.level === 2 ? 1.14 : 1.0) + bonusBlast) * meta.blastMult).toFixed(2)
+    ),
     mood,
     moodLabel: meta.label,
     moodColor: meta.color,
