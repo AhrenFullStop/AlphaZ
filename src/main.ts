@@ -5,7 +5,7 @@ import { ALPHA_UPGRADES, ZOMBIE_CLASSES, ZOMBIE_CLASS_ORDER } from './data/class
 import { ALL_LEVELS, getLevelById } from './data/levels';
 import { LevelSession, type MissionResultPayload } from './engine/LevelSession';
 import { CoopManager } from './net/CoopManager';
-import { preloadCharacterModels } from './render/gltfRig';
+import { warmupCharacterArtTextures } from './render/characterArt';
 import { sound } from './render/audio';
 import { LairDioramaScene } from './render/lairScene';
 import { DEFAULT_HUD_LAYOUT, saveStore } from './state/saveStore';
@@ -87,7 +87,7 @@ function triggerMissionFadeIn(): void {
   }
 }
 
-preloadCharacterModels();
+warmupCharacterArtTextures();
 void preloadStoryArt();
 preloadHeroPortraits();
 const initialSave = saveStore.getState();
@@ -457,8 +457,7 @@ const raidHUD = new RaidHUD(
       activeSession?.setProne(prone);
     },
     onToggleLens: () => {
-      sound.playScan();
-      activeSession?.toggleLens();
+      activeSession?.toggleLensOrAim();
     },
     onCompanionHoldStart: (slot) => {
       activeSession?.beginCompanionAim(slot);
@@ -599,7 +598,10 @@ inputController.onKeyAction((action) => {
       activeSession.actionJump();
       break;
     case 'aim_toggle':
-      activeSession.toggleLens();
+      activeSession.toggleLensOrAim();
+      break;
+    case 'binoculars_toggle':
+      activeSession.toggleBinoculars();
       break;
     case 'crouch_toggle':
       activeSession.toggleCrouch();
@@ -636,7 +638,8 @@ inputController.onKeyAction((action) => {
       activeSession.actionBite();
       break;
     case 'primary_attack':
-      activeSession.actionContextAct();
+      if (activeSession.isFirearmEquipped()) activeSession.actionShoot();
+      else activeSession.actionContextAct();
       break;
     case 'interact':
       activeSession.actionContextAct();

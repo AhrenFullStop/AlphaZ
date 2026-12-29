@@ -36,15 +36,50 @@ import {
   createZombieMesh,
   type AnimatedRig,
   type BiteReticleHandle,
-  type BuildingInteriorHandle,
-  type ObstacleMeshHandle,
   type RigAnimState,
 } from '../render/models';
 import { createBlueprintGridTexture, createWetAsphaltTextures } from '../render/textures';
+import { TAG_COMBOS } from '../data/combos';
+import { RaidEventBus } from './events';
+import {
+  clearObjectGroup,
+  type AABB,
+  type BuildingRuntime,
+  type ClimbState,
+  type HumanEntity,
+  type LevelSessionCallbacks,
+  type MissionResultPayload,
+  type ObstacleRuntime,
+  type PlantedC4,
+  type PreviewGhost,
+  type VentFloodlight,
+  type ZombieEntity,
+} from './world/RaidWorld';
+import { buildGeneratorPowerLines as buildPowerLinesHelper, buildPerimeterDropOutline as buildDropOutlineHelper } from './world/LevelBuilder';
+import { findSnapObstacle as findSnapObstacleHelper, projectToPerimeterDrop as projectDropHelper } from './systems/BlueprintSystem';
+import { computeBlackoutVisionMult, findNearestActiveAlarm as findAlarmHelper, findNearestLivingHuman as findLivingHumanHelper } from './systems/GuardAISystem';
+import { computeZombieSeparationVector, findBruteBreakableTarget as findBruteTargetHelper, findSabotageTarget as findSabTargetHelper } from './systems/SquadAISystem';
+import {
+  buildBlueprintHeroPins as buildBlueprintPinsHelper,
+  buildDeployedHeroHUD as buildDeployedHeroHelper,
+  buildRadarSnapshot as buildRadarHelper,
+  buildWorldHeroTrackers as buildTrackersHelper,
+  computeTutorialHint as computeTutorialHintHelper,
+} from './systems/HudProjector';
+export type { LevelSessionCallbacks, MissionResultPayload } from './world/RaidWorld';
+import { WEAPONS } from '../data/weapons';
+import { getEnemyArchetypeSpec } from '../data/enemies';
+import { resolveActContext } from './systems/ActContextResolver';
+import {
+  computeMissPoint,
+  evaluateRiotShieldBlock,
+  findBestCrosshairTarget,
+  type ShootObstacleCandidate,
+  type ShootTarget,
+} from './systems/WeaponSystem';
 import type {
   ActiveBark,
   BlueprintOrder,
-  BuildingInteriorDef,
   CoopHUDInfo,
   CoopPingKind,
   DeployedHeroHUD,
@@ -60,7 +95,6 @@ import type {
   MissionHUDState,
   MissionPhase,
   ObstacleDef,
-  RadarBlip,
   RadarSnapshot,
   SaveState,
   ScannedIntelPin,
@@ -81,195 +115,6 @@ import {
   SquadBlackboard,
 } from './GuardAI';
 import { NavGrid } from './Pathfinding';
-
-export interface MissionResultPayload {
-  level: LevelDef;
-  deployed: HordeCounts;
-  surviving: HordeCounts;
-  victory: boolean;
-  retreated: boolean;
-  durationSec: number;
-  humansBitten: number;
-  civiliansTurned: number;
-  humansShot: number;
-  crawlersCreatedFromBlast: number;
-  bonusSuppliesLooted: number;
-  spottedDuringScout: boolean;
-  alarmTriggered: boolean;
-  nemesisBitten?: boolean;
-  nemesisEscaped?: boolean;
-  heroKills?: Partial<Record<ZombieClass, number>>;
-  bonusComboXp?: number;
-}
-
-export interface LevelSessionCallbacks {
-  onHUDUpdate: (hud: MissionHUDState) => void;
-  onMissionComplete: (result: MissionResultPayload) => void;
-  onOutpostCaptured?: (result: MissionResultPayload) => void;
-  onWeaponStolen?: (weapon: WeaponId) => void;
-  onCoopAction?: (kind: string, targetId: string, x: number, y: number, z: number, extra?: number) => void;
-  onCoopPing?: (kind: CoopPingKind, x: number, y: number, z: number) => void;
-}
-
-interface AABB {
-  minX: number;
-  maxX: number;
-  minZ: number;
-  maxZ: number;
-}
-
-interface BuildingRuntime {
-  def: BuildingInteriorDef;
-  handle: BuildingInteriorHandle;
-  currentRoofOpacity: number;
-}
-
-interface ObstacleRuntime {
-  def: ObstacleDef;
-  handle: ObstacleMeshHandle;
-  aabb: AABB;
-  hp: number;
-  maxHp: number;
-  destroyed: boolean;
-  isOpen: boolean;
-  powered: boolean;
-  generatorActive: boolean;
-  alarmActive: boolean;
-  fuseTimer: number;
-  spotlightCone: FlashlightConeHandle | null;
-  sweepAngle: number;
-  sweepSpeed: number;
-  sweepCenter: number;
-  towerDeckY: number;
-  scanned?: boolean;
-  cageOpened?: boolean;
-  fireTimer?: number;
-  hazardMeshes?: THREE.Object3D[];
-  radioBeaconMeshes?: THREE.Object3D[];
-  captiveSwayObj?: THREE.Object3D | null;
-  oilFireObj?: THREE.Object3D | null;
-}
-
-interface PlantedC4 {
-  mesh: THREE.Group;
-  pos: THREE.Vector3;
-  targetObstacleId?: string;
-}
-
-interface ClimbState {
-  goingUp: boolean;
-  startPos: THREE.Vector3;
-  endPos: THREE.Vector3;
-  progress: number;
-  duration: number;
-  facingYaw: number;
-}
-
-interface HumanEntity {
-  id: string;
-  def: GuardDef;
-  name: string;
-  rig: AnimatedRig;
-  cone: FlashlightConeHandle;
-  pos: THREE.Vector3;
-  facingYaw: number;
-  hp: number;
-  maxHp: number;
-  alive: boolean;
-  injured: boolean;
-  escaped: boolean;
-  inWatchtowerId: string | null;
-  rooftopBuildingId: string | null;
-  patrolIndex: number;
-  waitTimer: number;
-  state: 'patrol' | 'investigate' | 'combat' | 'panic' | 'injured' | 'escaping' | 'infected' | 'dead';
-  infectedDowned?: boolean;
-  infectedIsCrawler?: boolean;
-  bodyDiscovered?: boolean;
-  investigatePos: THREE.Vector3 | null;
-  investigateTimer: number;
-  fireCooldown: number;
-  attackAnimTimer: number;
-  suspicion: number;
-  visionRange: number;
-  visionHalfAngleRad: number;
-  speed: number;
-  damage: number;
-  fireRange: number;
-  fireInterval: number;
-  injuredRing: THREE.Mesh | null;
-  slowTimer: number;
-  // A* cached pathing
-  path: Vec2[];
-  pathIndex: number;
-  pathTimer: number;
-  lastPathGoal: Vec2 | null;
-  // v7.0 Blackboard AI & accurate awareness tracking
-  activelySpottingAlpha?: boolean;
-  radioCalloutTimer?: number;
-  announcedFlank?: boolean;
-  buddyMissingReported?: boolean;
-  // v9.0 Riot Heavy & Comms Officer state
-  shieldBroken?: boolean;
-  officerRadioTimer?: number;
-  officerRadioCalled?: boolean;
-}
-
-interface ZombieEntity {
-  id: string;
-  zClass: ZombieClass;
-  callsign: string;
-  goCode: GoCode;
-  rig: AnimatedRig;
-  pos: THREE.Vector3;
-  velY: number;
-  facingYaw: number;
-  hp: number;
-  maxHp: number;
-  speed: number;
-  damage: number;
-  blastRadius: number;
-  hunger: number;
-  mood: HeroMood;
-  ravenousUnlocked: boolean;
-  level: 1 | 2 | 3 | 4 | 5;
-  alive: boolean;
-  active: boolean;
-  orderTarget: THREE.Vector3 | null;
-  targetObstacleId: string | null;
-  attackCooldown: number;
-  attackAnimTimer: number;
-  frenzyTimer: number;
-  fleeTimer: number;
-  fleeFromPos: THREE.Vector3 | null;
-  sabotageTimer: number;
-  alarmAnnounced: boolean;
-  detonated: boolean;
-  aggroHumanId: string | null;
-  convertedInRaid: boolean;
-  isFeralAlly?: boolean;
-  // A* cached pathing
-  path: Vec2[];
-  pathIndex: number;
-  pathTimer: number;
-  lastPathGoal: Vec2 | null;
-}
-
-interface PreviewGhost {
-  mesh: THREE.Mesh;
-  curve: THREE.QuadraticBezierCurve3;
-  startSec: number;
-  endSec: number;
-  zombieClass: ZombieClass;
-  reached: boolean;
-}
-
-interface VentFloodlight {
-  pos: THREE.Vector3;
-  target: THREE.Vector3;
-  cone: FlashlightConeHandle;
-  active: boolean;
-}
 
 const CLASS_HEX: Record<ZombieClass, number> = {
   normie: 0x4ade80,
@@ -319,45 +164,6 @@ function angleLerp(current: number, target: number, alpha: number): number {
   while (diff > Math.PI) diff -= Math.PI * 2;
   while (diff < -Math.PI) diff += Math.PI * 2;
   return current + diff * alpha;
-}
-
-function segmentIntersectsAABB(
-  ax: number,
-  az: number,
-  bx: number,
-  bz: number,
-  box: AABB
-): boolean {
-  const dx = bx - ax;
-  const dz = bz - az;
-  let tMin = 0;
-  let tMax = 1;
-
-  if (Math.abs(dx) < 1e-6) {
-    if (ax < box.minX || ax > box.maxX) return false;
-  } else {
-    const invD = 1 / dx;
-    let t1 = (box.minX - ax) * invD;
-    let t2 = (box.maxX - ax) * invD;
-    if (t1 > t2) [t1, t2] = [t2, t1];
-    tMin = Math.max(tMin, t1);
-    tMax = Math.min(tMax, t2);
-    if (tMin > tMax) return false;
-  }
-
-  if (Math.abs(dz) < 1e-6) {
-    if (az < box.minZ || az > box.maxZ) return false;
-  } else {
-    const invD = 1 / dz;
-    let t1 = (box.minZ - az) * invD;
-    let t2 = (box.maxZ - az) * invD;
-    if (t1 > t2) [t1, t2] = [t2, t1];
-    tMin = Math.max(tMin, t1);
-    tMax = Math.min(tMax, t2);
-    if (tMin > tMax) return false;
-  }
-
-  return tMax >= tMin && tMax >= 0 && tMin <= 1;
 }
 
 function segmentIntersectsAABB3D(
@@ -433,98 +239,8 @@ function resolveCircleAABB(pos: THREE.Vector3, radius: number, box: AABB): boole
   return true;
 }
 
-function getArchetypeStats(archetype: HumanArchetype): {
-  hp: number;
-  speed: number;
-  damage: number;
-  fireRange: number;
-  fireInterval: number;
-  defaultName: string;
-} {
-  switch (archetype) {
-    case 'civilian':
-      return {
-        hp: 35,
-        speed: 2.0,
-        damage: 0,
-        fireRange: 0,
-        fireInterval: 99,
-        defaultName: 'Civilian',
-      };
-    case 'shotgunner':
-      return {
-        hp: 105,
-        speed: 2.25,
-        damage: 34,
-        fireRange: 9.8,
-        fireInterval: 1.15,
-        defaultName: 'Shotgunner',
-      };
-    case 'sniper':
-      return {
-        hp: 60,
-        speed: 2.05,
-        damage: 36,
-        fireRange: 22.0,
-        fireInterval: 1.45,
-        defaultName: 'Sniper',
-      };
-    case 'pyro':
-      return {
-        hp: 95,
-        speed: 2.3,
-        damage: 24,
-        fireRange: 6.8,
-        fireInterval: 0.78,
-        defaultName: 'Pyro Tech',
-      };
-    case 'heavy':
-      return {
-        hp: 145,
-        speed: 2.3,
-        damage: 24,
-        fireRange: 10.5,
-        fireInterval: 1.35,
-        defaultName: 'Riot Heavy',
-      };
-    case 'officer':
-      return {
-        hp: 65,
-        speed: 3.1,
-        damage: 15,
-        fireRange: 15.0,
-        fireInterval: 1.0,
-        defaultName: 'Comms Officer',
-      };
-    case 'nemesis_dale':
-      return {
-        hp: 145,
-        speed: 2.6,
-        damage: 24,
-        fireRange: 12.0,
-        fireInterval: 0.92,
-        defaultName: 'Capt. Dale Vance',
-      };
-    case 'nemesis_mara':
-      return {
-        hp: 195,
-        speed: 2.8,
-        damage: 28,
-        fireRange: 13.5,
-        fireInterval: 0.80,
-        defaultName: 'Maj. Mara Kess',
-      };
-    case 'guard':
-    default:
-      return {
-        hp: 65,
-        speed: 2.45,
-        damage: 18,
-        fireRange: 12.0,
-        fireInterval: 0.82,
-        defaultName: 'Guard',
-      };
-  }
+function getArchetypeStats(archetype: HumanArchetype) {
+  return getEnemyArchetypeSpec(archetype);
 }
 
 export class LevelSession {
@@ -533,6 +249,7 @@ export class LevelSession {
   private readonly totalDeployedAtStart: number;
   private readonly save: SaveState;
   private readonly callbacks: LevelSessionCallbacks;
+  public readonly events = new RaidEventBus();
 
   private readonly scene = new THREE.Scene();
   private readonly cameraRig: CameraRig;
@@ -574,7 +291,9 @@ export class LevelSession {
   private ladderAutoCooldown = 0;
   private isAiming = false;
   private aimLocked = false;
+  private aimHeadLocked = false;
   private aimLockTimer = 0;
+  private aimLockThreshold = 0.11;
   private lastHitAngle: number | null = null;
   private lastHitTimer = 0;
   private hitMarkerTimer = 0;
@@ -593,8 +312,6 @@ export class LevelSession {
   private risenRecruitsCount = 0;
   private captureSaved = false;
   private readonly sniperLasers = new Map<string, THREE.Line>();
-  private worldMapAvailable = false;
-  private zoneName = '';
   private alphaFacingYaw = Math.PI;
   private alphaHp = 100;
   private alphaMaxHp = 100;
@@ -621,7 +338,6 @@ export class LevelSession {
   private diveDirX = 0;
   private diveDirZ = -1;
   private climbState: ClimbState | null = null;
-  private hasClimbedOnce = false;
   private hasLootedArmoryOnce = false;
 
   private scanHeld = false;
@@ -674,7 +390,6 @@ export class LevelSession {
   private partnerDowned = false;
   private partnerDownedTimer = 0;
   private partnerCrouching = true;
-  private partnerSprinting = false;
   private partnerConnected = false;
   private partnerCallsign = 'PARTNER';
   private localDowned = false;
@@ -1191,43 +906,11 @@ export class LevelSession {
    * visible during Blueprint mode so players immediately see they can drop squads anywhere outside!
    */
   private buildPerimeterDropOutline(): void {
-    const b = this.level.compoundBounds;
-    const pts = [
-      new THREE.Vector3(b.minX - 0.8, 0.22, b.minZ - 0.8),
-      new THREE.Vector3(b.maxX + 0.8, 0.22, b.minZ - 0.8),
-      new THREE.Vector3(b.maxX + 0.8, 0.22, b.maxZ + 0.8),
-      new THREE.Vector3(b.minX - 0.8, 0.22, b.maxZ + 0.8),
-      new THREE.Vector3(b.minX - 0.8, 0.22, b.minZ - 0.8),
-    ];
-    const geo = new THREE.BufferGeometry().setFromPoints(pts);
-    const mat = new THREE.LineBasicMaterial({
-      color: 0x38bdf8,
-      transparent: true,
-      opacity: 0.72,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    this.perimeterGroup.add(new THREE.Line(geo, mat));
-    this.perimeterGroup.visible = false;
+    buildDropOutlineHelper(this.perimeterGroup, this.level);
   }
 
   private clearGroup(group: THREE.Group): void {
-    while (group.children.length > 0) {
-      const child = group.children[0];
-      group.remove(child);
-      child.traverse((obj) => {
-        if (obj instanceof THREE.Mesh || obj instanceof THREE.Line || obj instanceof THREE.LineSegments) {
-          obj.geometry?.dispose();
-          if (Array.isArray(obj.material)) {
-            obj.material.forEach((m) => m.dispose());
-          } else if (obj.material instanceof THREE.Material) {
-            obj.material.dispose();
-          }
-        } else if (obj instanceof THREE.Light) {
-          obj.dispose();
-        }
-      });
-    }
+    clearObjectGroup(group);
   }
 
   private resetWorldEntities(resetFog: boolean): void {
@@ -1323,7 +1006,6 @@ export class LevelSession {
     this.cameraRig.setAimMode(false);
     this.climbState = null;
     this.alphaVelY = 0;
-    this.hasClimbedOnce = false;
     this.hasLootedArmoryOnce = false;
     this.activeBark = null;
     this.barkCooldown = 0;
@@ -1574,30 +1256,7 @@ export class LevelSession {
   }
 
   private buildGeneratorPowerLines(): void {
-    const lineMat = new THREE.LineBasicMaterial({
-      color: 0xfacc15,
-      transparent: true,
-      opacity: 0.25,
-      depthTest: !this.hasTacticalOptics,
-    });
-
-    for (const gen of this.obstacles) {
-      if (gen.def.kind !== 'generator' || !gen.def.powersIds) continue;
-      for (const targetId of gen.def.powersIds) {
-        const tower = this.obstacles.find((o) => o.def.id === targetId);
-        if (!tower) continue;
-        const pts = [
-          new THREE.Vector3(gen.def.x, 0.2, gen.def.z),
-          new THREE.Vector3((gen.def.x + tower.def.x) * 0.5, 0.12, gen.def.z),
-          new THREE.Vector3(tower.def.x, 0.2, tower.def.z),
-        ];
-        const geo = new THREE.BufferGeometry().setFromPoints(pts);
-        const line = new THREE.Line(geo, lineMat.clone());
-        line.userData = { generatorId: gen.def.id };
-        this.powerLineGroup.add(line);
-      }
-    }
-    lineMat.dispose();
+    buildPowerLinesHelper(this.powerLineGroup, this.obstacles, this.hasTacticalOptics);
   }
 
   private spawnHuman(def: GuardDef): HumanEntity {
@@ -1841,10 +1500,19 @@ export class LevelSession {
     }
     this.warmupGroup.visible = true;
 
+    const prevBpGrid = this.blueprintGridMesh?.visible ?? false;
+    const prevPerim = this.perimeterGroup.visible;
+    this.fogOfWar.setVisible(true);
+    if (this.blueprintGridMesh) this.blueprintGridMesh.visible = true;
+    this.perimeterGroup.visible = true;
+
     this.effects.setWarmUpVisible(true);
     renderer.compile(this.scene, this.cameraRig.camera);
     this.fpsViewmodel.warmUp(renderer);
     this.effects.setWarmUpVisible(false);
+    this.fogOfWar.setVisible(false);
+    if (this.blueprintGridMesh) this.blueprintGridMesh.visible = prevBpGrid;
+    this.perimeterGroup.visible = prevPerim;
     this.warmupGroup.visible = false;
     for (const f of warmOilFires) f.obj.visible = f.prev;
     if (warmHuman) warmHuman.rig.setHealthBar?.(1, false);
@@ -1942,42 +1610,7 @@ export class LevelSession {
   }
 
   private projectToPerimeterDrop(x: number, z: number): { dropPos: Vec2; wasInside: boolean } {
-    const b = this.level.compoundBounds;
-    const margin = 2.2;
-    const halfW = this.level.mapWidth * 0.48;
-    const halfD = this.level.mapDepth * 0.48;
-
-    const inside = x > b.minX && x < b.maxX && z > b.minZ && z < b.maxZ;
-    if (!inside) {
-      return {
-        dropPos: {
-          x: THREE.MathUtils.clamp(x, -halfW, halfW),
-          z: THREE.MathUtils.clamp(z, -halfD, halfD),
-        },
-        wasInside: false,
-      };
-    }
-
-    const dLeft = Math.abs(x - b.minX);
-    const dRight = Math.abs(b.maxX - x);
-    const dTop = Math.abs(z - b.minZ);
-    const dBot = Math.abs(b.maxZ - z);
-    const minD = Math.min(dLeft, dRight, dTop, dBot);
-
-    let dx = x;
-    let dz = z;
-    if (minD === dLeft) dx = b.minX - margin;
-    else if (minD === dRight) dx = b.maxX + margin;
-    else if (minD === dTop) dz = b.minZ - margin;
-    else dz = b.maxZ + margin;
-
-    return {
-      dropPos: {
-        x: THREE.MathUtils.clamp(dx, -halfW, halfW),
-        z: THREE.MathUtils.clamp(dz, -halfD, halfD),
-      },
-      wasInside: true,
-    };
+    return projectDropHelper(x, z, this.level);
   }
 
   public handleBlueprintTap(
@@ -2145,31 +1778,7 @@ export class LevelSession {
   }
 
   private findSnapObstacle(x: number, z: number, zClass: ZombieClass): ObstacleRuntime | null {
-    let best: ObstacleRuntime | null = null;
-    let bestDist = 3.4;
-
-    for (const obs of this.obstacles) {
-      if (obs.destroyed) continue;
-      const relevant =
-        (zClass === 'brute' &&
-          (obs.def.kind === 'wall_wood_weak' || obs.def.kind === 'crate' || obs.def.kind === 'barrier')) ||
-        (zClass === 'crawler' && (obs.def.kind === 'vent' || obs.def.kind === 'gate')) ||
-        (zClass === 'skittish' &&
-          (obs.def.kind === 'generator' || obs.def.kind === 'alarm_post' || obs.def.kind === 'lamp_pole')) ||
-        (zClass === 'kamikaze' &&
-          (obs.def.kind === 'propane' || obs.def.kind === 'wall_wood_weak' || obs.def.kind === 'barrier')) ||
-        obs.def.kind === 'gate' ||
-        obs.def.kind === 'alarm_post' ||
-        obs.def.kind === 'propane';
-
-      if (!relevant) continue;
-      const d = Math.hypot(obs.def.x - x, obs.def.z - z);
-      if (d < bestDist) {
-        bestDist = d;
-        best = obs;
-      }
-    }
-    return best;
+    return findSnapObstacleHelper(x, z, zClass, this.obstacles);
   }
 
   public removeOrder(orderId: string): void {
@@ -2921,12 +2530,38 @@ export class LevelSession {
     this.effects.setAimOrderArc(true, handFrom, this.aimOrderPos, arcColor, false, this.animTime);
   }
 
+  public isFirearmEquipped(): boolean {
+    return this.equippedWeapon !== 'none';
+  }
+
+  /** Context-smart LENS button (and RMB / V): ADS scope when armed, Recon Binoculars when unarmed. */
+  public toggleLensOrAim(): void {
+    if (this.equippedWeapon !== 'none' && this.phase !== 'captured') {
+      if (this.isLensActive) {
+        this.isLensActive = false;
+        this.cameraRig.setLensMode(false);
+        this.scanHeld = false;
+      }
+      this.toggleAim();
+      return;
+    }
+    this.toggleLens();
+  }
+
+  /** Dedicated Binoculars toggle (desktop KeyB) available even when carrying a firearm. */
+  public toggleBinoculars(): void {
+    this.toggleLens();
+  }
+
   /** Toggle Far Cry 3 Recon Binoculars / Tactical Lens (zooms 30°, auto-tags enemies & sabotage targets). */
   public toggleLens(): void {
     if (this.phase !== 'scout' && this.phase !== 'raid' && this.phase !== 'captured') return;
     this.isLensActive = !this.isLensActive;
     if (this.isLensActive) {
       this.isAiming = false;
+      this.aimLocked = false;
+      this.aimHeadLocked = false;
+      this.aimLockTimer = 0;
       this.cameraRig.setAimMode(false);
     }
     this.cameraRig.setLensMode(this.isLensActive);
@@ -2955,57 +2590,21 @@ export class LevelSession {
     biteLock: ReturnType<LevelSession['findBiteTarget']>,
     interactLock: ReturnType<LevelSession['findInteractTarget']>
   ): { label: string; kind: NonNullable<MissionHUDState['actKind']> } {
-    if (this.phase === 'captured') {
-      if (interactLock) return { label: (interactLock.label || 'LOOT').slice(0, 12).toUpperCase(), kind: 'interact' };
-      return { label: 'EXTRACT', kind: 'extract' };
-    }
-    if (this.plantedC4.length > 0 && !biteLock) {
-      return { label: 'DETONATE', kind: 'detonate' };
-    }
-    if (biteLock && this.biteUnlocked) {
-      return {
-        label: biteLock.isStealth ? 'AMBUSH' : 'STRIKE',
-        kind: biteLock.isStealth ? 'stealth_bite' : 'bite',
-      };
-    }
-    if (interactLock) {
-      const k = interactLock.kind;
-      const lbl =
-        k === 'alarm'
-          ? 'DISABLE ALARM'
-          : k === 'generator'
-            ? 'CUT POWER'
-            : k === 'gate'
-              ? 'UNLOCK'
-              : k === 'plant_c4'
-                ? 'PLANT C4'
-                : k === 'armory'
-                  ? 'STEAL GUN'
-                  : k === 'cache'
-                    ? 'LOOT'
-                    : k === 'ladder'
-                      ? 'CLIMB'
-                      : k === 'revive_partner'
-                        ? 'REVIVE'
-                        : 'SABOTAGE';
-      return { label: lbl, kind: 'interact' };
-    }
-    if (this.isLensActive && this.lureUnlocked) {
-      return { label: 'THROW LURE', kind: 'lure' };
-    }
-    if (
-      this.equippedWeapon !== 'none' &&
-      (this.ammoByWeapon[this.equippedWeapon] ?? 0) > 0
-    ) {
-      return { label: this.equippedWeapon === 'shotgun' ? 'SHOTGUN' : 'SHOOT', kind: 'shoot' };
-    }
-    if (this.phase === 'scout' && (this.save.unlockedFeatures.blueprintDrops || this.totalDeployedAtStart > 0)) {
-      return { label: 'PLAN ATTACK', kind: 'plan' };
-    }
-    if (this.lureUnlocked) {
-      return { label: 'LURE STONE', kind: 'lure' };
-    }
-    return { label: 'STRIKE', kind: 'bite' };
+    return resolveActContext({
+      phase: this.phase,
+      equippedWeapon: this.equippedWeapon,
+      ammo: this.equippedWeapon === 'none' ? 0 : (this.ammoByWeapon[this.equippedWeapon] ?? 0),
+      isAiming: this.isAiming,
+      isLensActive: this.isLensActive,
+      biteUnlocked: this.biteUnlocked,
+      lureUnlocked: this.lureUnlocked,
+      blueprintUnlocked: Boolean(this.save.unlockedFeatures.blueprintDrops || this.totalDeployedAtStart > 0),
+      plantedC4Count: this.plantedC4.length,
+      hasBiteLock: Boolean(biteLock),
+      biteIsStealth: Boolean(biteLock?.isStealth),
+      interactKind: interactLock?.kind ?? null,
+      interactLabel: interactLock?.label ?? '',
+    });
   }
 
   /** Unified contextual Act button action (label changes with context, button NEVER moves/resizes). */
@@ -3202,8 +2801,8 @@ export class LevelSession {
   }
 
   public setWorldMapAvailable(avail: boolean, zoneName = ''): void {
-    this.worldMapAvailable = avail;
-    this.zoneName = zoneName;
+    void avail;
+    void zoneName;
   }
 
   public actionJump(): void {
@@ -3226,11 +2825,20 @@ export class LevelSession {
     if (this.equippedWeapon === 'none') return;
     if (!this.isAiming && this.ammoByWeapon[this.equippedWeapon] <= 0) {
       sound.playClick();
+      this.pushCallout('OUT OF AMMO — LOOT ARMORY', 'gold', 1.4);
+      this.emitHUD();
       return;
     }
     this.isAiming = !this.isAiming;
+    if (this.isAiming && this.isLensActive) {
+      this.isLensActive = false;
+      this.cameraRig.setLensMode(false);
+    }
+    // Keep auto-tagging active while ADS so enemies highlight nicely
+    this.scanHeld = this.isAiming || this.isLensActive;
     if (!this.isAiming) {
       this.aimLocked = false;
+      this.aimHeadLocked = false;
       this.aimLockTimer = 0;
     }
     this.cameraRig.setAimMode(this.isAiming);
@@ -3277,6 +2885,16 @@ export class LevelSession {
     const idx = this.unlockedWeapons.indexOf(this.equippedWeapon);
     const next = this.unlockedWeapons[(idx + 1) % this.unlockedWeapons.length];
     this.equippedWeapon = next;
+    if (next === 'none' && this.isAiming) {
+      this.isAiming = false;
+      this.aimLocked = false;
+      this.aimHeadLocked = false;
+      this.aimLockTimer = 0;
+      this.cameraRig.setAimMode(false);
+    } else if (next !== 'none' && this.isLensActive) {
+      this.isLensActive = false;
+      this.cameraRig.setLensMode(false);
+    }
     this.alphaRig.setWeapon?.(next);
     this.fpsViewmodel.setWeapon(next);
     this.fpsViewmodel.setAmmo(
@@ -3360,11 +2978,10 @@ export class LevelSession {
       !target.injured &&
       !companionAssisting
     ) {
-      const toAttX = this.alphaPos.x - target.pos.x;
-      const toAttZ = this.alphaPos.z - target.pos.z;
-      const distAtt = Math.max(0.1, Math.hypot(toAttX, toAttZ));
-      const dotFront = (toAttX / distAtt) * Math.sin(target.facingYaw) + (toAttZ / distAtt) * Math.cos(target.facingYaw);
-      if (dotFront > 0.5) {
+      if (evaluateRiotShieldBlock(this.alphaPos, target.pos, target.facingYaw, target.shieldBroken, target.injured)) {
+        const toAttX = this.alphaPos.x - target.pos.x;
+        const toAttZ = this.alphaPos.z - target.pos.z;
+        const distAtt = Math.max(0.1, Math.hypot(toAttX, toAttZ));
         this.alphaPos.x += (toAttX / distAtt) * 2.4;
         this.alphaPos.z += (toAttZ / distAtt) * 2.4;
         this.clampToMap(this.alphaPos, 0.8);
@@ -3482,137 +3099,172 @@ export class LevelSession {
     this.emitHUD();
   }
 
-  public actionShoot(
-    forcedTarget?: {
-      kind: 'propane' | 'human' | 'tower' | 'wood' | 'lamp' | 'feral_cage' | 'oil_slick';
-      pos: THREE.Vector3;
-      human?: HumanEntity;
-      obstacle?: ObstacleRuntime;
-    } | null
-  ): void {
+  private queryCrosshairTarget(forAds: boolean): ShootTarget | null {
+    if (this.equippedWeapon === 'none') return null;
+    const eyePos = {
+      x: this.alphaPos.x,
+      y: this.alphaPos.y + this.cameraRig.getEyeHeight(),
+      z: this.alphaPos.z,
+    };
+    const fwd = this.cameraRig.getForwardVector(new THREE.Vector3());
+    const humans = this.humans.map((h) => ({
+      id: h.id,
+      alive: h.alive,
+      pos: h.pos,
+      archetype: h.def.archetype,
+      facingYaw: h.facingYaw,
+      shieldBroken: h.shieldBroken,
+      injured: h.injured,
+      hasClearLOS: this.hasClearLOS(this.alphaPos, h.pos, false),
+    }));
+    const obstacles: ShootObstacleCandidate[] = [];
+    for (const obs of this.obstacles) {
+      if (obs.destroyed) continue;
+      const k = obs.def.kind;
+      if (
+        k !== 'propane' &&
+        k !== 'oil_slick' &&
+        k !== 'feral_cage' &&
+        k !== 'watchtower' &&
+        k !== 'lamp_pole' &&
+        k !== 'wall_wood_weak'
+      ) {
+        continue;
+      }
+      const losPt = new THREE.Vector3(
+        obs.def.x,
+        k === 'watchtower' ? 4.4 : k === 'lamp_pole' ? 3.6 : 0.9,
+        obs.def.z
+      );
+      obstacles.push({
+        id: obs.def.id,
+        kind: k,
+        pos: { x: obs.def.x, y: 0, z: obs.def.z },
+        destroyed: obs.destroyed,
+        powered: obs.powered,
+        cageOpened: obs.cageOpened,
+        fireTimer: obs.fireTimer,
+        hasClearLOS:
+          k === 'watchtower' || k === 'lamp_pole'
+            ? true
+            : this.hasClearLOS(this.alphaPos, losPt, false),
+      });
+    }
+    return findBestCrosshairTarget({
+      weaponId: this.equippedWeapon,
+      isAiming: forAds,
+      eyePos,
+      forwardDir: fwd,
+      humans,
+      obstacles,
+    });
+  }
+
+  public actionShoot(forcedTarget?: ShootTarget | null): void {
     if (this.phase !== 'raid' && this.phase !== 'scout' && this.phase !== 'captured') return;
     if (this.equippedWeapon === 'none' || this.climbState) return;
     if (this.alphaShootCooldown > 0) return;
 
+    const spec = WEAPONS[this.equippedWeapon];
     const ammo = this.ammoByWeapon[this.equippedWeapon];
     if (ammo <= 0) {
       sound.playClick();
+      this.pushCallout('OUT OF AMMO — LOOT ARMORY', 'gold', 1.4);
+      this.emitHUD();
       return;
     }
 
     this.ammoByWeapon[this.equippedWeapon] = ammo - 1;
-    const isShotgun = this.equippedWeapon === 'shotgun';
-    this.alphaShootCooldown = isShotgun ? 0.72 : 0.34;
+    const isShotgun = spec.id === 'shotgun';
+    this.alphaShootCooldown = spec.cooldownSec;
     this.alphaAttackTimer = 0.25;
     this.fpsViewmodel.triggerFire();
-    this.cameraRig.addRecoil(isShotgun ? 0.085 : 0.026, (Math.random() - 0.5) * (isShotgun ? 0.028 : 0.01));
+    this.cameraRig.addRecoil(spec.recoilPitch, (Math.random() - 0.5) * spec.recoilYaw);
 
-    const range = isShotgun ? 13.0 : 24.0;
+    const eyePos = {
+      x: this.alphaPos.x,
+      y: this.alphaPos.y + this.cameraRig.getEyeHeight(),
+      z: this.alphaPos.z,
+    };
+    const fwd = this.cameraRig.getForwardVector(new THREE.Vector3());
     const muzzleFrom = new THREE.Vector3(
-      this.alphaPos.x + Math.sin(this.alphaFacingYaw) * 0.5,
-      this.alphaPos.y + (this.isCrouching ? 0.92 : 1.32),
-      this.alphaPos.z + Math.cos(this.alphaFacingYaw) * 0.5
+      this.alphaPos.x + fwd.x * 0.45,
+      eyePos.y - 0.14,
+      this.alphaPos.z + fwd.z * 0.45
     );
 
-    const aimTarget = forcedTarget ?? this.findShootAssistTarget(range);
-
-    // Check FP precision headshot alignment before snapping facing yaw
-    let isHeadshot = false;
-    if (aimTarget?.kind === 'human' && aimTarget.human && this.cameraRig.isFirstPersonActive(this.phase)) {
-      const eye = new THREE.Vector3(
-        this.alphaPos.x,
-        this.alphaPos.y + this.cameraRig.getEyeHeight(),
-        this.alphaPos.z
-      );
-      const fwd = this.cameraRig.getForwardVector(new THREE.Vector3());
-      const head = new THREE.Vector3(aimTarget.human.pos.x, aimTarget.human.pos.y + 1.54, aimTarget.human.pos.z);
-      const toHead = head.clone().sub(eye);
-      const proj = toHead.dot(fwd);
-      if (proj > 0.5 && proj <= range) {
-        const perpDist = toHead.sub(fwd.clone().multiplyScalar(proj)).length();
-        const headTol = this.isAiming ? 0.42 : 0.30;
-        if (perpDist <= headTol) {
-          isHeadshot = true;
-        }
-      }
-    }
+    const aimTarget = forcedTarget !== undefined ? forcedTarget : this.queryCrosshairTarget(this.isAiming);
+    const isHeadshot = Boolean(aimTarget?.kind === 'human' && aimTarget.isHeadAim);
 
     let hitPoint: THREE.Vector3;
     if (aimTarget) {
-      this.alphaFacingYaw = Math.atan2(
-        aimTarget.pos.x - this.alphaPos.x,
-        aimTarget.pos.z - this.alphaPos.z
-      );
-      hitPoint = aimTarget.pos.clone();
-      hitPoint.y =
-        aimTarget.kind === 'tower'
-          ? 4.4
-          : aimTarget.kind === 'oil_slick'
-            ? 0.1
-            : aimTarget.pos.y + (isHeadshot ? 1.54 : 1.15);
+      hitPoint = new THREE.Vector3(aimTarget.pos.x, aimTarget.pos.y, aimTarget.pos.z);
     } else {
-      hitPoint = new THREE.Vector3(
-        this.alphaPos.x + Math.sin(this.alphaFacingYaw) * range * 0.7,
-        this.alphaPos.y + 1.1,
-        this.alphaPos.z + Math.cos(this.alphaFacingYaw) * range * 0.7
-      );
+      const miss = computeMissPoint(eyePos, fwd, spec.range * 0.85);
+      hitPoint = new THREE.Vector3(miss.x, miss.y, miss.z);
     }
 
     if (isShotgun) {
       sound.playShotgun();
       sound.playShellClink();
-      this.cameraRig.addShake(0.45);
+      this.cameraRig.addShake(spec.shake);
       this.effects.spawnMuzzleFlash(muzzleFrom, hitPoint, true);
       this.triggerCompoundAlert(this.alphaPos, 'Shotgun blast in the yard! All units converge!');
     } else {
       sound.playPistol();
       sound.playShellClink();
-      this.cameraRig.addShake(0.12);
+      this.cameraRig.addShake(spec.shake);
       this.effects.spawnMuzzleFlash(muzzleFrom, hitPoint, false);
     }
 
     if (aimTarget) {
-      if (aimTarget.kind === 'propane' && aimTarget.obstacle) {
-        this.detonatePropane(aimTarget.obstacle);
+      const obs = aimTarget.obstacleId
+        ? this.obstacles.find((o) => o.def.id === aimTarget.obstacleId)
+        : undefined;
+      if (aimTarget.kind === 'propane' && obs) {
+        this.detonatePropane(obs);
         this.pushCallout('PROPANE DETONATED!', 'crimson', 1.8);
-      } else if (aimTarget.kind === 'oil_slick' && aimTarget.obstacle) {
-        this.igniteOilSlick(aimTarget.obstacle);
-      } else if (aimTarget.kind === 'feral_cage' && aimTarget.obstacle) {
-        this.openFeralCage(aimTarget.obstacle);
-      } else if (aimTarget.kind === 'lamp' && aimTarget.obstacle) {
-        this.shootOutLampPole(aimTarget.obstacle);
-      } else if (aimTarget.kind === 'tower' && aimTarget.obstacle) {
-        this.disableWatchtower(aimTarget.obstacle, 'Someone shot out the tower lamp! Coming down!');
+      } else if (aimTarget.kind === 'oil_slick' && obs) {
+        this.igniteOilSlick(obs);
+      } else if (aimTarget.kind === 'feral_cage' && obs) {
+        this.openFeralCage(obs);
+      } else if (aimTarget.kind === 'lamp' && obs) {
+        this.shootOutLampPole(obs);
+      } else if (aimTarget.kind === 'tower' && obs) {
+        this.disableWatchtower(obs, 'Someone shot out the tower lamp! Coming down!');
         this.pushCallout('WATCHTOWER BLACKED OUT', 'cyan', 1.9);
-      } else if (aimTarget.kind === 'wood' && aimTarget.obstacle && isShotgun) {
-        this.damageBreakableObstacle(aimTarget.obstacle, 90);
-      } else if (aimTarget.kind === 'human' && aimTarget.human) {
-        const h = aimTarget.human;
-        this.hitMarkerTimer = isHeadshot ? 0.24 : 0.14;
-        this.hitMarkerHeadshot = isHeadshot;
-        const baseDmg = isShotgun ? 78 : 38;
-        const dmg = isHeadshot ? (isShotgun ? 150 : 115) : baseDmg;
-        if (isHeadshot) {
-          sound.playHeadshot();
-          this.pushCallout(isShotgun ? 'CRITICAL BLAST!' : 'SILENT HEADSHOT!', 'gold', 1.8);
-        }
-        if (isShotgun) {
-          if (!isHeadshot && !h.injured && h.hp - dmg <= 38 && h.def.archetype !== 'nemesis_mara') {
-            this.injureHumanFromBlast(h);
-          } else {
-            this.damageHumanByGunfire(h, dmg);
+      } else if (aimTarget.kind === 'wood' && obs && spec.canBreachWood) {
+        this.damageBreakableObstacle(obs, 90);
+      } else if (aimTarget.kind === 'human' && aimTarget.humanId) {
+        const h = this.humans.find((x) => x.id === aimTarget.humanId);
+        if (h && h.alive) {
+          this.hitMarkerTimer = isHeadshot ? 0.28 : 0.14;
+          this.hitMarkerHeadshot = isHeadshot;
+          const dmg = isHeadshot ? spec.headshotDamage : spec.baseDamage;
+          if (isHeadshot) {
+            this.hitstopTimer = 0.045;
+            sound.playHeadshot();
+            triggerHaptic('bite');
+            this.pushCallout(isShotgun ? 'CRITICAL BLAST!' : 'SILENT HEADSHOT!', 'gold', 1.9);
           }
-          this.effects.spawnBloodDecal(h.pos, false);
-          for (const other of this.humans) {
-            if (!other.alive || other.id === h.id) continue;
-            if (other.pos.distanceTo(h.pos) < 3.4) {
-              this.injureHumanFromBlast(other);
-              this.effects.spawnBloodDecal(other.pos, false);
+          if (isShotgun) {
+            if (!isHeadshot && !h.injured && h.hp - dmg <= 38 && h.def.archetype !== 'nemesis_mara') {
+              this.injureHumanFromBlast(h);
+            } else {
+              this.damageHumanByGunfire(h, dmg, isHeadshot);
             }
+            this.effects.spawnBloodDecal(h.pos, false);
+            for (const other of this.humans) {
+              if (!other.alive || other.id === h.id) continue;
+              if (other.pos.distanceTo(h.pos) < spec.splashRadius) {
+                this.injureHumanFromBlast(other);
+                this.effects.spawnBloodDecal(other.pos, false);
+              }
+            }
+          } else {
+            this.damageHumanByGunfire(h, dmg, isHeadshot);
+            this.effects.spawnBloodDecal(h.pos, false);
           }
-        } else {
-          this.damageHumanByGunfire(h, dmg);
-          this.effects.spawnBloodDecal(h.pos, false);
         }
       }
     }
@@ -3732,7 +3384,6 @@ export class LevelSession {
       this.sprintToggle = false;
       this.isSprinting = false;
       this.diveTimer = 0;
-      this.hasClimbedOnce = true;
       sound.playClick();
     } else if (kind === 'armory' && !target.destroyed) {
       target.destroyed = true;
@@ -4515,7 +4166,6 @@ export class LevelSession {
             this.crouchToggle = false;
             this.isCrouching = false;
             this.isSprinting = false;
-            this.hasClimbedOnce = true;
             this.ladderAutoCooldown = 1.45;
             sound.playClick();
             break;
@@ -4550,33 +4200,55 @@ export class LevelSession {
       }
     }
 
-    // FPS Scope Aiming: lock onto target nearest screen center crosshair & auto-fire!
+    // FPS ADS Scope Aiming: true 3D crosshair lock with SATISFYING AUTO-FIRE ON HEAD AIM!
     if (this.isAiming && this.equippedWeapon !== 'none' && !this.climbState) {
+      const spec = WEAPONS[this.equippedWeapon];
       if (this.ammoByWeapon[this.equippedWeapon] <= 0) {
         this.isAiming = false;
         this.aimLocked = false;
+        this.aimHeadLocked = false;
         this.aimLockTimer = 0;
         this.cameraRig.setAimMode(false);
         this.emitHUD();
       } else {
         const camYaw = this.cameraRig.getForwardYaw();
         this.alphaFacingYaw = Math.atan2(Math.sin(camYaw), -Math.cos(camYaw));
-        const range = this.equippedWeapon === 'shotgun' ? 13.0 : 24.0;
-        const scopeTarget = this.findScopeReticleTarget(range);
-        if (scopeTarget) {
+        const scopeTarget = this.queryCrosshairTarget(true);
+        const blockedByShield = (() => {
+          if (!scopeTarget || scopeTarget.kind !== 'human' || scopeTarget.isHeadAim || !scopeTarget.humanId) {
+            return false;
+          }
+          const hh = this.humans.find((x) => x.id === scopeTarget.humanId);
+          return Boolean(
+            hh &&
+              hh.def.archetype === 'heavy' &&
+              evaluateRiotShieldBlock(this.alphaPos, hh.pos, hh.facingYaw, hh.shieldBroken, hh.injured)
+          );
+        })();
+        if (blockedByShield) {
+          this.aimLocked = false;
+          this.aimHeadLocked = false;
+          this.aimLockTimer = 0;
+          this.pushCallout('SHIELD — AIM HEAD OR FLANK!', 'gold', 0.9);
+        } else if (scopeTarget) {
           this.aimLocked = true;
+          this.aimHeadLocked = scopeTarget.isHeadAim;
+          const threshold = scopeTarget.isHeadAim ? spec.headAutoLockSec : spec.bodyAutoLockSec;
+          this.aimLockThreshold = threshold;
           this.aimLockTimer += dt;
-          if (this.aimLockTimer >= 0.16 && this.alphaShootCooldown <= 0) {
+          if (this.aimLockTimer >= threshold && this.alphaShootCooldown <= 0) {
             this.actionShoot(scopeTarget);
-            this.aimLockTimer = 0.04;
+            this.aimLockTimer = 0;
           }
         } else {
           this.aimLocked = false;
+          this.aimHeadLocked = false;
           this.aimLockTimer = 0;
         }
       }
     } else {
       this.aimLocked = false;
+      this.aimHeadLocked = false;
       this.aimLockTimer = 0;
     }
 
@@ -4990,6 +4662,10 @@ export class LevelSession {
     this.comboBannerTimer = 2.6;
     sound.playComboStinger();
     triggerHaptic('combo');
+    const cId = key === 'bait_and_blast' ? 'bait_blast' : key;
+    if (cId in TAG_COMBOS) {
+      this.events.emit('combo_triggered', { id: cId as keyof typeof TAG_COMBOS, title, subtitle, xp, color });
+    }
   }
 
   private triggerBlackout(genObs: ObstacleRuntime): void {
@@ -4999,6 +4675,7 @@ export class LevelSession {
     genObs.handle.setGeneratorActive?.(false);
     this.blackoutActive = true;
     this.lastBlackoutTime = this.missionElapsedSec;
+    this.events.emit('blackout', { generatorId: genObs.def.id, x: genObs.def.x, z: genObs.def.z });
     this.lighting.setBlackout(true);
     sound.playPowerDown();
     triggerHaptic('heavy');
@@ -5033,6 +4710,7 @@ export class LevelSession {
     if (obs.cageOpened || obs.destroyed) return;
     obs.cageOpened = true;
     obs.destroyed = true;
+    this.events.emit('cage_opened', { cageId: obs.def.id, x: obs.def.x, z: obs.def.z });
     obs.handle.setGateOpen?.(true);
     this.navGrid.markDirty();
     sound.playPadlockSnap();
@@ -5090,6 +4768,7 @@ export class LevelSession {
     if (obs.destroyed || (obs.fireTimer ?? 0) > 0) return;
     obs.fireTimer = 12.0;
     obs.handle.setGeneratorActive?.(true);
+    this.events.emit('oil_ignited', { oilId: obs.def.id, x: obs.def.x, z: obs.def.z });
     sound.playFireWhoosh();
     const oPos = new THREE.Vector3(obs.def.x, 0.3, obs.def.z);
     this.effects.spawnBiteBurst(oPos, false);
@@ -5940,17 +5619,7 @@ export class LevelSession {
   }
 
   private findNearestActiveAlarm(from: THREE.Vector3, maxDist = Infinity): ObstacleRuntime | null {
-    let best: ObstacleRuntime | null = null;
-    let bestDist = maxDist;
-    for (const obs of this.obstacles) {
-      if (obs.def.kind !== 'alarm_post' || !obs.alarmActive || obs.destroyed) continue;
-      const d = Math.hypot(obs.def.x - from.x, obs.def.z - from.z);
-      if (d < bestDist) {
-        bestDist = d;
-        best = obs;
-      }
-    }
-    return best;
+    return findAlarmHelper(this.obstacles, from.x, from.z, maxDist);
   }
 
   private onAlphaSpottedByHuman(h: HumanEntity): void {
@@ -6255,14 +5924,14 @@ export class LevelSession {
     }
   }
 
-  private damageHumanByGunfire(h: HumanEntity, dmg: number): void {
+  private damageHumanByGunfire(h: HumanEntity, dmg: number, isHeadshot = false): void {
     if (!h.alive) return;
-    if (h.def.archetype === 'heavy' && !h.shieldBroken && !h.injured) {
-      const toAttX = this.alphaPos.x - h.pos.x;
-      const toAttZ = this.alphaPos.z - h.pos.z;
-      const dist = Math.max(0.1, Math.hypot(toAttX, toAttZ));
-      const dotFront = (toAttX / dist) * Math.sin(h.facingYaw) + (toAttZ / dist) * Math.cos(h.facingYaw);
-      if (dotFront > 0.5) {
+    if (
+      !isHeadshot &&
+      h.def.archetype === 'heavy' &&
+      evaluateRiotShieldBlock(this.alphaPos, h.pos, h.facingYaw, h.shieldBroken, h.injured)
+    ) {
+      {
         sound.playShieldRicochet();
         triggerHaptic('tick');
         this.effects.spawnWoodShatter(new THREE.Vector3(h.pos.x + Math.sin(h.facingYaw) * 0.45, h.pos.y + 1.1, h.pos.z + Math.cos(h.facingYaw) * 0.45));
@@ -6582,28 +6251,7 @@ export class LevelSession {
   }
 
   private findSabotageTarget(z: ZombieEntity): ObstacleRuntime | null {
-    const isActiveSab = (o: ObstacleRuntime): boolean =>
-      !o.destroyed &&
-      ((o.def.kind === 'generator' && o.generatorActive) ||
-        (o.def.kind === 'alarm_post' && o.alarmActive) ||
-        (o.def.kind === 'lamp_pole' && o.powered));
-
-    if (z.targetObstacleId) {
-      const assigned = this.obstacles.find((o) => o.def.id === z.targetObstacleId && isActiveSab(o));
-      if (assigned) return assigned;
-    }
-
-    let best: ObstacleRuntime | null = null;
-    let bestDist = 18.0;
-    for (const obs of this.obstacles) {
-      if (!isActiveSab(obs)) continue;
-      const d = Math.hypot(obs.def.x - z.pos.x, obs.def.z - z.pos.z);
-      if (d < bestDist) {
-        bestDist = d;
-        best = obs;
-      }
-    }
-    return best;
+    return findSabTargetHelper(z, this.obstacles);
   }
 
   private sabotageEquipmentByHero(z: ZombieEntity, obs: ObstacleRuntime): void {
@@ -6693,27 +6341,7 @@ export class LevelSession {
   }
 
   private findBruteBreakableTarget(z: ZombieEntity): ObstacleRuntime | null {
-    const isBreakable = (k: ObstacleDef['kind']): boolean =>
-      k === 'wall_wood_weak' || k === 'crate' || k === 'barrier' || k === 'feral_cage';
-
-    if (z.targetObstacleId) {
-      const assigned = this.obstacles.find(
-        (o) => o.def.id === z.targetObstacleId && !o.destroyed && isBreakable(o.def.kind)
-      );
-      if (assigned) return assigned;
-    }
-
-    let best: ObstacleRuntime | null = null;
-    let bestDist = 4.6;
-    for (const obs of this.obstacles) {
-      if (obs.destroyed || !isBreakable(obs.def.kind)) continue;
-      const d = Math.hypot(obs.def.x - z.pos.x, obs.def.z - z.pos.z);
-      if (d < bestDist) {
-        bestDist = d;
-        best = obs;
-      }
-    }
-    return best;
+    return findBruteTargetHelper(z, this.obstacles);
   }
 
   private zombieAttackHuman(z: ZombieEntity, h: HumanEntity): void {
@@ -6744,21 +6372,7 @@ export class LevelSession {
   }
 
   private applyZombieSeparation(z: ZombieEntity, dt: number): void {
-    let pushX = 0;
-    let pushZ = 0;
-    const minDist = z.zClass === 'brute' ? 1.15 : 0.85;
-    for (const other of this.zombies) {
-      if (!other.alive || !other.active || other.id === z.id) continue;
-      const dx = z.pos.x - other.pos.x;
-      const dz = z.pos.z - other.pos.z;
-      const dSq = dx * dx + dz * dz;
-      if (dSq > 1e-5 && dSq < minDist * minDist) {
-        const d = Math.sqrt(dSq);
-        const f = (minDist - d) / minDist;
-        pushX += (dx / d) * f;
-        pushZ += (dz / d) * f;
-      }
-    }
+    const { x: pushX, z: pushZ } = computeZombieSeparationVector(z, this.zombies);
     if (pushX !== 0 || pushZ !== 0) {
       z.pos.x += pushX * dt * 2.2;
       z.pos.z += pushZ * dt * 2.2;
@@ -7005,7 +6619,7 @@ export class LevelSession {
     const ptIllum = this.computePointIllumination(pt);
     const lightRangeMult = 0.42 + ptIllum * 0.68; // 0.51 in pitch dark -> 1.10 under floodlight
     const crouchMult = this.isProne && pt === this.alphaPos ? 0.42 : targetIsCrouching ? 0.6 : 1.0;
-    const blackoutMult = this.blackoutActive && !this.getContainingBuilding(pt) ? 0.62 : 1.0;
+    const blackoutMult = computeBlackoutVisionMult(this.blackoutActive, Boolean(this.getContainingBuilding(pt)));
     const effectiveRange = h.visionRange * lightRangeMult * crouchMult * blackoutMult;
     if (dist > effectiveRange) return false;
     if (dist < 0.75 && Math.abs(pt.y - h.pos.y) < 1.6) {
@@ -7097,23 +6711,8 @@ export class LevelSession {
   // Target Finders (Far Cry 3 Bite Lock, Unified Interact, Shoot Assist)
   // =========================================================================
 
-  private findNearestLivingHuman(
-    from: THREE.Vector3,
-    groundOnly: boolean,
-    maxDist = Infinity
-  ): HumanEntity | null {
-    let best: HumanEntity | null = null;
-    let bestDist = maxDist;
-    for (const h of this.humans) {
-      if (!h.alive) continue;
-      if (groundOnly && (h.inWatchtowerId || h.rooftopBuildingId)) continue;
-      const d = from.distanceTo(h.pos);
-      if (d < bestDist) {
-        bestDist = d;
-        best = h;
-      }
-    }
-    return best;
+  private findNearestLivingHuman(from: THREE.Vector3, groundOnly: boolean, maxDist = Infinity): HumanEntity | null {
+    return findLivingHumanHelper(this.humans, from.x, from.z, groundOnly, maxDist);
   }
 
   private findBiteTarget(): { human: HumanEntity; isStealth: boolean; label: string } | null {
@@ -7314,171 +6913,6 @@ export class LevelSession {
     }
 
     return THREE.MathUtils.clamp(illum, 0, 1);
-  }
-
-  private findShootAssistTarget(
-    range: number
-  ): {
-    kind: 'propane' | 'human' | 'tower' | 'wood' | 'lamp' | 'feral_cage' | 'oil_slick';
-    pos: THREE.Vector3;
-    human?: HumanEntity;
-    obstacle?: ObstacleRuntime;
-  } | null {
-    const fwdX = Math.sin(this.alphaFacingYaw);
-    const fwdZ = Math.cos(this.alphaFacingYaw);
-    const minConeDot = Math.cos(THREE.MathUtils.degToRad(48));
-
-    let bestScore = Infinity;
-    let best: {
-      kind: 'propane' | 'human' | 'tower' | 'wood' | 'lamp' | 'feral_cage' | 'oil_slick';
-      pos: THREE.Vector3;
-      human?: HumanEntity;
-      obstacle?: ObstacleRuntime;
-    } | null = null;
-
-    const consider = (
-      kind: 'propane' | 'human' | 'tower' | 'wood' | 'lamp' | 'feral_cage' | 'oil_slick',
-      pos: THREE.Vector3,
-      priorityBias: number,
-      human?: HumanEntity,
-      obstacle?: ObstacleRuntime
-    ) => {
-      const dx = pos.x - this.alphaPos.x;
-      const dz = pos.z - this.alphaPos.z;
-      const d = Math.hypot(dx, dz);
-      if (d > range || d < 0.2) return;
-      const dot = (dx * fwdX + dz * fwdZ) / d;
-      if (dot < minConeDot && d > 4.2) return;
-      if (kind !== 'tower' && kind !== 'lamp' && !this.hasClearLOS(this.alphaPos, pos, false)) return;
-      const anglePenalty = (1 - Math.max(0, dot)) * 8.0;
-      const score = d + anglePenalty + priorityBias;
-      if (score < bestScore) {
-        bestScore = score;
-        best = { kind, pos, human, obstacle };
-      }
-    };
-
-    for (const obs of this.obstacles) {
-      if (obs.destroyed) continue;
-      if (obs.def.kind === 'propane') {
-        consider('propane', new THREE.Vector3(obs.def.x, 0.8, obs.def.z), -1.8, undefined, obs);
-      } else if (obs.def.kind === 'oil_slick' && !(obs.fireTimer && obs.fireTimer > 0)) {
-        consider('oil_slick', new THREE.Vector3(obs.def.x, 0.2, obs.def.z), -0.8, undefined, obs);
-      } else if (obs.def.kind === 'feral_cage' && !obs.cageOpened) {
-        consider('feral_cage', new THREE.Vector3(obs.def.x, 1.15, obs.def.z), -0.6, undefined, obs);
-      } else if (obs.def.kind === 'lamp_pole' && obs.powered) {
-        consider('lamp', new THREE.Vector3(obs.def.x, 5.2, obs.def.z), 2.2, undefined, obs);
-      } else if (obs.def.kind === 'watchtower' && obs.powered) {
-        consider('tower', new THREE.Vector3(obs.def.x, 4.2, obs.def.z), 1.5, undefined, obs);
-      } else if (obs.def.kind === 'wall_wood_weak' && this.equippedWeapon === 'shotgun') {
-        consider('wood', new THREE.Vector3(obs.def.x, 1.0, obs.def.z), 3.0, undefined, obs);
-      }
-    }
-
-    for (const h of this.humans) {
-      if (!h.alive) continue;
-      consider('human', h.pos, 0, h, undefined);
-    }
-
-    return best;
-  }
-
-  private findScopeReticleTarget(
-    range: number
-  ): {
-    kind: 'propane' | 'human' | 'tower' | 'wood' | 'lamp' | 'feral_cage' | 'oil_slick';
-    pos: THREE.Vector3;
-    human?: HumanEntity;
-    obstacle?: ObstacleRuntime;
-  } | null {
-    let bestScreenDist = 0.11;
-    let best: {
-      kind: 'propane' | 'human' | 'tower' | 'wood' | 'lamp' | 'feral_cage' | 'oil_slick';
-      pos: THREE.Vector3;
-      human?: HumanEntity;
-      obstacle?: ObstacleRuntime;
-    } | null = null;
-    const probe = new THREE.Vector3();
-
-    for (const h of this.humans) {
-      if (!h.alive) continue;
-      const d = Math.hypot(h.pos.x - this.alphaPos.x, h.pos.z - this.alphaPos.z);
-      if (d > range || d < 0.25) continue;
-      if (!this.hasClearLOS(this.alphaPos, h.pos, false)) continue;
-      probe.set(h.pos.x, h.pos.y + 1.15, h.pos.z);
-      const scr = this.cameraRig.worldToScreen(probe);
-      if (!scr.visible) continue;
-      const sd = Math.hypot(scr.x - 0.5, scr.y - 0.5);
-      if (sd <= bestScreenDist) {
-        bestScreenDist = sd;
-        best = { kind: 'human', pos: h.pos, human: h };
-      }
-    }
-
-    for (const obs of this.obstacles) {
-      if (obs.destroyed) continue;
-      if (obs.def.kind === 'propane') {
-        const d = Math.hypot(obs.def.x - this.alphaPos.x, obs.def.z - this.alphaPos.z);
-        if (d > range) continue;
-        probe.set(obs.def.x, 0.8, obs.def.z);
-        if (!this.hasClearLOS(this.alphaPos, probe, false)) continue;
-        const scr = this.cameraRig.worldToScreen(probe);
-        if (!scr.visible) continue;
-        const sd = Math.hypot(scr.x - 0.5, scr.y - 0.5);
-        if (sd <= bestScreenDist) {
-          bestScreenDist = sd;
-          best = { kind: 'propane', pos: probe.clone(), obstacle: obs };
-        }
-      } else if (obs.def.kind === 'oil_slick' && !(obs.fireTimer && obs.fireTimer > 0)) {
-        const d = Math.hypot(obs.def.x - this.alphaPos.x, obs.def.z - this.alphaPos.z);
-        if (d > range) continue;
-        probe.set(obs.def.x, 0.2, obs.def.z);
-        if (!this.hasClearLOS(this.alphaPos, probe, false)) continue;
-        const scr = this.cameraRig.worldToScreen(probe);
-        if (!scr.visible) continue;
-        const sd = Math.hypot(scr.x - 0.5, scr.y - 0.5);
-        if (sd <= bestScreenDist) {
-          bestScreenDist = sd;
-          best = { kind: 'oil_slick', pos: probe.clone(), obstacle: obs };
-        }
-      } else if (obs.def.kind === 'feral_cage' && !obs.cageOpened) {
-        const d = Math.hypot(obs.def.x - this.alphaPos.x, obs.def.z - this.alphaPos.z);
-        if (d > range) continue;
-        probe.set(obs.def.x, 1.15, obs.def.z);
-        if (!this.hasClearLOS(this.alphaPos, probe, false)) continue;
-        const scr = this.cameraRig.worldToScreen(probe);
-        if (!scr.visible) continue;
-        const sd = Math.hypot(scr.x - 0.5, scr.y - 0.5);
-        if (sd <= bestScreenDist) {
-          bestScreenDist = sd;
-          best = { kind: 'feral_cage', pos: probe.clone(), obstacle: obs };
-        }
-      } else if (obs.def.kind === 'lamp_pole' && obs.powered) {
-        const d = Math.hypot(obs.def.x - this.alphaPos.x, obs.def.z - this.alphaPos.z);
-        if (d > range) continue;
-        probe.set(obs.def.x, 5.2, obs.def.z);
-        const scr = this.cameraRig.worldToScreen(probe);
-        if (!scr.visible) continue;
-        const sd = Math.hypot(scr.x - 0.5, scr.y - 0.5);
-        if (sd <= bestScreenDist) {
-          bestScreenDist = sd;
-          best = { kind: 'lamp', pos: probe.clone(), obstacle: obs };
-        }
-      } else if (obs.def.kind === 'watchtower' && obs.powered) {
-        const d = Math.hypot(obs.def.x - this.alphaPos.x, obs.def.z - this.alphaPos.z);
-        if (d > range) continue;
-        probe.set(obs.def.x, 4.2, obs.def.z);
-        const scr = this.cameraRig.worldToScreen(probe);
-        if (!scr.visible) continue;
-        const sd = Math.hypot(scr.x - 0.5, scr.y - 0.5);
-        if (sd <= bestScreenDist) {
-          bestScreenDist = sd;
-          best = { kind: 'tower', pos: probe.clone(), obstacle: obs };
-        }
-      }
-    }
-
-    return best;
   }
 
   private updateSniperLaser(h: HumanEntity, length: number): void {
@@ -7692,30 +7126,18 @@ export class LevelSession {
   }
 
   private computeTutorialHint(alarmsRemaining: number, _humansRemaining: number): string | null {
-    if (this.phase === 'victory' || this.phase === 'defeat') return null;
-    if (this.level.objectiveMode === 'escape') {
-      if (!this.biteUnlocked) return 'STAY LOW • SLIP OUT OF CELL B';
-      if (this.countInfectedDowned() === 0) return 'SNEAK UP & BITE [F] — OR HEAD NORTH';
-      return 'REACH THE NORTH ESCAPE FENCE';
-    }
-    if (this.phase === 'captured') {
-      const lootLeft = this.countRemainingLoot();
-      return lootLeft > 0
-        ? `CAPTURED • ${lootLeft} LOOT LEFT — OR TAP EXTRACT`
-        : 'OUTPOST CLEARED • TAP EXTRACT TO BANK LOOT';
-    }
-    if (this.level.id !== 'r1_s1_oakridge') return null;
-
-    if (this.countInfectedDowned() + this.humansBitten === 0) {
-      return this.lureUnlocked ? 'LURE [Q] & BITE A CAMPFIRE CIVILIAN' : 'BITE A CAMPFIRE CIVILIAN';
-    }
-    if (alarmsRemaining > 0 && !this.alarmTriggered) {
-      return 'CUT THE RED ALARM POST';
-    }
-    if (!this.hasLootedArmoryOnce) {
-      return 'LOOT WATCH HOUSE RECON STASH';
-    }
-    return 'CLEAR REMAINING DEFENDERS';
+    return computeTutorialHintHelper({
+      phase: this.phase,
+      level: this.level,
+      biteUnlocked: this.biteUnlocked,
+      lureUnlocked: this.lureUnlocked,
+      infectedDownedCount: this.countInfectedDowned(),
+      humansBitten: this.humansBitten,
+      alarmsRemaining,
+      alarmTriggered: this.alarmTriggered,
+      hasLootedArmoryOnce: this.hasLootedArmoryOnce,
+      lootRemaining: this.countRemainingLoot(),
+    });
   }
 
   private computeSurvivingOriginalSquad(): HordeCounts {
@@ -7769,110 +7191,15 @@ export class LevelSession {
   }
 
   private buildDeployedHeroHUD(): DeployedHeroHUD[] {
-    if (this.zombies.length > 0) {
-      return this.zombies
-        .filter((z) => !z.convertedInRaid)
-        .map((z) => ({
-          id: z.zClass,
-          callsign: z.callsign,
-          hp: Math.max(0, Math.ceil(z.hp)),
-          maxHp: Math.max(1, Math.ceil(z.maxHp)),
-          hunger: Math.round(z.hunger),
-          mood: z.mood,
-          alive: z.alive,
-          state: !z.alive ? 'KO' : z.fleeTimer > 0 ? 'FLEE' : z.active ? 'ACTIVE' : 'STAGED',
-          slot: z.goCode === 'B' ? 'B' : 'A',
-        }));
-    }
-    const list: DeployedHeroHUD[] = [];
-    let idx = 0;
-    for (const cls of ZOMBIE_CLASS_ORDER) {
-      if ((this.deployedSquad[cls] ?? 0) <= 0) continue;
-      const hero = this.save.heroes?.[cls];
-      const spec = ZOMBIE_CLASSES[cls];
-      const eff = hero ? getHeroEffectiveStats(hero) : null;
-      list.push({
-        id: cls,
-        callsign: hero?.callsign ?? spec.defaultCallsign,
-        hp: eff?.maxHp ?? spec.maxHp,
-        maxHp: eff?.maxHp ?? spec.maxHp,
-        hunger: Math.round(hero?.hunger ?? 85),
-        mood: eff?.mood ?? 'fed',
-        alive: true,
-        state: 'STAGED',
-        slot: idx === 0 ? 'A' : 'B',
-      });
-      idx++;
-    }
-    return list;
+    return buildDeployedHeroHelper(this.zombies, this.deployedSquad, this.save);
   }
 
   private buildWorldHeroTrackers(): WorldHeroTrackerHUD[] {
-    if (this.phase !== 'raid' && this.phase !== 'tactical_pause' && this.phase !== 'go_cinematic') {
-      return [];
-    }
-    const trackers: WorldHeroTrackerHUD[] = [];
-    const probe = new THREE.Vector3();
-    for (const z of this.zombies) {
-      if (!z.alive || z.convertedInRaid) continue;
-      const spec = ZOMBIE_CLASSES[z.zClass];
-      probe.set(z.pos.x, z.pos.y + (z.zClass === 'crawler' ? 0.95 : 2.15), z.pos.z);
-      const proj = probe.clone().project(this.cameraRig.camera);
-      const behind = proj.z > 1 || proj.z < -1;
-      let sx = (proj.x + 1) * 0.5;
-      let sy = (1 - proj.y) * 0.5;
-      if (behind) {
-        sx = 1 - sx;
-        sy = 0.92;
-      }
-      const offscreen = behind || sx < 0.05 || sx > 0.95 || sy < 0.08 || sy > 0.9;
-      sx = THREE.MathUtils.clamp(sx, 0.055, 0.945);
-      sy = THREE.MathUtils.clamp(sy, 0.11, 0.87);
-
-      const distM = Math.round(Math.hypot(z.pos.x - this.alphaPos.x, z.pos.z - this.alphaPos.z));
-      trackers.push({
-        id: z.zClass,
-        callsign: z.callsign,
-        slot: z.goCode === 'B' ? 'B' : 'A',
-        color: spec.color,
-        state: z.fleeTimer > 0 ? 'FLEE' : z.active ? 'ACTIVE' : 'STAGED',
-        hpRatio: Math.max(0, Math.min(1, z.hp / Math.max(1, z.maxHp))),
-        distanceM: distM,
-        screenX: sx,
-        screenY: sy,
-        offscreen,
-        staged: !z.active,
-      });
-    }
-    return trackers;
+    return buildTrackersHelper(this.phase, this.zombies, this.alphaPos, this.cameraRig.camera);
   }
 
   private buildBlueprintHeroPins(): BlueprintHeroPinHUD[] {
-    if (this.phase !== 'blueprint') return [];
-    const pins: BlueprintHeroPinHUD[] = [];
-    const dropProbe = new THREE.Vector3();
-    const targetProbe = new THREE.Vector3();
-    for (const o of this.orders) {
-      const spec = ZOMBIE_CLASSES[o.zombieClass];
-      const hero = this.save.heroes?.[o.zombieClass];
-      dropProbe.set(o.dropPos.x, 0.6, o.dropPos.z);
-      targetProbe.set(o.targetPos.x, 0.6, o.targetPos.z);
-      const dScr = this.cameraRig.worldToScreen(dropProbe);
-      const tScr = this.cameraRig.worldToScreen(targetProbe);
-      pins.push({
-        orderId: o.id,
-        zombieClass: o.zombieClass,
-        callsign: hero?.callsign ?? spec.defaultCallsign,
-        slot: o.goCode === 'B' ? 'B' : 'A',
-        color: spec.color,
-        dropScreenX: THREE.MathUtils.clamp(dScr.x, 0.04, 0.96),
-        dropScreenY: THREE.MathUtils.clamp(dScr.y, 0.1, 0.84),
-        targetScreenX: THREE.MathUtils.clamp(tScr.x, 0.04, 0.96),
-        targetScreenY: THREE.MathUtils.clamp(tScr.y, 0.1, 0.84),
-        targetLabel: o.targetLabel,
-      });
-    }
-    return pins;
+    return buildBlueprintPinsHelper(this.phase, this.orders, this.save, (pt) => this.cameraRig.worldToScreen(pt));
   }
 
   public getHUDState(): MissionHUDState {
@@ -7990,7 +7317,8 @@ export class LevelSession {
         this.phase !== 'captured',
       isAiming: this.isAiming,
       aimLocked: this.aimLocked,
-      aimLockProgress: Math.min(1, this.aimLockTimer / 0.16),
+      aimHeadLocked: this.aimHeadLocked,
+      aimLockProgress: Math.min(1, this.aimLockTimer / Math.max(0.05, this.aimLockThreshold)),
       isJumping:
         this.alphaPos.y > this.getWalkableSurfaceY(this.alphaPos.x, this.alphaPos.z) + 0.16,
       infectedDownedCount: this.countInfectedDowned(),
@@ -8055,98 +7383,24 @@ export class LevelSession {
   }
 
   private buildRadarSnapshot(): RadarSnapshot {
-    const range = 28;
-    const rangeSq = (range + 4) * (range + 4);
-    const px = this.alphaPos.x;
-    const pz = this.alphaPos.z;
-    const blips: RadarBlip[] = [];
-
-    for (const h of this.humans) {
-      if (!h.alive) continue;
-      const dx = h.pos.x - px;
-      const dz = h.pos.z - pz;
-      if (dx * dx + dz * dz > rangeSq) continue;
-      const kind: RadarBlip['kind'] =
-        h.def.archetype === 'civilian'
-          ? 'civilian'
-          : h.def.archetype === 'sniper'
-            ? 'sniper'
-            : h.def.archetype === 'nemesis_dale' || h.def.archetype === 'nemesis_mara'
-              ? 'nemesis'
-              : 'guard';
-      blips.push({
-        dx,
-        dz,
-        kind,
-        yaw: h.facingYaw,
-        alerted: h.state === 'combat' || h.suspicion >= 0.72,
-        suspicious: h.suspicion >= 0.18 || h.state === 'investigate',
-      });
-    }
-
-    for (const z of this.zombies) {
-      if (!z.alive || !z.active) continue;
-      const dx = z.pos.x - px;
-      const dz = z.pos.z - pz;
-      if (dx * dx + dz * dz > rangeSq) continue;
-      blips.push({ dx, dz, kind: z.zClass });
-    }
-
-    for (const obs of this.obstacles) {
-      if (obs.destroyed) continue;
-      const dx = obs.def.x - px;
-      const dz = obs.def.z - pz;
-      if (dx * dx + dz * dz > rangeSq) continue;
-      if (obs.def.kind === 'alarm_post' && obs.alarmActive && !this.outpostCaptured) {
-        blips.push({ dx, dz, kind: 'alarm' });
-      } else if (
-        this.outpostCaptured &&
-        (obs.def.kind === 'supply_cache' || obs.def.kind === 'armory') &&
-        !obs.isOpen
-      ) {
-        blips.push({ dx, dz, kind: 'cache' });
-      }
-    }
-
-    if (this.commandBeaconPos && this.commandBeaconTimer > 0) {
-      blips.push({
-        dx: this.commandBeaconPos.x - px,
-        dz: this.commandBeaconPos.z - pz,
-        kind: 'beacon',
-      });
-    }
-
-    if (this.coopActive && this.partnerConnected) {
-      blips.push({
-        dx: this.partnerPos.x - px,
-        dz: this.partnerPos.z - pz,
-        kind: 'partner',
-        yaw: this.partnerYaw,
-        alerted: this.partnerDowned,
-      });
-    }
-
-    if (this.coopPingPos && this.coopPingTimer > 0) {
-      blips.push({
-        dx: this.coopPingPos.x - px,
-        dz: this.coopPingPos.z - pz,
-        kind: 'ping',
-      });
-    }
-
-    return {
+    return buildRadarHelper({
+      alphaPos: this.alphaPos,
       playerYaw: this.cameraRig.getForwardYaw(),
-      playerX: px,
-      playerZ: pz,
-      range,
-      buildings: this.buildings.map((b) => ({
-        x: b.def.x,
-        z: b.def.z,
-        w: b.def.w,
-        d: b.def.d,
-      })),
-      blips,
-    };
+      humans: this.humans,
+      zombies: this.zombies,
+      obstacles: this.obstacles,
+      buildings: this.buildings,
+      outpostCaptured: this.outpostCaptured,
+      commandBeaconPos: this.commandBeaconPos,
+      commandBeaconTimer: this.commandBeaconTimer,
+      coopActive: this.coopActive,
+      partnerConnected: this.partnerConnected,
+      partnerPos: this.partnerPos,
+      partnerYaw: this.partnerYaw,
+      partnerDowned: this.partnerDowned,
+      coopPingPos: this.coopPingPos,
+      coopPingTimer: this.coopPingTimer,
+    });
   }
 
   // =========================================================================
@@ -8232,7 +7486,7 @@ export class LevelSession {
     this.partnerDowned = state.downed;
     this.partnerDownedTimer = state.downedTimer;
     this.partnerCrouching = state.crouching;
-    this.partnerSprinting = state.sprinting;
+    void state.sprinting;
     this.partnerConnected = state.connected;
     if (state.callsign) this.partnerCallsign = state.callsign;
   }
@@ -8504,6 +7758,7 @@ export class LevelSession {
       this.warmupGroup = null;
     }
 
+    this.events.clear();
     this.effects.dispose();
     this.fogOfWar.dispose();
     this.lighting.dispose();

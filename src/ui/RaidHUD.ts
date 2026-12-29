@@ -125,6 +125,10 @@ export class RaidHUD {
   private readonly awarenessArcEl: HTMLDivElement;
   private readonly awarenessPathEl: SVGPathElement;
   private readonly lensOverlayEl: HTMLDivElement;
+  private readonly lensLabelEl: HTMLSpanElement;
+  private readonly scopeOverlayEl: HTMLDivElement;
+  private readonly scopeReticleEl: HTMLDivElement;
+  private readonly scopeTagEl: HTMLSpanElement;
   private readonly comboBannerEl: HTMLDivElement;
   private readonly aimOrderPillEl: HTMLDivElement;
   private readonly worldTrackersEl: HTMLDivElement;
@@ -152,6 +156,8 @@ export class RaidHUD {
   private lastCalloutId = -1;
   private lastComboBannerId = -1;
   private lastAimOrderLocked = false;
+  private lastScopeHeadLocked = false;
+  private lastLensBtnKey = '';
   private lastAlphaHp = -1;
   private lastRadarDrawMs = 0;
   private calloutHideTimer = 0;
@@ -221,6 +227,10 @@ export class RaidHUD {
     this.awarenessArcEl = this.q('[data-el="awareness-arc"]');
     this.awarenessPathEl = this.q('[data-el="awareness-path"]');
     this.lensOverlayEl = this.q('[data-el="lens-overlay"]');
+    this.lensLabelEl = this.q('[data-el="lens-label"]');
+    this.scopeOverlayEl = this.q('[data-el="scope-overlay"]');
+    this.scopeReticleEl = this.q('[data-el="scope-reticle"]');
+    this.scopeTagEl = this.q('[data-el="scope-tag"]');
     this.comboBannerEl = this.q('[data-el="combo-banner"]');
     this.aimOrderPillEl = this.q('[data-el="aim-order-pill"]');
     this.worldTrackersEl = this.q('[data-el="hero-trackers"]');
@@ -464,10 +474,35 @@ export class RaidHUD {
     }
     this.crouchVignetteEl.classList.toggle('az-active', (state.isCrouching || Boolean(state.isProne)) && isFp);
 
-    // 6. Lens / Binoculars button + optic overlay
-    const lensOn = Boolean(state.isLensActive);
-    this.lensBtn.classList.toggle('az-m-active', lensOn);
+    // 6. Context-smart Lens / ADS button (LOOK changes, place/size NEVER change!)
+    const armedNow = state.equippedWeapon !== 'none';
+    const aimingNow = Boolean(state.isAiming) && armedNow && !isCaptured;
+    const lensOn = Boolean(state.isLensActive) && !aimingNow;
+    const lensKey = `${armedNow}:${aimingNow}:${lensOn}`;
+    if (lensKey !== this.lastLensBtnKey) {
+      this.lastLensBtnKey = lensKey;
+      this.lensLabelEl.textContent = armedNow ? 'ADS' : 'LENS';
+      this.lensBtn.classList.toggle('az-m-active', aimingNow || lensOn);
+      this.lensBtn.classList.toggle('az-m-ads', armedNow);
+    }
     this.lensOverlayEl.classList.toggle('az-hidden', !lensOn || !isFp);
+
+    // 6a. Restored ADS Scope Reticle + Head-Lock Auto-Fire Indicator
+    this.scopeOverlayEl.classList.toggle('az-hidden', !aimingNow || !isFp);
+    if (aimingNow && isFp) {
+      const lockProg = Math.max(0, Math.min(1, state.aimLockProgress ?? 0));
+      const headLocked = Boolean(state.aimHeadLocked);
+      const locked = Boolean(state.aimLocked);
+      if (headLocked && !this.lastScopeHeadLocked) triggerHaptic('lock');
+      this.lastScopeHeadLocked = headLocked;
+      this.scopeReticleEl.style.setProperty('--az-lock', lockProg.toFixed(3));
+      this.scopeReticleEl.classList.toggle('az-locked', locked);
+      this.scopeReticleEl.classList.toggle('az-head-locked', headLocked);
+      this.scopeTagEl.textContent = headLocked ? 'HEAD LOCK • AUTO-FIRE' : locked ? 'LOCKED • AUTO-FIRE' : 'ADS • AIM HEAD';
+      this.scopeTagEl.classList.toggle('az-head-locked', headLocked);
+    } else {
+      this.lastScopeHeadLocked = false;
+    }
 
     // 6b. Non-blocking Tag-Team Combo Banner
     if (this.comboBannerEl) {
@@ -504,6 +539,8 @@ export class RaidHUD {
     this.fpCenterWrap.classList.toggle('az-hidden', !isFp);
     if (isFp) {
       this.crosshairEl.classList.toggle('az-has-bite', state.canBite && state.biteIsStealth);
+      this.crosshairEl.classList.toggle('az-armed', state.equippedWeapon !== 'none');
+      this.crosshairEl.classList.toggle('az-ads-hide', Boolean(state.isAiming) && state.equippedWeapon !== 'none');
       this.hitmarkerEl.classList.toggle('az-active', Boolean(state.hitMarkerActive));
       this.hitmarkerEl.classList.toggle('az-hs', Boolean(state.hitMarkerHeadshot));
 
@@ -775,6 +812,16 @@ export class RaidHUD {
         <div class="az-lens-tag az-mono">RECON OPTICS • AUTO-TAGGING • ACT = LURE</div>
       </div>
 
+      <!-- RESTORED ADS SCOPE OVERLAY (Auto-Fire on Head Aim) -->
+      <div class="az-scope-overlay az-hidden" data-el="scope-overlay" aria-hidden="true">
+        <div class="az-scope-reticle" data-el="scope-reticle">
+          <span class="az-scope-dot"></span>
+          <span class="az-scope-tick az-st-t"></span><span class="az-scope-tick az-st-b"></span>
+          <span class="az-scope-tick az-st-l"></span><span class="az-scope-tick az-st-r"></span>
+        </div>
+        <span class="az-scope-tag az-mono" data-el="scope-tag">ADS • AIM HEAD</span>
+      </div>
+
       <!-- FIRST-PERSON RETICLE + DAMAGE / AWARENESS ARCS -->
       <div class="az-fp-center" data-el="fp-center" aria-hidden="true">
         <div class="az-crosshair" data-el="crosshair">
@@ -868,7 +915,7 @@ export class RaidHUD {
       <!-- 6. LENS / BINOCULARS (92.1%, 51.1%, 13.9% H) — Far Cry 3 Recon Optics -->
       <button type="button" class="az-hud-slot az-m-btn az-m-lens" data-hud-btn="lens" aria-label="Binoculars Lens">
         <span class="az-m-ico">${iconSvg('eye', 20)}</span>
-        <span class="az-m-lbl">LENS</span>
+        <span class="az-m-lbl" data-el="lens-label">LENS</span>
       </button>
 
       <!-- 7. PAUSE (89%, 10%, 12% H) -->

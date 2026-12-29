@@ -719,6 +719,9 @@ export class InputController {
       case 'KeyV':
         this.emitKeyAction('aim_toggle');
         break;
+      case 'KeyB':
+        this.emitKeyAction('binoculars_toggle');
+        break;
       case 'KeyP':
         this.emitKeyAction('pause');
         break;

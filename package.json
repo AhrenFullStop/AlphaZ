@@ -6,7 +6,9 @@
   "scripts": {
     "dev": "vite --host",
     "build": "vite build && tsc --noEmit",
-    "preview": "vite preview --host"
+    "preview": "vite preview --host",
+    "test": "node scripts/run-tests.mjs",
+    "test:e2e": "node tests/e2e/smoke.spec.mjs"
   },
   "dependencies": {
     "@purrnet/cheetah": "^0.55.0",

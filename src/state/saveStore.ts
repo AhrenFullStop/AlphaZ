@@ -230,7 +230,6 @@ function cloneState(state: SaveState): SaveState {
     discoveredHeroes: [...(state.discoveredHeroes ?? [])],
     worldMapNodeId: state.worldMapNodeId === 'the_pit' ? 'haven_base' : state.worldMapNodeId ?? 'haven_base',
     activeConvoyLevelId: state.activeConvoyLevelId ?? 'hunt_overpass',
-    overworldPos: state.overworldPos ? { ...state.overworldPos } : undefined,
   };
 }
 
@@ -399,10 +398,6 @@ export class SaveStore {
           typeof parsed.activeConvoyLevelId === 'string' && parsed.activeConvoyLevelId.length > 0
             ? parsed.activeConvoyLevelId
             : 'hunt_overpass',
-        overworldPos:
-          parsed.overworldPos && typeof parsed.overworldPos.x === 'number' && typeof parsed.overworldPos.z === 'number'
-            ? { x: parsed.overworldPos.x, z: parsed.overworldPos.z }
-            : undefined,
       };
     } catch {
       return fallback;
@@ -719,12 +714,6 @@ export class SaveStore {
     this.state.activeConvoyLevelId = convoys[(idx + 1) % convoys.length];
     this.persist();
     this.notify();
-  }
-
-  /** Persist the player's last on-foot position in the valley. */
-  setOverworldPos(x: number, z: number): void {
-    this.state.overworldPos = { x, z };
-    this.persist();
   }
 
   /** Unlock a Hero directly (valley rescue). Returns true if newly unlocked. */

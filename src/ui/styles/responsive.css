@@ -1,0 +1,141 @@
+/* ==========================================================================
+   Compact Mobile Landscape (667x375 to 932x430)
+   ========================================================================== */
+
+@media (max-height: 440px) {
+  .az-menu-root {
+    padding-top: calc(var(--safe-top) + 14px);
+    padding-bottom: calc(var(--safe-bottom) + 12px);
+  }
+
+  .az-menu-title {
+    font-size: 40px;
+  }
+
+  .az-menu-rail {
+    gap: 6px;
+  }
+
+  .az-menu-rail .az-btn {
+    min-height: 40px;
+  }
+
+  .az-target-card {
+    width: min(270px, 44vw);
+  }
+
+  .az-target-body {
+    padding: 6px 9px;
+    gap: 4px;
+  }
+
+  .az-deploy-cell {
+    padding: 3px 3px;
+    gap: 2px;
+  }
+
+  .az-mini-step button {
+    width: 22px;
+    height: 22px;
+    font-size: 12px;
+  }
+
+  .az-target-footer {
+    padding: 5px 9px;
+  }
+
+  .az-target-footer .az-btn {
+    min-height: 34px;
+  }
+
+  .az-weapon-row {
+    padding: 4px 8px;
+    gap: 4px;
+  }
+
+  .az-weapon-row .az-btn {
+    min-height: 28px;
+    padding: 0 6px;
+    font-size: 10px;
+  }
+
+  .az-upg-grid {
+    padding: 5px 7px;
+    gap: 4px;
+  }
+
+  .az-upg-tile {
+    padding: 4px 6px;
+    gap: 2px;
+  }
+
+  .az-upg-tile .az-btn {
+    min-height: 22px;
+    font-size: 9px;
+    padding: 2px 4px;
+  }
+
+  .az-pad {
+    width: 50px;
+    height: 50px;
+  }
+
+  .az-pad-lg {
+    width: 60px;
+    height: 60px;
+  }
+
+  .az-pad-sm {
+    width: 44px;
+    height: 44px;
+  }
+
+  .az-thumb-cluster {
+    gap: 7px;
+    right: calc(var(--safe-right) + 10px);
+    bottom: calc(var(--safe-bottom) + 10px);
+  }
+
+  .az-dock-chip {
+    height: 34px;
+    min-width: 34px;
+    padding: 0 6px;
+    font-size: 10px;
+  }
+
+  .az-bp-dock .az-btn {
+    min-height: 36px;
+    padding: 0 10px;
+    font-size: 11px;
+  }
+
+  .az-debrief-hdr {
+    padding: 8px 14px;
+  }
+
+  .az-grade-stamp {
+    width: 46px;
+    height: 46px;
+    font-size: 26px;
+  }
+
+  .az-debrief-body {
+    padding: 8px 14px;
+    gap: 7px;
+  }
+}
+
+@media (max-width: 640px) {
+  .az-bench-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .az-horde-cards {
+    grid-template-columns: 1fr;
+  }
+
+  .az-stat-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+

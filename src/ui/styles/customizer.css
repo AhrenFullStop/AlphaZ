@@ -1,0 +1,248 @@
+/* ==========================================================================
+   OPTIONS > MOVE THE BUTTONS — Live Visual Button Customizer
+   ========================================================================== */
+
+.az-btn-ed-root {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  background: rgba(7, 11, 17, 0.88);
+  backdrop-filter: blur(6px);
+  pointer-events: auto;
+  overflow: hidden;
+}
+
+.az-btn-ed-grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(230, 215, 185, 0.08) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(230, 215, 185, 0.08) 1px, transparent 1px);
+  background-size: 10% 10%;
+  pointer-events: none;
+}
+
+.az-btn-ed-item {
+  position: fixed;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: 2px dashed var(--ed-c, #e8a427);
+  background: rgba(15, 22, 32, 0.86);
+  color: #f8fafc;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  cursor: grab;
+  touch-action: none;
+  z-index: 3;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.65);
+}
+
+.az-btn-ed-item:active {
+  cursor: grabbing;
+}
+
+.az-btn-ed-item.az-ed-sel {
+  border-style: solid;
+  border-width: 3px;
+  border-color: #fde047;
+  box-shadow: 0 0 0 4px rgba(253, 224, 71, 0.35), 0 0 22px rgba(253, 224, 71, 0.45);
+  z-index: 5;
+}
+
+.az-btn-ed-bar {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--safe-bottom) + 8px);
+  transform: translateX(-50%);
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  max-width: calc(100vw - 16px);
+  clip-path: var(--az-chamfer-sm);
+  background: rgba(14, 19, 26, 0.96);
+  border: 1px solid rgba(230, 215, 185, 0.34);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.78);
+}
+
+.az-ed-info {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 118px;
+}
+
+.az-ed-tag {
+  font-family: var(--az-display);
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+}
+
+.az-ed-coords {
+  font-size: 9.5px;
+  color: var(--az-manila);
+  white-space: nowrap;
+}
+
+.az-ed-slider-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--az-display);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--az-ink-dim);
+}
+
+.az-ed-slider-wrap input[type='range'] {
+  width: 96px;
+  accent-color: #fde047;
+  cursor: pointer;
+}
+
+.az-ed-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.az-ed-actions .az-btn {
+  min-height: 28px;
+  padding: 0 9px;
+  font-size: 11px;
+}
+
+/* Topbar responsive fit so ALL Boardroom tabs & resources fit side-by-side with ZERO overlap on 780x360 & 844x390 */
+.az-lair-root {
+  max-width: 100vw;
+  overflow: hidden !important;
+}
+
+.az-lair-topbar {
+  max-width: 100%;
+  overflow: hidden;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 5px !important;
+  padding: 4px 6px !important;
+}
+
+.az-res-strip {
+  display: flex;
+  align-items: center;
+  gap: 3px !important;
+  flex: 0 0 auto !important;
+}
+
+.az-res-pill {
+  padding: 0 5px !important;
+  min-height: 26px !important;
+  font-size: 10px !important;
+  gap: 3px !important;
+  white-space: nowrap;
+}
+
+.az-lair-tabs {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  display: flex !important;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 3px !important;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.az-lair-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.az-lair-tabs .az-tab {
+  flex: 0 0 auto;
+  min-width: 0;
+  padding: 0 6px !important;
+  min-height: 28px !important;
+  font-size: 10.5px !important;
+  gap: 3px !important;
+  letter-spacing: 0.05em !important;
+  white-space: nowrap;
+}
+
+@media (max-width: 860px) {
+  .az-lair-tabs .az-tab {
+    padding: 0 4px !important;
+    font-size: 9px !important;
+    gap: 2.5px !important;
+  }
+  .az-lair-tabs .az-tab svg {
+    width: 10px;
+    height: 10px;
+  }
+  .az-res-strip .az-btn-icon,
+  .az-lair-tabs .az-btn-icon {
+    width: 26px !important;
+    height: 26px !important;
+    min-width: 26px !important;
+    min-height: 26px !important;
+  }
+  .az-res-pill {
+    padding: 0 3.5px !important;
+    font-size: 9px !important;
+    gap: 2px !important;
+  }
+  .az-dossier-desc {
+    font-size: 10px !important;
+    line-height: 1.24 !important;
+    margin: 2px 0 !important;
+  }
+  .az-mini-squad {
+    gap: 3px !important;
+    margin-top: 3px !important;
+  }
+  .az-pms-chip {
+    padding: 2px 2px 3px !important;
+  }
+  .az-pms-chip .az-hero-portrait-img {
+    width: 24px !important;
+    height: 24px !important;
+  }
+}
+
+/* Position Lens tag at bottom-left (100% open) & Button Customizer toolbar at top-center */
+.az-lens-tag {
+  bottom: calc(var(--safe-bottom) + 10px) !important;
+  left: calc(var(--safe-left) + 14px) !important;
+  top: auto !important;
+  transform: none !important;
+}
+
+.az-btn-ed-bar {
+  top: calc(var(--safe-top) + 8px) !important;
+  bottom: auto !important;
+}
+
+/* Ultra-compact mobile landscape tuning (780x360 & 667x375) */
+@media (max-height: 400px) {
+  .az-btn-ed-bar {
+    gap: 6px;
+    padding: 4px 9px;
+  }
+  .az-ed-slider-wrap input[type='range'] {
+    width: 72px;
+  }
+  .az-m-lbl {
+    font-size: 8px;
+  }
+  .az-obj-text {
+    font-size: 11.5px;
+  }
+}
+

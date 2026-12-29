@@ -49,21 +49,8 @@ export interface LairHubCallbacks {
   onPickGarageCanvas?: (ndcX: number, ndcY: number) => void;
 }
 
-const UNLOCK_LABELS: Record<ZombieClass, string> = {
-  normie: 'ESCAPE BLOCK B',
-  crawler: 'CAPTURE OUTPOST ZERO',
-  skittish: 'CAPTURE MILLBROOK',
-  brute: 'CAPTURE PINECREST',
-  kamikaze: 'CAPTURE SUBSTATION',
-};
-
-function esc(text: string): string {
-  return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
+import { UNLOCK_LABELS, esc } from './lair/shared';
+import { renderBoardroomDossierHtml, renderColePawnHtml } from './lair/WorldMapView';
 
 export class LairHubUI {
   private readonly container: HTMLElement;
@@ -550,51 +537,12 @@ export class LairHubUI {
   }
 
   private renderColePawn(strongholds: LevelDef[], hunts: LevelDef[]): string {
-    let px = 38;
-    let py = 87;
-    if (this.activeWorldNode !== 'haven_base') {
-      const found =
-        strongholds.find((l) => l.id === this.activeWorldNode) ??
-        hunts.find((l) => l.id === this.activeWorldNode);
-      if (found) {
-        px = found.mapPin.x;
-        py = found.mapPin.y;
-      }
-    }
-    return `
-      <div class="az-wm-pawn" style="left:${px}%;top:${py}%;" aria-hidden="true">
-        <img src="./art/portrait_cole.jpg" alt="Cole" />
-        <span>COLE</span>
-      </div>
-    `;
+    return renderColePawnHtml(this.activeWorldNode, strongholds, hunts);
   }
 
   private renderBoardroomDossier(): string {
     if (!this.save) return '';
-    const unlocked = this.unlockedHeroClasses();
-    return `
-      <aside class="az-plate az-target-card az-dossier-base">
-        <div class="az-target-body">
-          <div class="az-dossier-kicker" style="color:#4ade80;">HOME BASE &bull; SAFE ZONE</div>
-          <h2 style="margin:0;font-size:17px;font-weight:900;letter-spacing:0.06em;">HAVEN BOARDROOM</h2>
-          <p class="az-dossier-desc">Inspect your 3D Zombie Squad on the turntable, unlock branching skill trees &amp; 3D cosmetics, stock gear at Mags' market, or tap any destination across Haven Valley. Hit the pulsing amber <strong>CONVOY</strong> pin for bonus XP &amp; meat.</p>
-          <div class="az-mini-squad">
-            ${unlocked
-              .map((cls) => {
-                const h = this.save!.heroes[cls];
-                const col = CLASS_COLOR[cls];
-                const xp = getHeroXpProgress(h);
-                return `<div class="az-pms-chip" style="border-color:${col};">${heroPortraitSvg(cls, 28)}<b>${esc(h.callsign)}</b><span class="az-mono az-pms-lv">LV${h.level}</span><div class="az-pms-xp"><i style="width:${Math.round(xp.ratio * 100)}%;background:${col};"></i></div></div>`;
-              })
-              .join('')}
-          </div>
-        </div>
-        <div style="display:flex;gap:6px;">
-          <button type="button" class="az-btn az-btn-brass" data-tab="roster" style="flex:1;">HERO LAB</button>
-          <button type="button" class="az-btn az-btn-go" data-tab="garage" style="flex:1;">3D BASE</button>
-        </div>
-      </aside>
-    `;
+    return renderBoardroomDossierHtml(this.save, this.unlockedHeroClasses());
   }
 
   private renderTargetCard(level: LevelDef): string {

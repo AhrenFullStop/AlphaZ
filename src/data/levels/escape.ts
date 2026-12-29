@@ -1,0 +1,200 @@
+import type { BuildingInteriorDef, LevelDef } from '../../types';
+import { buildRoomWalls } from './roomBuilder';
+
+const ESCAPE_BUILDINGS: BuildingInteriorDef[] = [
+  {
+    id: 'esc_bldg_cell',
+    label: 'Holding Cell B',
+    x: -12,
+    z: 16,
+    w: 11,
+    d: 9,
+    wallHeight: 3.4,
+    roofStyle: 'flat_industrial',
+    rooftopWalkable: false,
+    lampOffset: { x: 0, z: 0 },
+  },
+  {
+    id: 'esc_bldg_shed',
+    label: 'Power Shed',
+    x: -16,
+    z: -4,
+    w: 10,
+    d: 8.5,
+    wallHeight: 3.2,
+    roofStyle: 'flat_industrial',
+    rooftopWalkable: false,
+    lampOffset: { x: 0, z: 0 },
+  },
+];
+
+export const ESCAPE_LEVEL: LevelDef = {
+    id: 'r0_escape_pen',
+    biomeTheme: 'detention',
+    region: 1,
+    regionName: 'Sector 1 • Block B Holding',
+    order: 0,
+    name: 'Block B: Quarantine Escape',
+    shortName: 'Block B',
+    isPrologueEscape: true,
+    objectiveMode: 'escape',
+    escapeZone: { x: 0, z: -23.5, radius: 5.0 },
+    forceSoloStart: true,
+    weakStartHp: 60,
+    weakSpeedMult: 0.88,
+    soloFriendly: true,
+    mapWidth: 68,
+    mapDepth: 64,
+    mapPin: { x: 11, y: 86 },
+    recommendedClasses: ['normie'],
+    rewardSupplies: 35,
+    rewardMutagen: 15,
+    startingC4: 0,
+    unlocksWeaponNote: 'Unlocks Haven Creek Lair, Bite & Throw Stone (Lure).',
+    briefingLine: 'Weak, sedated, zero gear. Sneak out of Holding Cell B and reach the north treeline.',
+    introBeats: [
+      {
+        id: 'm0_intro_1',
+        speaker: 'Sgt. Cole Mercer',
+        roleTag: 'HOLDING CELL B • 60 HP',
+        portrait: 'cole',
+        broll: 'evac_gate',
+        text: "Still woozy from Vance's sedatives—no weapon, no horde, cell door unlatched during shift change. Stay low and get to that north treeline.",
+      },
+    ],
+    victoryBeats: [
+      {
+        id: 'm0_win_1',
+        speaker: 'Haven Shopkeeper',
+        roleTag: 'HAVEN CREEK • SAFE ZONE',
+        portrait: 'shopkeeper',
+        broll: 'valley_outpost',
+        text: "Easy, soldier—you made it through the brush. Catch your breath. I'll stitch you back to full strength and show you how to pull patrols off-post with loose gravel.",
+      },
+      {
+        id: 'm0_win_2',
+        speaker: 'Sgt. Cole Mercer',
+        roleTag: 'RECOVERY • RANK 1',
+        portrait: 'cole',
+        broll: 'horde_rising',
+        text: "Feeling the strength coming back already. Time to hit Outpost Zero—bite a crew, steal their ledger, and build my way back to Elena.",
+      },
+    ],
+    radioAftermath: 'HAVEN CREEK: Cole escaped Block B. Strength restored & Lure stone learned.',
+    playerSpawn: { x: -12, z: 16 },
+    compoundBounds: { minX: -24, maxX: 24, minZ: -14, maxZ: 22 },
+    buildings: ESCAPE_BUILDINGS,
+    obstacles: [
+      // North quarantine perimeter fence with unlockable central gate
+      { id: 'esc_fence_nw', kind: 'fence_chainlink', x: -14, z: -14, w: 20, d: 0.6, h: 2.6 },
+      {
+        id: 'esc_gate_n',
+        kind: 'gate',
+        x: 0,
+        z: -14,
+        w: 8.0,
+        d: 0.6,
+        h: 2.6,
+        locked: false,
+        tagLabel: 'Escape Gate',
+      },
+      { id: 'esc_fence_ne', kind: 'fence_chainlink', x: 14, z: -14, w: 20, d: 0.6, h: 2.6 },
+      { id: 'esc_fence_w', kind: 'fence_chainlink', x: -24, z: 4, w: 0.6, d: 36, h: 2.6 },
+      { id: 'esc_fence_e', kind: 'fence_chainlink', x: 24, z: 4, w: 0.6, d: 36, h: 2.6 },
+      { id: 'esc_wall_s', kind: 'wall_concrete', x: 0, z: 22, w: 48, d: 0.8, h: 2.8 },
+
+      // Enterable Holding Cell B & Power Shed
+      ...buildRoomWalls(ESCAPE_BUILDINGS[0], {
+        east: { kind: 'door', width: 3.0, offset: 0 },
+        north: { kind: 'door', width: 2.8, offset: 0 },
+      }),
+      ...buildRoomWalls(ESCAPE_BUILDINGS[1], {
+        east: { kind: 'door', width: 2.8, offset: 0 },
+        south: { kind: 'door', width: 2.8, offset: 0 },
+      }),
+
+      // Power Shed breaker disabling the north watchtower searchlight
+      {
+        id: 'esc_gen_1',
+        kind: 'generator',
+        x: -18,
+        z: -5,
+        w: 2.0,
+        d: 1.5,
+        h: 1.4,
+        powersIds: ['esc_tower_1'],
+        interiorOfBuildingId: 'esc_bldg_shed',
+        tagLabel: 'Lamp Breaker',
+      },
+
+      // Watchtower sweeping north gate yard
+      {
+        id: 'esc_tower_1',
+        kind: 'watchtower',
+        x: 13.5,
+        z: -8,
+        w: 3.2,
+        d: 3.2,
+        h: 4.0,
+        tagLabel: 'Guard Tower',
+      },
+
+      // Cell furniture & outdoor stealth cover
+      {
+        id: 'esc_cell_desk',
+        kind: 'desk',
+        x: -15.5,
+        z: 18.2,
+        w: 2.2,
+        d: 1.1,
+        h: 0.9,
+        interiorOfBuildingId: 'esc_bldg_cell',
+      },
+      { id: 'esc_bar_1', kind: 'barrier', x: -3.5, z: 12, w: 4.0, d: 0.8, h: 1.1 },
+      { id: 'esc_bar_2', kind: 'barrier', x: 7.0, z: 4, w: 4.2, d: 0.8, h: 1.1 },
+      { id: 'esc_crate_1', kind: 'crate', x: 2.5, z: 8, w: 2.2, d: 1.8, h: 1.3 },
+      { id: 'esc_crate_2', kind: 'crate', x: -7.5, z: 2, w: 2.0, d: 1.8, h: 1.3 },
+      { id: 'esc_bar_3', kind: 'barrier', x: -4.5, z: -6.5, w: 4.0, d: 0.8, h: 1.1 },
+      { id: 'esc_dump_1', kind: 'dumpster', x: 15.5, z: 13, w: 3.0, d: 1.7, h: 1.5 },
+      { id: 'esc_fire_e', kind: 'campfire', x: 10.5, z: 13.5, w: 1.8, d: 1.8, h: 0.5, tagLabel: 'Burn Barrel' },
+      { id: 'esc_lamp_1', kind: 'lamp_pole', x: 1.5, z: 14, w: 0.5, d: 0.5, h: 5.5 },
+      { id: 'esc_lamp_2', kind: 'lamp_pole', x: -1.5, z: -10.5, w: 0.5, d: 0.5, h: 5.5 },
+    ],
+    guards: [
+      // Lone distracted lab orderly near cell exit — approaching organically unlocks BITE!
+      {
+        id: 'esc_orderly_1',
+        archetype: 'civilian',
+        name: 'Lab Orderly',
+        patrol: [{ x: 2.8, z: 14.5 }],
+        visionRange: 5.5,
+        visionHalfAngleDeg: 35,
+      },
+      // Two light patrols with wide flanking lanes
+      {
+        id: 'esc_guard_w',
+        archetype: 'guard',
+        name: 'Fence Patrol',
+        patrol: [
+          { x: -10, z: -10 },
+          { x: 4, z: -10 },
+          { x: 4, z: -1.5 },
+          { x: -10, z: -1.5 },
+        ],
+        visionRange: 11.5,
+        visionHalfAngleDeg: 32,
+      },
+      {
+        id: 'esc_guard_e',
+        archetype: 'guard',
+        name: 'Yard Guard',
+        patrol: [
+          { x: 11.5, z: 8.5 },
+          { x: 11.5, z: -1.5 },
+          { x: 16.5, z: 2.5 },
+        ],
+        visionRange: 11.5,
+        visionHalfAngleDeg: 32,
+      },
+    ],
+  };

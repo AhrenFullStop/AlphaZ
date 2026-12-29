@@ -351,7 +351,6 @@ export interface SaveState {
   discoveredHeroes?: ZombieClass[];
   worldMapNodeId?: string;
   activeConvoyLevelId?: string;
-  overworldPos?: Vec2;
 }
 
 /**
@@ -598,6 +597,7 @@ export interface MissionHUDState {
   blueprintUnlocked: boolean;
   isAiming?: boolean;
   aimLocked?: boolean;
+  aimHeadLocked?: boolean;
   aimLockProgress?: number;
   isJumping?: boolean;
   infectedDownedCount?: number;

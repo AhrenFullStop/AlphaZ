@@ -1,0 +1,136 @@
+/* ==========================================================================
+   ALPHA Z — Grounded Nocturnal Indie-Console UI
+   Inspired by Firewatch / Dredge / Tunic / MGS & assets/concept/*
+   ========================================================================== */
+
+:root {
+  --az-bg: #080d16;
+  --az-surface: rgba(10, 16, 26, 0.78);
+  --az-surface-solid: rgba(12, 19, 30, 0.92);
+  --az-surface-hover: rgba(24, 34, 51, 0.88);
+  --az-surface-deep: rgba(7, 11, 18, 0.86);
+
+  --az-line: rgba(226, 232, 240, 0.14);
+  --az-line-strong: rgba(226, 232, 240, 0.28);
+  --az-line-brass: rgba(245, 158, 11, 0.42);
+
+  --az-brass: #f59e0b;
+  --az-lamp: #fde68a;
+  --az-emerald: #4ade80;
+  --az-emerald-deep: #16a34a;
+  --az-cyan: #38bdf8;
+  --az-orange: #f97316;
+  --az-crimson: #ef4444;
+
+  --az-ink: #f1f5f9;
+  --az-ink-dim: #cbd5e1;
+  --az-ink-muted: #8492a6;
+
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+
+  --az-r-sm: 6px;
+  --az-r: 10px;
+  --az-r-lg: 14px;
+  --az-font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --az-mono: ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--az-bg);
+  color: var(--az-ink);
+  font-family: var(--az-font);
+  font-size: 13px;
+  line-height: 1.3;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  overscroll-behavior: none;
+}
+
+#game-root {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #080d16;
+  touch-action: none;
+}
+
+#game-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+  z-index: 0;
+}
+
+#ui-layer {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 10;
+  overflow: hidden;
+}
+
+.az-hidden {
+  display: none !important;
+}
+
+.az-mono {
+  font-family: var(--az-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.az-scroll {
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(226, 232, 240, 0.2) transparent;
+}
+
+.az-scroll::-webkit-scrollbar {
+  width: 4px;
+}
+
+.az-scroll::-webkit-scrollbar-thumb {
+  background: rgba(226, 232, 240, 0.22);
+  border-radius: 99px;
+}
+
+.az-hscroll-clean {
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x;
+  scrollbar-width: none;
+}
+
+.az-hscroll-clean::-webkit-scrollbar {
+  display: none;
+}
+
