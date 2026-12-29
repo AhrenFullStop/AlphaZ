@@ -31,6 +31,8 @@ export interface RaidHUDCallbacks {
   onCycleVoiceMode?: () => void;
   onPttChange?: (active: boolean) => void;
   onCoopPing?: (kind: CoopPingKind) => void;
+  onToggleReflex?: () => void;
+  onTriggerOverdrive?: (slot: 'A' | 'B') => void;
   // Legacy optional fallbacks preserved for keyboard/co-op compatibility
   onGoA?: () => void;
   onGoB?: () => void;
@@ -47,7 +49,7 @@ function iconForAct(kind: MissionHUDState['actKind'], weapon: MissionHUDState['e
     case 'bite':
       return 'bite';
     case 'shoot':
-      return weapon === 'shotgun' ? 'shotgun' : 'pistol';
+      return weapon === 'shotgun' || weapon === 'flare' ? 'shotgun' : 'pistol';
     case 'detonate':
       return 'detonate';
     case 'interact':
@@ -141,6 +143,12 @@ export class RaidHUD {
   private readonly pauseDrawerEl: HTMLDivElement;
   private readonly defeatModalEl: HTMLDivElement;
   private readonly defeatRetryBpBtn: HTMLButtonElement;
+  private readonly reflexBtn: HTMLButtonElement;
+  private readonly reflexFillEl: HTMLDivElement;
+  private readonly reflexVignetteEl: HTMLDivElement;
+  private readonly reflexWpLayerEl: HTMLDivElement;
+  private readonly bossCardEl: HTMLDivElement;
+  private readonly comicBurstEl: HTMLDivElement;
 
   // Diff-caches to minimize DOM churn at 60fps
   private lastHeroA: ZombieClass | null = null;
@@ -155,6 +163,8 @@ export class RaidHUD {
   private lastCoopKey = '';
   private lastCalloutId = -1;
   private lastComboBannerId = -1;
+  private lastBossCardId = -1;
+  private lastComicBurstId = -1;
   private lastAimOrderLocked = false;
   private lastScopeHeadLocked = false;
   private lastLensBtnKey = '';
@@ -243,6 +253,12 @@ export class RaidHUD {
     this.pauseDrawerEl = this.q('[data-el="pause-drawer"]');
     this.defeatModalEl = this.q('[data-el="defeat-modal"]');
     this.defeatRetryBpBtn = this.q('[data-btn="defeat-retry-bp"]');
+    this.reflexBtn = this.q('[data-btn="reflex"]');
+    this.reflexFillEl = this.q('[data-el="reflex-fill"]');
+    this.reflexVignetteEl = this.q('[data-el="reflex-vignette"]');
+    this.reflexWpLayerEl = this.q('[data-el="reflex-wp-layer"]');
+    this.bossCardEl = this.q('[data-el="boss-card"]');
+    this.comicBurstEl = this.q('[data-el="comic-burst"]');
 
     this.suspicionArc.style.strokeDasharray = `${RING_CIRCUMFERENCE.toFixed(2)}`;
     this.suspicionArc.style.strokeDashoffset = `${RING_CIRCUMFERENCE.toFixed(2)}`;
@@ -280,6 +296,13 @@ export class RaidHUD {
   public show(): void {
     this.visible = true;
     this.pauseDrawerOpen = false;
+    this.lastBossCardId = -1;
+    this.lastComicBurstId = -1;
+    this.lastComboBannerId = -1;
+    this.lastCalloutId = -1;
+    this.bossCardEl.classList.add('az-hidden');
+    this.comicBurstEl.classList.add('az-hidden');
+    this.comboBannerEl.classList.add('az-hidden');
     this.pauseDrawerEl.classList.add('az-hidden');
     this.root.classList.remove('az-hidden');
   }
@@ -287,6 +310,12 @@ export class RaidHUD {
   public hide(): void {
     this.visible = false;
     this.pauseDrawerOpen = false;
+    this.lastBossCardId = -1;
+    this.lastComicBurstId = -1;
+    this.lastComboBannerId = -1;
+    this.bossCardEl.classList.add('az-hidden');
+    this.comicBurstEl.classList.add('az-hidden');
+    this.comboBannerEl.classList.add('az-hidden');
     this.root.classList.add('az-hidden');
     if (this.calloutHideTimer) {
       window.clearTimeout(this.calloutHideTimer);
@@ -337,7 +366,10 @@ export class RaidHUD {
       this.hpFill.classList.toggle('az-hp-low', hpPct <= 35);
     }
 
-    const objText = state.objectiveText || (isCaptured ? 'OUTPOST CAPTURED • EXTRACT' : `${state.humansRemaining}/${state.humansTotal} HOSTILES`);
+    const objText =
+      state.activeObjectiveLabel ||
+      state.objectiveText ||
+      (isCaptured ? 'OUTPOST CAPTURED • EXTRACT' : `${state.humansRemaining}/${state.humansTotal} HOSTILES`);
     if (objText !== this.lastObjText) {
       this.lastObjText = objText;
       this.objectiveTextEl.textContent = objText;
@@ -351,9 +383,11 @@ export class RaidHUD {
       if (wKey !== this.lastWeaponKey) {
         this.lastWeaponKey = wKey;
         const wIco: IconName =
-          state.equippedWeapon === 'shotgun'
+          state.equippedWeapon === 'shotgun' || state.equippedWeapon === 'flare'
             ? 'shotgun'
-            : state.equippedWeapon === 'pistol'
+            : state.equippedWeapon === 'pistol' ||
+                state.equippedWeapon === 'syringe' ||
+                state.equippedWeapon === 'crossbow'
               ? 'pistol'
               : 'bite';
         const ammoStr = state.equippedWeapon === 'none' ? 'CLAWS' : `${state.ammo}/${state.maxAmmo}`;
@@ -420,13 +454,16 @@ export class RaidHUD {
     this.compABtn.classList.toggle('az-m-empty-slot', !clsA);
     this.compABtn.classList.toggle('az-m-aiming', state.aimOrderSlot === 'A');
     this.compABtn.classList.toggle('az-m-ko', Boolean(heroA && !heroA.alive));
+    this.compABtn.classList.toggle('az-od-ready', Boolean(state.overdriveReadyA && heroA?.alive));
     this.compAState.textContent = !clsA
       ? ''
       : heroA && !heroA.alive
         ? 'KO'
-        : state.goAFired
-          ? 'LIVE'
-          : 'WAIT';
+        : state.overdriveReadyA
+          ? 'OD!'
+          : state.goAFired
+            ? 'LIVE'
+            : 'WAIT';
 
     const clsB = heroB?.id ?? state.goBHeroClass ?? null;
     if (clsB !== this.lastHeroB) {
@@ -438,13 +475,16 @@ export class RaidHUD {
     this.compBBtn.classList.toggle('az-m-empty-slot', !clsB);
     this.compBBtn.classList.toggle('az-m-aiming', state.aimOrderSlot === 'B');
     this.compBBtn.classList.toggle('az-m-ko', Boolean(heroB && !heroB.alive));
+    this.compBBtn.classList.toggle('az-od-ready', Boolean(state.overdriveReadyB && heroB?.alive));
     this.compBState.textContent = !clsB
       ? ''
       : heroB && !heroB.alive
         ? 'KO'
-        : state.goBFired
-          ? 'LIVE'
-          : 'WAIT';
+        : state.overdriveReadyB
+          ? 'OD!'
+          : state.goBFired
+            ? 'LIVE'
+            : 'WAIT';
 
     // 4. Unified Act context button (look changes with context, NEVER place or size!)
     const actKind = state.actKind ?? 'bite';
@@ -470,7 +510,7 @@ export class RaidHUD {
       this.lastCrouchKey = stance;
       this.crouchBtn.dataset.stance = stance;
       this.crouchIconEl.innerHTML = iconSvg(stance === 'stand' ? 'crouch' : 'stand', 20);
-      this.crouchLabelEl.textContent = stance === 'prone' ? 'PRONE' : stance === 'crouch' ? 'CROUCH' : 'CROUCH';
+      this.crouchLabelEl.textContent = stance === 'prone' ? 'PRONE' : 'CROUCH';
     }
     this.crouchVignetteEl.classList.toggle('az-active', (state.isCrouching || Boolean(state.isProne)) && isFp);
 
@@ -481,9 +521,9 @@ export class RaidHUD {
     const lensKey = `${armedNow}:${aimingNow}:${lensOn}`;
     if (lensKey !== this.lastLensBtnKey) {
       this.lastLensBtnKey = lensKey;
-      this.lensLabelEl.textContent = armedNow ? 'ADS' : 'LENS';
+      this.lensLabelEl.textContent = lensOn ? 'LENS' : armedNow ? 'ADS' : 'LENS';
       this.lensBtn.classList.toggle('az-m-active', aimingNow || lensOn);
-      this.lensBtn.classList.toggle('az-m-ads', armedNow);
+      this.lensBtn.classList.toggle('az-m-ads', armedNow && !lensOn);
     }
     this.lensOverlayEl.classList.toggle('az-hidden', !lensOn || !isFp);
 
@@ -517,6 +557,55 @@ export class RaidHUD {
       } else {
         this.comboBannerEl.classList.add('az-hidden');
       }
+    }
+
+    // 6c. Fallout V.A.T.S.-style Alpha Reflex gauge + slow-mo weakpoint labels
+    const reflexPct = Math.max(0, Math.min(100, Math.round(state.reflexGauge ?? 100)));
+    const reflexOn = Boolean(state.reflexActive) && isFp;
+    this.reflexBtn.classList.toggle('az-on', reflexOn);
+    this.reflexBtn.classList.toggle('az-hidden', !isFp || isCaptured || isPause);
+    this.reflexFillEl.style.width = `${reflexPct}%`;
+    this.reflexVignetteEl.classList.toggle('az-active', reflexOn);
+    const wps = reflexOn ? (state.reflexWeakpoints ?? []) : [];
+    if (wps.length > 0) {
+      this.reflexWpLayerEl.classList.remove('az-hidden');
+      this.reflexWpLayerEl.innerHTML = wps
+        .map(
+          (w) =>
+            `<span class="az-reflex-wp" style="left:${(w.screenX * 100).toFixed(1)}%;top:${(w.screenY * 100).toFixed(1)}%;">${w.label}</span>`
+        )
+        .join('');
+    } else {
+      this.reflexWpLayerEl.classList.add('az-hidden');
+      if (this.reflexWpLayerEl.childElementCount > 0) this.reflexWpLayerEl.innerHTML = '';
+    }
+
+    // 6d. Borderlands Boss / Rare Field Target Title Card
+    const bc = state.bossTitleCard;
+    if (bc) {
+      this.bossCardEl.classList.remove('az-hidden');
+      this.bossCardEl.style.setProperty('--bc', bc.color);
+      if (bc.id !== this.lastBossCardId) {
+        this.lastBossCardId = bc.id;
+        this.bossCardEl.innerHTML = `<strong>${bc.name}</strong><span>${bc.title}</span>`;
+      }
+    } else {
+      this.bossCardEl.classList.add('az-hidden');
+    }
+
+    // 6e. Comic Impact Word Burst (HEADSHOT!, SMASH!, BERSERK!, DFA!)
+    const burst = state.comicBurst;
+    if (burst) {
+      this.comicBurstEl.classList.remove('az-hidden');
+      this.comicBurstEl.style.setProperty('--cc', burst.color);
+      this.comicBurstEl.style.left = `${(Math.max(0.14, Math.min(0.86, burst.screenX)) * 100).toFixed(1)}%`;
+      this.comicBurstEl.style.top = `${(Math.max(0.16, Math.min(0.76, burst.screenY)) * 100).toFixed(1)}%`;
+      if (burst.id !== this.lastComicBurstId) {
+        this.lastComicBurstId = burst.id;
+        this.comicBurstEl.textContent = burst.text;
+      }
+    } else {
+      this.comicBurstEl.classList.add('az-hidden');
     }
 
     // 7. Pause button look
@@ -804,7 +893,15 @@ export class RaidHUD {
     return `
       <div class="az-screen-flash" data-el="screen-flash" aria-hidden="true"></div>
       <div class="az-crouch-vignette" data-el="crouch-vignette" aria-hidden="true"></div>
+      <div class="az-reflex-vignette" data-el="reflex-vignette" aria-hidden="true"></div>
+      <div class="az-reflex-wp-layer az-hidden" data-el="reflex-wp-layer" aria-hidden="true"></div>
       <div class="az-combo-banner az-hidden" data-el="combo-banner" aria-live="polite"></div>
+      <div class="az-boss-card az-hidden" data-el="boss-card" aria-live="polite"></div>
+      <div class="az-comic-burst az-hidden" data-el="comic-burst" aria-hidden="true"></div>
+      <button type="button" class="az-reflex-pill" data-btn="reflex" aria-label="Toggle Alpha Reflex Slow-Mo">
+        <span>REFLEX</span>
+        <span class="az-reflex-bar"><div data-el="reflex-fill" style="width:60%;"></div></span>
+      </button>
 
       <!-- BINOCULARS / LENS OPTIC OVERLAY -->
       <div class="az-lens-overlay az-hidden" data-el="lens-overlay" aria-hidden="true">
@@ -985,7 +1082,13 @@ export class RaidHUD {
       e.stopPropagation();
       down = false;
       window.clearTimeout(timer);
-      this.callbacks.onCompanionRelease(slot, held);
+      const odReady = slot === 'A' ? Boolean(this.lastState?.overdriveReadyA) : Boolean(this.lastState?.overdriveReadyB);
+      if (!held && odReady && this.callbacks.onTriggerOverdrive) {
+        triggerHaptic('lock');
+        this.callbacks.onTriggerOverdrive(slot);
+      } else {
+        this.callbacks.onCompanionRelease(slot, held);
+      }
       held = false;
     };
     btn.addEventListener('pointerup', release);
@@ -1000,9 +1103,16 @@ export class RaidHUD {
       this.callbacks.onOpenBlueprint();
     });
 
-    // 2. Companion A & B: tap = send to planned target; hold + look + release = new live order!
+    // 2. Companion A & B: tap = send to planned target (or trigger Overdrive if ready); hold + look + release = new live order!
     this.bindCompanionButton(this.compABtn, 'A');
     this.bindCompanionButton(this.compBBtn, 'B');
+
+    // 2b. Alpha Reflex (V.A.T.S.-style slow-mo weakpoint pill)
+    this.reflexBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      triggerHaptic('tick');
+      this.callbacks.onToggleReflex?.();
+    });
 
     // 3. Unified Act button
     this.actBtn.addEventListener('pointerdown', (e) => {

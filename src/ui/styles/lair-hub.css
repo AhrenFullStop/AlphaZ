@@ -333,8 +333,10 @@
 .az-evo-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 6px;
-  padding: 8px;
+  gap: 5px;
+  padding: 5px 7px;
+  flex: 1;
+  min-height: 0;
   overflow: hidden;
 }
 
@@ -343,13 +345,22 @@
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
-  gap: 5px;
-  padding: 8px;
+  gap: 2px;
+  padding: 4px 6px;
   border-radius: var(--az-r-sm);
   background: rgba(7, 11, 18, 0.56);
   border: 1px solid var(--az-line);
   border-top-width: 3px;
   text-align: center;
+  min-height: 0;
+}
+
+.az-evo-tile .az-hero-portrait-img {
+  width: 56px;
+  height: 56px;
+  border-radius: 8px;
+  object-fit: cover;
+  flex-shrink: 0;
 }
 
 .az-weapon-row {
@@ -607,11 +618,11 @@
 }
 .az-lab-drag-hint {
   position: absolute;
-  right: 6px;
-  top: 4px;
+  left: 62px;
+  top: 6px;
   font-size: 8.5px;
   letter-spacing: 0.14em;
-  color: rgba(203, 213, 225, 0.5);
+  color: rgba(203, 213, 225, 0.52);
   font-weight: 800;
   pointer-events: none;
 }

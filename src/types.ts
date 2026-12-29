@@ -5,6 +5,65 @@ export type HeroMood = 'fed' | 'hungry' | 'starving' | 'ravenous';
 export type CoopPingKind = 'spot' | 'breach' | 'sync_go' | 'help';
 export type VoiceMode = 'open' | 'ptt' | 'muted';
 
+export type WeatherTimeId = 'golden_hour' | 'amber_fog' | 'neon_rain' | 'blackout_night';
+export type OutpostObjectiveType =
+  | 'escape'
+  | 'clear'
+  | 'heist'
+  | 'assassinate'
+  | 'grid_sabotage'
+  | 'convoy_ambush'
+  | 'final_siege';
+export type WeaponModSlot = 'optic' | 'barrel' | 'payload';
+export type WeaponModId =
+  | 'std_optic'
+  | 'reflex_lock'
+  | 'thermal_optic'
+  | 'std_barrel'
+  | 'whisper_can'
+  | 'breach_choke'
+  | 'std_payload'
+  | 'spore_rounds'
+  | 'emp_rounds';
+export type HeroTraitId =
+  | 'night_owl'
+  | 'pyromaniac'
+  | 'silent_steps'
+  | 'bullet_sponge'
+  | 'adrenaline'
+  | 'acid_blood';
+export type ViralStrainId = 'standard' | 'acid' | 'cryo' | 'emp';
+export type BaseJobStation = 'radio_dish' | 'scrap_forge' | 'mutagen_vat' | 'perimeter_watch';
+export type AlphaPerkId =
+  | 'cannibal_clotting'
+  | 'night_person'
+  | 'bloody_mess'
+  | 'ghost_haven'
+  | 'demo_savant'
+  | 'alpha_dominance';
+export type FactionAlignment = 'neutral' | 'elena_alliance' | 'apex_dominion';
+export type OutpostModifierId = 'one_life' | 'total_blackout' | 'ironman_no_alarm';
+export type RadiantEventKind = 'downed_chopper' | 'specimen_convoy' | 'bio_hunters';
+
+export interface MasteryTracks {
+  predator: number;
+  marksman: number;
+  packAlpha: number;
+}
+
+export interface EquippedWeaponMods {
+  optic: WeaponModId;
+  barrel: WeaponModId;
+  payload: WeaponModId;
+}
+
+export interface StoryChoice {
+  id: string;
+  label: string;
+  sublabel: string;
+  alignment: FactionAlignment;
+}
+
 export type HumanArchetype =
   | 'civilian'
   | 'guard'
@@ -13,9 +72,10 @@ export type HumanArchetype =
   | 'pyro'
   | 'heavy'
   | 'officer'
+  | 'raider'
   | 'nemesis_dale'
   | 'nemesis_mara';
-export type WeaponId = 'none' | 'pistol' | 'shotgun';
+export type WeaponId = 'none' | 'pistol' | 'shotgun' | 'syringe' | 'crossbow' | 'flare';
 export type GoCode = 'start' | 'A' | 'B';
 export type GraphicsQuality = 'low' | 'medium' | 'high';
 
@@ -70,6 +130,7 @@ export interface StoryBeat {
   portrait: 'cole' | 'elena' | 'dale' | 'mara' | 'radio' | 'shopkeeper';
   text: string;
   broll?: 'evac_gate' | 'valley_outpost' | 'horde_rising';
+  choices?: StoryChoice[];
 }
 
 export interface HeroSkillNode {
@@ -146,6 +207,9 @@ export interface HeroZombieState {
   unlockedSkills: string[];
   unlockedCosmetics: string[];
   equippedCosmetic: string;
+  equippedTrait?: HeroTraitId;
+  viralStrain?: ViralStrainId;
+  baseJob?: BaseJobStation | null;
 }
 
 export interface AlphaUpgradeSpec {
@@ -183,7 +247,8 @@ export type ObstacleKind =
   | 'lamp_pole'
   | 'barrier'
   | 'feral_cage'
-  | 'oil_slick';
+  | 'oil_slick'
+  | 'intel_log';
 
 export interface ObstacleDef {
   id: string;
@@ -207,6 +272,8 @@ export interface ObstacleDef {
   climbTopPos?: Vec2;
   /** Optional short map tag */
   tagLabel?: string;
+  /** Optional lore log ID for intel_log props */
+  loreLogId?: string;
 }
 
 /**
@@ -251,6 +318,12 @@ export interface LevelDef {
   name: string;
   shortName: string;
   biomeTheme?: BiomeTheme;
+  defaultWeather?: WeatherTimeId;
+  objectiveType?: OutpostObjectiveType;
+  rareTargetName?: string;
+  rareTargetTitle?: string;
+  rareTargetTrait?: HeroTraitId;
+  loreLogId?: string;
   isStragglerHunt?: boolean;
   /** Mission 1 / Escape forces solo start (0 zombies) */
   forceSoloStart?: boolean;
@@ -351,6 +424,17 @@ export interface SaveState {
   discoveredHeroes?: ZombieClass[];
   worldMapNodeId?: string;
   activeConvoyLevelId?: string;
+  weaponMods?: EquippedWeaponMods;
+  unlockedWeaponMods?: WeaponModId[];
+  perks?: AlphaPerkId[];
+  capturedTraits?: HeroTraitId[];
+  unlockedStrains?: ViralStrainId[];
+  factionAlignment?: FactionAlignment;
+  mastery?: MasteryTracks;
+  discoveredLogs?: string[];
+  selectedWeather?: WeatherTimeId | null;
+  activeModifiers?: OutpostModifierId[];
+  activeRadiantEvent?: RadiantEventKind;
 }
 
 /**
@@ -420,6 +504,12 @@ export interface RaidSummary {
   victoryBeats?: StoryBeat[];
   newlyUnlockedFeature?: string;
   newlyUnlockedWeapon?: WeaponId;
+  capturedTrait?: HeroTraitId;
+  discoveredLogTitle?: string;
+  baseJobSupplies?: number;
+  baseJobMutagen?: number;
+  masteryDelta?: MasteryTracks;
+  factionAlignment?: FactionAlignment;
 }
 
 export type InteractKind =
@@ -432,6 +522,8 @@ export type InteractKind =
   | 'ladder'
   | 'plant_c4'
   | 'feral_cage'
+  | 'intel_log'
+  | 'team_up'
   | 'revive_partner'
   | null;
 
@@ -646,6 +738,37 @@ export interface MissionHUDState {
   activeComboBanner?: { id: number; title: string; subtitle: string; color: string } | null;
   /** True when a compound generator has been cut, plunging outdoor lights into blackout. */
   blackoutActive?: boolean;
+  /** Fallout V.A.T.S.-style Alpha Reflex slow-mo gauge (0..100) and active state. */
+  reflexGauge?: number;
+  reflexActive?: boolean;
+  reflexWeakpoints?: Array<{
+    id: string;
+    label: string;
+    screenX: number;
+    screenY: number;
+    kind: 'head' | 'radio' | 'tank' | 'kneecap' | 'padlock';
+  }>;
+  /** Borderlands-style 0.85s freeze-frame comic Boss / Rare Target Title Card. */
+  bossTitleCard?: { id: number; name: string; title: string; color: string } | null;
+  /** Crisp world/screen comic impact word burst (HEADSHOT!, SMASH!, BERSERK!, DFA!). */
+  comicBurst?: { id: number; text: string; color: string; screenX: number; screenY: number } | null;
+  /** Hero Overdrive charge (0..1) and readiness for Slots A/B. */
+  overdriveChargeA?: number;
+  overdriveChargeB?: number;
+  overdriveReadyA?: boolean;
+  overdriveReadyB?: boolean;
+  /** Far Cry chain takedown window seconds remaining. */
+  chainTakedownTimer?: number;
+  /** Palworld 1-button companion Team-Up label when standing near a hero. */
+  teamUpAvailable?: { slot: 'A' | 'B'; label: string } | null;
+  /** Active time-of-day / weather mood. */
+  weatherId?: WeatherTimeId;
+  /** Mission-specific objective badge (e.g., SABOTAGE 2 BREAKERS, ASSASSINATE VANCE). */
+  activeObjectiveLabel?: string;
+  /** Guard radio chatter bubble text. */
+  radioChatter?: { id: number; text: string; screenX: number; screenY: number } | null;
+  /** True when player is inside an enterable building holding an unscanned intel log. */
+  intelLogFound?: string | null;
 }
 
 export interface InputState {

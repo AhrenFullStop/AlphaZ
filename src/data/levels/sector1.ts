@@ -1,4 +1,5 @@
 import type { BuildingInteriorDef, LevelDef } from '../../types';
+import { PINECREST_FACTION_BEAT } from '../dialogue';
 import { buildRoomWalls } from './roomBuilder';
 
 const OAK_BUILDINGS: BuildingInteriorDef[] = [
@@ -87,6 +88,12 @@ export const SECTOR1_LEVELS: LevelDef[] = [
   {
     id: 'r1_s1_oakridge',
     biomeTheme: 'lumberyard',
+    defaultWeather: 'amber_fog',
+    objectiveType: 'clear',
+    rareTargetName: 'Sgt. Hollis',
+    rareTargetTitle: 'THE MIST WATCHMAN',
+    rareTargetTrait: 'silent_steps',
+    loreLogId: 'log_oakridge',
     region: 1,
     regionName: 'Sector 1 • Highway Quarantine',
     order: 1,
@@ -239,6 +246,17 @@ export const SECTOR1_LEVELS: LevelDef[] = [
         h: 1.1,
         interiorOfBuildingId: 'oak_bldg_house',
         tagLabel: 'Supply Stash',
+      },
+      {
+        id: 'oak_intel_log',
+        kind: 'intel_log',
+        x: -17.5,
+        z: -12.5,
+        w: 0.9,
+        d: 0.7,
+        h: 0.9,
+        interiorOfBuildingId: 'oak_bldg_house',
+        tagLabel: 'Intel Clipboard',
       },
 
       // Utility Shed interior (Generator powering Sniper Watchtower)
@@ -431,6 +449,12 @@ export const SECTOR1_LEVELS: LevelDef[] = [
   {
     id: 'r1_s2_strip_mall',
     biomeTheme: 'strip_mall',
+    defaultWeather: 'neon_rain',
+    objectiveType: 'heist',
+    rareTargetName: 'Q-Master Ruiz',
+    rareTargetTitle: 'SUPPLY HOARDER',
+    rareTargetTrait: 'pyromaniac',
+    loreLogId: 'log_strip_mall',
     region: 1,
     regionName: 'Sector 1 • Highway Quarantine',
     order: 2,
@@ -571,6 +595,17 @@ export const SECTOR1_LEVELS: LevelDef[] = [
         d: 1.4,
         h: 1.0,
         interiorOfBuildingId: 'mall_bldg_cleaners',
+      },
+      {
+        id: 'mall_intel_log',
+        kind: 'intel_log',
+        x: -22.5,
+        z: -14.0,
+        w: 0.9,
+        d: 0.7,
+        h: 0.9,
+        interiorOfBuildingId: 'mall_bldg_cleaners',
+        tagLabel: 'Intel Clipboard',
       },
       {
         id: 'mall_cache_1',
@@ -773,6 +808,12 @@ export const SECTOR1_LEVELS: LevelDef[] = [
   {
     id: 'r1_s3_pinecrest_hoa',
     biomeTheme: 'suburban',
+    defaultWeather: 'golden_hour',
+    objectiveType: 'assassinate',
+    rareTargetName: 'Capt. Dale Vance',
+    rareTargetTitle: 'THE QUARANTINE BULLDOG',
+    rareTargetTrait: 'bullet_sponge',
+    loreLogId: 'log_pinecrest',
     region: 1,
     regionName: 'Sector 1 • Highway Quarantine',
     order: 3,
@@ -820,6 +861,7 @@ export const SECTOR1_LEVELS: LevelDef[] = [
         portrait: 'mara',
         text: "Good work dismantling Vance, Cole. I won't pretend I'm sad about the paperwork. Come to Sector 2—let's see if Recon still has it.",
       },
+      PINECREST_FACTION_BEAT,
     ],
     radioAftermath: 'SECTOR 1 FALLEN: Pinecrest Officer Compound breached. Sector 2 on high alert.',
     playerSpawn: { x: 0, z: 33 },
@@ -924,6 +966,17 @@ export const SECTOR1_LEVELS: LevelDef[] = [
         h: 2.0,
         interiorOfBuildingId: 'hoa_bldg_clubhouse',
         tagLabel: 'Officer Armory',
+      },
+      {
+        id: 'hoa_intel_log',
+        kind: 'intel_log',
+        x: -4.5,
+        z: -19.5,
+        w: 0.9,
+        d: 0.7,
+        h: 0.9,
+        interiorOfBuildingId: 'hoa_bldg_clubhouse',
+        tagLabel: 'Intel Clipboard',
       },
       {
         id: 'hoa_cache_1',

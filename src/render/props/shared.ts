@@ -26,6 +26,7 @@ export interface AnimatedRig {
   setHighlighted?(colorHex: number | null): void;
   setHealthBar?(ratio: number, visible: boolean): void;
   setCosmetic?(cosmeticId: string): void;
+  setStrainTint?(colorHex: number | null): void;
 }
 
 export interface ObstacleMeshHandle {

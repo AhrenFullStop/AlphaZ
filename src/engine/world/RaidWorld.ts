@@ -40,6 +40,11 @@ export interface MissionResultPayload {
   nemesisEscaped?: boolean;
   heroKills?: Partial<Record<ZombieClass, number>>;
   bonusComboXp?: number;
+  capturedTrait?: import('../../types').HeroTraitId;
+  discoveredLogId?: string;
+  baseJobSupplies?: number;
+  baseJobMutagen?: number;
+  masteryDelta?: import('../../types').MasteryTracks;
 }
 
 export interface LevelSessionCallbacks {
@@ -150,6 +155,11 @@ export interface HumanEntity {
   shieldBroken?: boolean;
   officerRadioTimer?: number;
   officerRadioCalled?: boolean;
+  isRareTarget?: boolean;
+  rareTargetTitle?: string;
+  rareTargetTrait?: import('../../types').HeroTraitId;
+  berserkTimer?: number;
+  spottedTitleCard?: boolean;
 }
 
 export interface ZombieEntity {

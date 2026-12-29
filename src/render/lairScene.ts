@@ -818,8 +818,8 @@ export class LairDioramaScene {
    * Hero Lab turntable: show one Hero (with equipped/previewed cosmetic) under a spotlight.
    * Pass `null` to dismiss. Rebuilds the rig only when class/cosmetic changes.
    */
-  public setHeroShowcase(zClass: ZombieClass | null, cosmetic = 'default'): void {
-    const key = zClass ? `${zClass}|${cosmetic}` : '';
+  public setHeroShowcase(zClass: ZombieClass | null, cosmetic = 'default', strainHex: number | null = null): void {
+    const key = zClass ? `${zClass}|${cosmetic}|${strainHex ?? 0}` : '';
     if (key === this.labKey) return;
     this.labKey = key;
     if (this.labRig) {
@@ -829,6 +829,7 @@ export class LairDioramaScene {
     if (!zClass) return;
     const keepSpin = this.labSpin;
     const rig = createZombieMesh(zClass, cosmetic);
+    rig.setStrainTint?.(strainHex);
     rig.group.position.set(0, 0.1, 0);
     rig.group.rotation.y = keepSpin;
     this.labPad.add(rig.group);
@@ -861,11 +862,13 @@ export class LairDioramaScene {
     roster: HordeCounts,
     unlockedWeapons: WeaponId[],
     cosmetics: Partial<Record<ZombieClass, string>> = {},
+    strainHexMap: Partial<Record<ZombieClass, number | null>> = {},
+    baseJobs: Partial<Record<ZombieClass, string>> = {},
   ): void {
     this.benchPistol.visible = unlockedWeapons.includes('pistol');
     this.benchShotgun.visible = unlockedWeapons.includes('shotgun');
 
-    const key = `${roster.normie}|${roster.crawler}|${roster.skittish}|${roster.brute}|${roster.kamikaze}|${Object.entries(cosmetics).map(([k, v]) => `${k}:${v}`).join(',')}`;
+    const key = `${roster.normie}|${roster.crawler}|${roster.skittish}|${roster.brute}|${roster.kamikaze}|${Object.entries(cosmetics).map(([k, v]) => `${k}:${v}`).join(',')}|${Object.entries(strainHexMap).map(([k, v]) => `${k}:${v ?? 0}`).join(',')}|${Object.entries(baseJobs).map(([k, v]) => `${k}:${v ?? ''}`).join(',')}`;
     if (key === this.lastRosterKey) return;
     this.lastRosterKey = key;
     this.shadowDirty = true;
@@ -899,6 +902,13 @@ export class LairDioramaScene {
       }
     }
 
+    const JOB_SPOTS: Record<string, { x: number; z: number; rotY: number }> = {
+      radio_dish: { x: -3.2, z: -2.4, rotY: 0.4 },
+      scrap_forge: { x: 3.1, z: 0.4, rotY: -1.4 },
+      mutagen_vat: { x: 3.1, z: -1.2, rotY: -1.2 },
+      perimeter_watch: { x: -0.6, z: -3.2, rotY: 0.1 },
+    };
+
     const usedSlotIndices = new Set<number>();
 
     for (let i = 0; i < spawnList.length; i++) {
@@ -910,8 +920,10 @@ export class LairDioramaScene {
       if (slotIdx === -1) break;
       usedSlotIndices.add(slotIdx);
 
-      const slot = LOITER_SLOTS[slotIdx];
+      const jobKey = baseJobs[zClass];
+      const slot = (jobKey && JOB_SPOTS[jobKey]) || LOITER_SLOTS[slotIdx];
       const rig = createZombieMesh(zClass, cosmetics[zClass] ?? 'default');
+      rig.setStrainTint?.(strainHexMap[zClass] ?? null);
       rig.group.position.set(slot.x, 0, slot.z);
       rig.group.rotation.y = slot.rotY;
       this.rosterGroup.add(rig.group);

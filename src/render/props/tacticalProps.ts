@@ -483,6 +483,34 @@ export function buildTacticalObstacle(def: ObstacleDef, group: THREE.Group, hand
       break;
     }
 
+    case 'intel_log': {
+      // Discoverable Haven Valley lore clipboard & field radio (zero extra PointLights!)
+      const deskMat = makeToonMat(0x475569);
+      const boardMat = makeToonMat(0xd97706);
+      const glowMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+      const ped = new THREE.Mesh(new THREE.BoxGeometry(Math.max(0.55, w), Math.max(0.85, h * 0.85), Math.max(0.45, d)), deskMat);
+      ped.position.y = Math.max(0.42, h * 0.42);
+      addStylizedOutline(ped, 0.015, 0x0d1524);
+      const board = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.06, 0.48), boardMat);
+      board.position.set(0, Math.max(0.88, h * 0.88), 0);
+      board.rotation.y = 0.25;
+      const screen = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.04, 0.34), glowMat);
+      screen.name = '__no_outline__';
+      screen.position.set(0, Math.max(0.92, h * 0.92), 0);
+      screen.rotation.y = 0.25;
+      const beacon = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), glowMat);
+      beacon.name = '__no_outline__';
+      beacon.position.set(0, Math.max(1.38, h + 0.42), 0);
+      beacon.userData.radioBeacon = true;
+      group.add(ped, board, screen, beacon);
+      handle.setDestroyed = () => {
+        glowMat.color.setHex(0x334155);
+        beacon.visible = false;
+        handle.setHighlighted(null);
+      };
+      break;
+    }
+
     default:
       return false;
   }

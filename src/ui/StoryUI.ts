@@ -4,6 +4,7 @@ import { iconSvg, portraitSvg } from './icons';
 export interface StoryUICallbacks {
   onComplete?: () => void;
   onBeatChange?: (index: number, beat: StoryBeat) => void;
+  onChoice?: (choice: NonNullable<StoryBeat['choices']>[number]) => void;
 }
 
 const PORTRAIT_MAP: Record<string, string> = {
@@ -69,11 +70,13 @@ export class StoryUI {
   private readonly textEl: HTMLParagraphElement;
   private readonly nextLabelEl: HTMLSpanElement;
   private readonly copyEl: HTMLDivElement;
+  private readonly choicesWrap: HTMLDivElement;
 
   private beats: StoryBeat[] = [];
   private index = 0;
   private visible = false;
   private activeOnComplete: (() => void) | null = null;
+  private waitingForChoice = false;
 
   private activeBrollKey: string | null = null;
   private activeSlot: 0 | 1 = 0;
@@ -110,6 +113,7 @@ export class StoryUI {
               <span class="az-story-role" data-el="role"></span>
             </div>
             <p class="az-story-text" data-el="text"></p>
+            <div class="az-story-choices az-hidden" data-el="choices"></div>
           </div>
           <div class="az-story-next">
             <span data-el="next-lbl">NEXT</span>
@@ -132,6 +136,7 @@ export class StoryUI {
     this.textEl = this.q<HTMLParagraphElement>('[data-el="text"]');
     this.nextLabelEl = this.q<HTMLSpanElement>('[data-el="next-lbl"]');
     this.copyEl = this.q<HTMLDivElement>('.az-story-copy');
+    this.choicesWrap = this.q<HTMLDivElement>('[data-el="choices"]');
 
     this.root.addEventListener('click', this.handleSurfaceClick);
     window.addEventListener('keydown', this.handleKeyDown);
@@ -219,7 +224,7 @@ export class StoryUI {
   }
 
   private advance(): void {
-    if (!this.visible) return;
+    if (!this.visible || this.waitingForChoice) return;
     if (this.index + 1 < this.beats.length) {
       this.index += 1;
       const beat = this.beats[this.index];
@@ -255,7 +260,45 @@ export class StoryUI {
     this.speakerEl.textContent = beat.speaker;
     this.roleEl.textContent = beat.roleTag;
     this.textEl.textContent = beat.text;
-    this.nextLabelEl.textContent = isLast ? 'BEGIN' : 'NEXT';
+
+    const choices = beat.choices ?? [];
+    if (choices.length > 0) {
+      this.waitingForChoice = true;
+      this.choicesWrap.classList.remove('az-hidden');
+      this.nextLabelEl.textContent = 'CHOOSE';
+      this.choicesWrap.innerHTML = choices
+        .map(
+          (c, i) => `
+            <button type="button" class="az-story-choice-btn" data-choice-idx="${i}" style="--sc:${
+              c.alignment === 'elena_alliance'
+                ? '#4ade80'
+                : c.alignment === 'apex_dominion'
+                  ? '#a855f7'
+                  : '#f59e0b'
+            };">
+              <b>${c.label}</b>
+              <span>${c.sublabel}</span>
+            </button>`
+        )
+        .join('');
+      this.choicesWrap.querySelectorAll<HTMLButtonElement>('[data-choice-idx]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const idx = Number(btn.dataset.choiceIdx ?? -1);
+          const picked = choices[idx];
+          if (!picked) return;
+          this.waitingForChoice = false;
+          this.choicesWrap.classList.add('az-hidden');
+          this.callbacks.onChoice?.(picked);
+          this.advance();
+        });
+      });
+    } else {
+      this.waitingForChoice = false;
+      this.choicesWrap.classList.add('az-hidden');
+      this.choicesWrap.innerHTML = '';
+      this.nextLabelEl.textContent = isLast ? 'BEGIN' : 'NEXT';
+    }
     if (typeof this.copyEl.animate === 'function') {
       this.copyEl.animate(
         [
@@ -318,12 +361,14 @@ export class StoryUI {
       this.finish();
       return;
     }
+    if (target?.closest('[data-choice-idx]')) return;
     this.advance();
   };
 
   private handleKeyDown = (e: KeyboardEvent): void => {
     if (!this.visible) return;
     if (e.code === 'Space' || e.code === 'Enter') {
+      if (this.waitingForChoice) return;
       e.preventDefault();
       this.advance();
     } else if (e.code === 'Escape') {

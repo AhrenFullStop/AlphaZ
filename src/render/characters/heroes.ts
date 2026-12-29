@@ -524,12 +524,26 @@ export function createBespokeZombieRig(zClass: ZombieClass, initialCosmetic = 'd
     cutter.rotation.x = 0.8;
     rightArm.lower.add(cutter);
   } else if (zClass === 'brute') {
-    const cuffMat = makeCharMat(0x334155);
-    const cuffL = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.14, 0.14, 8), cuffMat);
-    cuffL.position.y = -0.3;
+    const cuffMat = makeCharMat(0x2d3748, undefined, { roughness: 0.45, metalness: 0.65 });
+    const wrapMat = makeCharMat(0x1f2937);
+    const knuckleMat = makeCharMat(0x94a3b8, undefined, { roughness: 0.35, metalness: 0.78 });
+    const cuffL = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.135, 0.16, 8), cuffMat);
+    cuffL.position.y = -0.28;
     const cuffR = cuffL.clone();
-    leftArm.lower.add(cuffL);
-    rightArm.lower.add(cuffR);
+    // Dark taped armored gauntlets with iron knuckle bars replacing bare white mitten balls!
+    const makeGauntlet = () => {
+      const g = new THREE.Group();
+      const fist = new THREE.Mesh(new THREE.BoxGeometry(0.165, 0.15, 0.19), wrapMat);
+      fist.position.set(0, -0.42, 0.02);
+      const plate = new THREE.Mesh(new THREE.BoxGeometry(0.175, 0.075, 0.055), knuckleMat);
+      plate.position.set(0, -0.43, 0.115);
+      const thumb = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.08, 0.09), wrapMat);
+      thumb.position.set(0.08, -0.39, 0.07);
+      g.add(fist, plate, thumb);
+      return g;
+    };
+    leftArm.lower.add(cuffL, makeGauntlet());
+    rightArm.lower.add(cuffR, makeGauntlet());
     // Concrete chunk & bent rebar club strapped to Bruce's right forearm!
     const clubShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.72, 6), makeCharMat(0x52525b));
     clubShaft.position.set(-0.04, -0.44, 0.28);
@@ -579,6 +593,24 @@ export function createBespokeZombieRig(zClass: ZombieClass, initialCosmetic = 'd
 
   const setHighlighted = attachCharHighlight(group);
   const setHealthBar = attachCharHealthBar(group, (isBrute ? 2.55 : 2.02));
+  const setStrainTint = (colorHex: number | null) => {
+    const emissiveHex = colorHex ?? 0x000000;
+    const emissiveInt = colorHex ? 0.14 : 0;
+    group.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh) || obj.name === '__no_outline__') return;
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const m of mats) {
+        if (m instanceof THREE.MeshToonMaterial || m instanceof THREE.MeshStandardMaterial) {
+          if (m.userData.__isPulseMat) continue;
+          m.emissive.setHex(emissiveHex);
+          m.emissiveIntensity = emissiveInt;
+        }
+      }
+    });
+  };
+  for (const pm of pulseMeshes) {
+    if (pm.material instanceof THREE.Material) pm.material.userData.__isPulseMat = true;
+  }
   let phase = Math.random() * Math.PI * 2;
 
   return {
@@ -586,6 +618,7 @@ export function createBespokeZombieRig(zClass: ZombieClass, initialCosmetic = 'd
     setHighlighted,
     setHealthBar,
     setCosmetic,
+    setStrainTint,
     update(dt: number, speed: number, state: RigAnimState, time: number) {
       const step = Math.min(dt, 0.1);
       // Pulse glowing pustules / EMP coils
@@ -753,6 +786,20 @@ export function createLeglessVentRig(initialCosmetic = 'default'): AnimatedRig {
 
   const setHighlighted = attachCharHighlight(group);
   const setHealthBar = attachCharHealthBar(group, 0.95);
+  const setStrainTint = (colorHex: number | null) => {
+    const emissiveHex = colorHex ?? 0x000000;
+    const emissiveInt = colorHex ? 0.14 : 0;
+    group.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh) || obj.name === '__no_outline__') return;
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const m of mats) {
+        if (m instanceof THREE.MeshToonMaterial || m instanceof THREE.MeshStandardMaterial) {
+          m.emissive.setHex(emissiveHex);
+          m.emissiveIntensity = emissiveInt;
+        }
+      }
+    });
+  };
   let phase = Math.random() * Math.PI * 2;
 
   return {
@@ -760,6 +807,7 @@ export function createLeglessVentRig(initialCosmetic = 'default'): AnimatedRig {
     setHighlighted,
     setHealthBar,
     setCosmetic,
+    setStrainTint,
     update(dt: number, speed: number, state: RigAnimState, time: number) {
       const step = Math.min(dt, 0.1);
       if (state === 'dead') {

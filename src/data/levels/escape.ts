@@ -31,6 +31,9 @@ const ESCAPE_BUILDINGS: BuildingInteriorDef[] = [
 export const ESCAPE_LEVEL: LevelDef = {
     id: 'r0_escape_pen',
     biomeTheme: 'detention',
+    defaultWeather: 'blackout_night',
+    objectiveType: 'escape',
+    loreLogId: 'log_block_b',
     region: 1,
     regionName: 'Sector 1 • Block B Holding',
     order: 0,

@@ -3,6 +3,7 @@ import './ui/styles.css';
 
 import { ALPHA_UPGRADES, ZOMBIE_CLASSES, ZOMBIE_CLASS_ORDER } from './data/classes';
 import { ALL_LEVELS, getLevelById } from './data/levels';
+import { VIRAL_STRAINS } from './data/perks';
 import { LevelSession, type MissionResultPayload } from './engine/LevelSession';
 import { CoopManager } from './net/CoopManager';
 import { warmupCharacterArtTextures } from './render/characterArt';
@@ -12,6 +13,7 @@ import { DEFAULT_HUD_LAYOUT, saveStore } from './state/saveStore';
 import { OPENING_STORY_BEATS } from './data/dialogue';
 import type {
   AppScreen,
+  BaseJobStation,
   GameSettings,
   GraphicsQuality,
   HordeCounts,
@@ -110,8 +112,16 @@ window.addEventListener('keydown', unlockAudioOnce);
 const lairScene = new LairDioramaScene();
 function syncLair(st: SaveState): void {
   const cosmetics: Partial<Record<ZombieClass, string>> = {};
-  for (const cls of ZOMBIE_CLASS_ORDER) cosmetics[cls] = st.heroes[cls]?.equippedCosmetic ?? 'default';
-  lairScene.syncRoster(st.roster, st.unlockedWeapons, cosmetics);
+  const strainHexMap: Partial<Record<ZombieClass, number | null>> = {};
+  const baseJobs: Partial<Record<ZombieClass, BaseJobStation | undefined>> = {};
+  for (const cls of ZOMBIE_CLASS_ORDER) {
+    const h = st.heroes[cls];
+    cosmetics[cls] = h?.equippedCosmetic ?? 'default';
+    const strain = h?.viralStrain ?? 'standard';
+    strainHexMap[cls] = strain !== 'standard' ? VIRAL_STRAINS[strain]?.hexColor ?? null : null;
+    baseJobs[cls] = h?.baseJob ?? undefined;
+  }
+  lairScene.syncRoster(st.roster, st.unlockedWeapons, cosmetics, strainHexMap, baseJobs);
 }
 syncLair(initialSave);
 
@@ -373,8 +383,8 @@ const lairHubUI = new LairHubUI(uiLayer, {
       sound.playClick();
     }
   },
-  onHeroLabFocus: (zClass, cosmeticId) => {
-    lairScene.setHeroShowcase(zClass, cosmeticId);
+  onHeroLabFocus: (zClass, cosmeticId, strainHex) => {
+    lairScene.setHeroShowcase(zClass, cosmeticId, strainHex ?? null);
   },
   onOrbitHero: (dx) => {
     lairScene.orbitHeroShowcase(dx);
@@ -395,6 +405,42 @@ const lairHubUI = new LairHubUI(uiLayer, {
       const f = saveStore.getState().unlockedFeatures;
       if (f.lairHub || f.mutagenBench) lairHubUI.setTab('mutagen_bench');
     }
+  },
+  onSelectWeather: (weather) => {
+    sound.playClick();
+    saveStore.setSelectedWeather(weather);
+  },
+  onToggleModifier: (modId) => {
+    sound.playClick();
+    saveStore.toggleOutpostModifier(modId);
+  },
+  onBuyWeaponMod: (modId) => {
+    if (saveStore.buyWeaponMod(modId)) sound.playVictory();
+    else sound.playClick();
+  },
+  onEquipWeaponMod: (_slot, modId) => {
+    sound.playClick();
+    saveStore.equipWeaponMod(modId);
+  },
+  onBuyPerk: (perkId) => {
+    if (saveStore.buyPerk(perkId)) sound.playVictory();
+    else sound.playClick();
+  },
+  onUnlockStrain: (strainId) => {
+    if (saveStore.unlockStrain(strainId)) sound.playHeroUnlock();
+    else sound.playClick();
+  },
+  onEquipStrain: (zClass, strainId) => {
+    if (saveStore.equipHeroStrain(zClass, strainId)) sound.playScan();
+    else sound.playClick();
+  },
+  onEquipTrait: (zClass, traitId) => {
+    sound.playScan();
+    saveStore.equipHeroTrait(zClass, traitId);
+  },
+  onAssignBaseJob: (zClass, job) => {
+    sound.playClick();
+    saveStore.assignBaseJob(zClass, job ?? null);
   },
 });
 
@@ -432,7 +478,12 @@ const blueprintHUD = new BlueprintHUD(uiLayer, {
   },
 });
 
-const storyUI = new StoryUI(uiLayer);
+const storyUI = new StoryUI(uiLayer, {
+  onChoice: (choice) => {
+    sound.playVictory();
+    saveStore.setFactionAlignment(choice.alignment);
+  },
+});
 
 const raidHUD = new RaidHUD(
   uiLayer,
@@ -516,6 +567,12 @@ const raidHUD = new RaidHUD(
     },
     onCoopPing: (kind) => {
       activeSession?.triggerLocalPing(kind);
+    },
+    onToggleReflex: () => {
+      activeSession?.toggleAlphaReflex();
+    },
+    onTriggerOverdrive: (slot) => {
+      activeSession?.triggerHeroOverdrive(slot);
     },
   },
   initialSave.settings.hudLayout ?? DEFAULT_HUD_LAYOUT
@@ -662,6 +719,28 @@ inputController.onKeyAction((action) => {
     case 'scan_up':
       activeSession.setScanHeld(false);
       break;
+  }
+});
+
+// v11.0 Alpha Reflex & 6-tool direct weapon shortcuts (Q/V slow-mo, 1..6 tools)
+window.addEventListener('keydown', (e) => {
+  if (currentScreen !== 'mission' || !activeSession) return;
+  if (e.repeat) return;
+  const tag = (e.target as HTMLElement | null)?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+  if (e.code === 'KeyQ' || e.code === 'KeyV') {
+    activeSession.toggleAlphaReflex();
+    return;
+  }
+  const slotMap = ['none', 'pistol', 'shotgun', 'syringe', 'crossbow', 'flare'] as const;
+  const match = /^Digit([1-6])$/.exec(e.code);
+  if (match) {
+    const idx = Number(match[1]) - 1;
+    const wid = slotMap[idx];
+    if (wid) {
+      sound.playClick();
+      activeSession.selectWeapon(wid);
+    }
   }
 });
 
@@ -929,9 +1008,13 @@ if (typeof window !== 'undefined' && window.location.search.includes('qa=1')) {
     openButtonCustomizer,
     enterLairHub,
     raidHUD,
+    storyUI,
+    debriefUI,
+    lairHubUI,
     lairScene,
     startMission,
     getLevelById,
+    ALL_LEVELS,
     getPerf: () => ({
       avgFrameMs,
       maxCombatFrameMs,

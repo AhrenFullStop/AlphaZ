@@ -345,14 +345,54 @@ export function createConcreteTexture(): THREE.CanvasTexture {
     ctx.fill();
   }
 
-  ctx.strokeStyle = 'rgba(32, 42, 56, 0.45)';
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = 'rgba(24, 34, 48, 0.56)';
+  ctx.lineWidth = 2.5;
   ctx.beginPath();
   ctx.moveTo(0, size * 0.5);
   ctx.lineTo(size, size * 0.5);
   ctx.moveTo(size * 0.5, 0);
   ctx.lineTo(size * 0.5, size);
   ctx.stroke();
+
+  // Formwork panel bevel highlights & tie-rod dots
+  ctx.strokeStyle = 'rgba(218, 228, 240, 0.22)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(0, size * 0.5 + 2);
+  ctx.lineTo(size, size * 0.5 + 2);
+  ctx.moveTo(size * 0.5 + 2, 0);
+  ctx.lineTo(size * 0.5 + 2, size);
+  ctx.stroke();
+
+  ctx.fillStyle = 'rgba(24, 32, 46, 0.55)';
+  for (const [tx, ty] of [
+    [24, 24], [104, 24], [152, 24], [232, 24],
+    [24, 152], [104, 152], [152, 152], [232, 152],
+  ]) {
+    ctx.beginPath();
+    ctx.arc(tx, ty, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Stylized Borderlands corner ink cross-hatching
+  ctx.strokeStyle = 'rgba(18, 24, 34, 0.34)';
+  ctx.lineWidth = 1.1;
+  for (let i = 0; i < 9; i++) {
+    const o = i * 5;
+    ctx.beginPath();
+    ctx.moveTo(2 + o, 4);
+    ctx.lineTo(2, 4 + o);
+    ctx.moveTo(size - 2 - o, size - 4);
+    ctx.lineTo(size - 2, size - 4 - o);
+    ctx.stroke();
+  }
+
+  // Bottom moisture grime band for grounded wall silhouette
+  const grime = ctx.createLinearGradient(0, size * 0.72, 0, size);
+  grime.addColorStop(0, 'rgba(20, 28, 36, 0)');
+  grime.addColorStop(1, 'rgba(20, 28, 36, 0.44)');
+  ctx.fillStyle = grime;
+  ctx.fillRect(0, size * 0.72, size, size * 0.28);
 
   for (let i = 0; i < 16; i++) {
     const dx = rng() * size;
@@ -753,3 +793,164 @@ export function createBlueprintGridTexture(): THREE.CanvasTexture {
   cachedBlueprintGrid = configureTiling(new THREE.CanvasTexture(canvas), true);
   return cachedBlueprintGrid;
 }
+
+let cachedCelFlame: THREE.CanvasTexture | null = null;
+let cachedInkSmoke: THREE.CanvasTexture | null = null;
+let cachedStencilMark: THREE.CanvasTexture | null = null;
+
+/**
+ * Stylized graphic-novel 3-tone cel flame tongue with crisp dark ink outline.
+ * Replaces flat orange pyramid cones with bold Borderlands-style animated fire planes!
+ */
+export function createCelFlameTexture(): THREE.CanvasTexture {
+  if (cachedCelFlame) return cachedCelFlame;
+  const [canvas, ctx] = makeCanvas(128, 192);
+  ctx.clearRect(0, 0, 128, 192);
+
+  // Outer inked flame silhouette
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(64, 184);
+  ctx.bezierCurveTo(18, 178, 8, 118, 30, 82);
+  ctx.quadraticCurveTo(44, 62, 42, 38);
+  ctx.quadraticCurveTo(64, 60, 74, 10);
+  ctx.quadraticCurveTo(106, 56, 98, 92);
+  ctx.bezierCurveTo(122, 122, 108, 180, 64, 184);
+  ctx.closePath();
+  ctx.fillStyle = '#ea580c';
+  ctx.fill();
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = '#180d0b';
+  ctx.stroke();
+
+  // Mid golden comic tongue
+  ctx.beginPath();
+  ctx.moveTo(64, 176);
+  ctx.bezierCurveTo(32, 170, 26, 126, 46, 94);
+  ctx.quadraticCurveTo(62, 70, 68, 42);
+  ctx.quadraticCurveTo(86, 78, 86, 104);
+  ctx.bezierCurveTo(102, 128, 92, 172, 64, 176);
+  ctx.closePath();
+  ctx.fillStyle = '#facc15';
+  ctx.fill();
+
+  // White-hot cel core
+  ctx.beginPath();
+  ctx.moveTo(64, 168);
+  ctx.bezierCurveTo(46, 164, 44, 134, 58, 114);
+  ctx.quadraticCurveTo(66, 98, 70, 84);
+  ctx.quadraticCurveTo(80, 114, 78, 136);
+  ctx.bezierCurveTo(82, 152, 76, 166, 64, 168);
+  ctx.closePath();
+  ctx.fillStyle = '#fef9c3';
+  ctx.fill();
+
+  // Bold comic ink speed streaks inside the fire
+  ctx.strokeStyle = 'rgba(24, 13, 11, 0.55)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(36, 132);
+  ctx.quadraticCurveTo(34, 106, 46, 86);
+  ctx.moveTo(92, 134);
+  ctx.quadraticCurveTo(96, 110, 84, 92);
+  ctx.stroke();
+  ctx.restore();
+
+  cachedCelFlame = new THREE.CanvasTexture(canvas);
+  cachedCelFlame.colorSpace = THREE.SRGBColorSpace;
+  cachedCelFlame.needsUpdate = true;
+  return cachedCelFlame;
+}
+
+/**
+ * Graphic-novel billowy ink-rimmed smoke puff texture.
+ */
+export function createInkSmokeTexture(): THREE.CanvasTexture {
+  if (cachedInkSmoke) return cachedInkSmoke;
+  const [canvas, ctx] = makeCanvas(128, 128);
+  ctx.clearRect(0, 0, 128, 128);
+
+  const puffs: Array<[number, number, number]> = [
+    [64, 68, 34],
+    [40, 74, 24],
+    [88, 72, 26],
+    [52, 46, 26],
+    [76, 48, 22],
+  ];
+  ctx.fillStyle = '#0d1117';
+  for (const [x, y, r] of puffs) {
+    ctx.beginPath();
+    ctx.arc(x, y, r + 4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.fillStyle = '#334155';
+  for (const [x, y, r] of puffs) {
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.fillStyle = '#475569';
+  for (const [x, y, r] of puffs) {
+    ctx.beginPath();
+    ctx.arc(x - 4, y - 5, r * 0.62, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  cachedInkSmoke = new THREE.CanvasTexture(canvas);
+  cachedInkSmoke.colorSpace = THREE.SRGBColorSpace;
+  cachedInkSmoke.needsUpdate = true;
+  return cachedInkSmoke;
+}
+
+/**
+ * Military bay stencil + yellow/black hazard chevron sign decal texture.
+ */
+export function createStencilOverlayTexture(): THREE.CanvasTexture {
+  if (cachedStencilMark) return cachedStencilMark;
+  const [canvas, ctx] = makeCanvas(256, 128);
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(0, 0, 256, 128);
+
+  // Bold industrial hazard chevron strip
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 92, 256, 36);
+  ctx.clip();
+  ctx.fillStyle = '#f59e0b';
+  ctx.fillRect(0, 92, 256, 36);
+  ctx.fillStyle = '#0f172a';
+  for (let x = -40; x < 300; x += 36) {
+    ctx.beginPath();
+    ctx.moveTo(x, 92);
+    ctx.lineTo(x + 18, 92);
+    ctx.lineTo(x - 4, 128);
+    ctx.lineTo(x - 22, 128);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+
+  ctx.strokeStyle = '#0b1120';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(3, 3, 250, 122);
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = 'bold 42px monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('SEC-02', 128, 48);
+
+  // Comic ink cross-hatching corner marks
+  ctx.strokeStyle = 'rgba(11, 17, 32, 0.45)';
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 6; i++) {
+    ctx.beginPath();
+    ctx.moveTo(10 + i * 8, 10);
+    ctx.lineTo(4 + i * 8, 28);
+    ctx.stroke();
+  }
+
+  cachedStencilMark = configureTiling(new THREE.CanvasTexture(canvas), true);
+  return cachedStencilMark;
+}
+

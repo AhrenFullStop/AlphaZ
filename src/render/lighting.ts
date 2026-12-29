@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import type { BiomeTheme, GraphicsQuality } from '../types';
+import type { BiomeTheme, GraphicsQuality, WeatherTimeId } from '../types';
+import { WEATHER_PRESETS } from '../data/weather';
 import { sound } from './audio';
 import { NightSkyDome } from './skyDome';
 
@@ -430,6 +431,34 @@ export class DynamicLightingRig {
     this.warmBounceLight.intensity = p.bounceInt;
     this.rainMaterial.color.setHex(p.rainColor);
     this.rainMaterial.opacity = p.rainOpacity;
+  }
+
+  /** Applies one of the 4 dynamic time-of-day / weather moods without adding lights (programsDelta === 0). */
+  public applyWeatherPreset(weatherId: WeatherTimeId): void {
+    const preset = WEATHER_PRESETS[weatherId] ?? WEATHER_PRESETS.blackout_night;
+    if (this.scene.background instanceof THREE.Color) {
+      this.scene.background.setHex(preset.fogColor);
+    } else {
+      this.scene.background = new THREE.Color(preset.fogColor);
+    }
+    if (this.scene.fog instanceof THREE.FogExp2) {
+      this.scene.fog.color.setHex(preset.fogColor);
+      this.scene.fog.density = preset.fogDensity;
+    } else {
+      this.scene.fog = new THREE.FogExp2(preset.fogColor, preset.fogDensity);
+    }
+    this.skyDome.applyWeatherPreset(preset);
+    this.hemiLight.color.setHex(preset.hemiSky);
+    this.hemiLight.groundColor.setHex(preset.hemiGround);
+    this.hemiLight.intensity = preset.hemiInt;
+    this.hemiLight.userData.baseIntensity = preset.hemiInt;
+    this.moonLight.color.setHex(preset.moonColor);
+    this.moonLight.intensity = preset.moonInt;
+    this.moonLight.position.set(preset.moonDir[0] * 55, Math.max(18, preset.moonDir[1] * 60), preset.moonDir[2] * 55);
+    this.warmBounceLight.color.setHex(preset.bounceColor);
+    this.warmBounceLight.intensity = preset.bounceInt;
+    this.rainMaterial.color.setHex(preset.rainColor);
+    this.rainMaterial.opacity = preset.rainOpacity;
   }
 
   /** Dims ambient hemisphere fill when a compound generator is cut during a raid. */

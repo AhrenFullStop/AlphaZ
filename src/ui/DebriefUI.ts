@@ -10,6 +10,9 @@ const WEAPON_META: Record<WeaponId, { label: string; icon: 'bite' | 'pistol' | '
   none: { label: 'UNARMED', icon: 'bite' },
   pistol: { label: 'PISTOL', icon: 'pistol' },
   shotgun: { label: 'SHOTGUN', icon: 'shotgun' },
+  syringe: { label: 'SYRINGE', icon: 'pistol' },
+  crossbow: { label: 'CROSSBOW', icon: 'pistol' },
+  flare: { label: 'FLARE GUN', icon: 'shotgun' },
 };
 
 function esc(text: string): string {
@@ -76,10 +79,40 @@ export class DebriefUI {
         : '';
 
     const heroUnlockHtml = summary.unlockedHeroClass
-      ? `<div class="az-tag" style="padding:6px 10px;border-color:var(--az-cyan);color:var(--az-cyan);background:rgba(12,74,110,0.42);gap:7px;">
-          ${classIcon(summary.unlockedHeroClass, 16)}
-          <span>HERO JOINED PACK: ${esc(summary.unlockedHeroClass.toUpperCase())}</span>
+      ? `<div class="az-tag" style="padding:3px 7px;font-size:9.5px;border-color:var(--az-cyan);color:var(--az-cyan);background:rgba(12,74,110,0.42);gap:5px;">
+          ${classIcon(summary.unlockedHeroClass, 13)}
+          <span>HERO: ${esc(summary.unlockedHeroClass.toUpperCase())}</span>
         </div>`
+      : '';
+
+    const traitHtml = summary.capturedTrait
+      ? `<div class="az-tag" style="padding:3px 7px;font-size:9.5px;border-color:#facc15;color:#fde047;background:rgba(113,63,18,0.42);gap:5px;">
+          ${iconSvg('auto', 11)}
+          <span>TRAIT: ${esc(summary.capturedTrait.replace(/_/g, ' ').toUpperCase())}</span>
+        </div>`
+      : '';
+
+    const logHtml = summary.discoveredLogTitle
+      ? `<div class="az-tag" style="padding:3px 7px;font-size:9.5px;border-color:var(--az-cyan);color:#bae6fd;background:rgba(12,74,110,0.38);gap:5px;">
+          ${iconSvg('radio', 11)}
+          <span>LOG: ${esc(summary.discoveredLogTitle)}</span>
+        </div>`
+      : '';
+
+    const md = summary.masteryDelta;
+    const masteryStripHtml = md
+      ? `<div class="az-debrief-mastery az-mono">
+          <span>PREDATOR <b>+${md.predator} XP</b></span>
+          <span>MARKSMAN <b>+${md.marksman} XP</b></span>
+          <span>PACK ALPHA <b>+${md.packAlpha} XP</b></span>
+          ${summary.baseJobSupplies || summary.baseJobMutagen ? `<span style="color:#4ade80;">BASE +${summary.baseJobSupplies ?? 0}/+${summary.baseJobMutagen ?? 0}</span>` : ''}
+          ${summary.factionAlignment && summary.factionAlignment !== 'neutral' ? `<span style="color:#f59e0b;">${summary.factionAlignment === 'elena_alliance' ? 'ELENA ALLIANCE' : 'APEX DOMINION'}</span>` : ''}
+        </div>`
+      : '';
+
+    const unlockChips = [heroUnlockHtml, traitHtml, logHtml, featureUnlockHtml, weaponUnlockHtml].filter(Boolean);
+    const unlockRowHtml = unlockChips.length
+      ? `<div style="display:flex;flex-wrap:wrap;gap:5px;align-items:center;">${unlockChips.join('')}</div>`
       : '';
 
     const bioFeed = summary.bioFeedGained ?? 0;
@@ -107,7 +140,7 @@ export class DebriefUI {
               ${summary.soloRun ? `<span style="color:var(--az-cyan);display:inline-flex;align-items:center;gap:3px;">${iconSvg('solo', 12)} SOLO</span>` : ''}
               ${summary.alarmTriggered ? `<span style="color:var(--az-crimson);display:inline-flex;align-items:center;gap:3px;">${iconSvg('alarm', 12)}</span>` : ''}
             </div>
-            <h2 style="margin:3px 0 0;font-size:18px;font-weight:900;letter-spacing:0.04em;">${esc(summary.levelName)}</h2>
+            <h2 style="margin:2px 0 0;font-size:16px;font-weight:900;letter-spacing:0.04em;">${esc(summary.levelName)}</h2>
           </div>
           <div class="az-grade-stamp az-${summary.grade}" aria-label="Grade ${summary.grade}">
             ${summary.grade}
@@ -116,9 +149,8 @@ export class DebriefUI {
 
         <div class="az-debrief-body">
           ${badgesHtml}
-          ${heroUnlockHtml}
-          ${featureUnlockHtml}
-          ${weaponUnlockHtml}
+          ${unlockRowHtml}
+          ${masteryStripHtml}
 
           <!-- Minimal Icon Telemetry Grid -->
           <div class="az-stat-grid">

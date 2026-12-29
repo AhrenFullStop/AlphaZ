@@ -2394,3 +2394,320 @@
   background: rgba(250, 204, 21, 0.22);
   box-shadow: 0 0 16px rgba(250, 204, 21, 0.55);
 }
+
+/* ==========================================================================
+   ALPHA Z 11.0 — AAA Combat Overlays, Reflex, Title Cards, Hub & Story Polish
+   ========================================================================== */
+
+.az-scroll-y {
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  scrollbar-width: thin;
+}
+
+.az-wx-dial {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 3px;
+}
+.az-wx-btn {
+  padding: 3px 2px;
+  border-radius: 4px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(15, 23, 42, 0.72);
+  color: #cbd5e1;
+  font-size: 8.5px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  cursor: pointer;
+}
+.az-wx-btn.az-on {
+  border-color: var(--wx, #f59e0b);
+  color: var(--wx, #fde68a);
+  background: rgba(15, 23, 42, 0.95);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--wx, #f59e0b) 35%, transparent);
+}
+
+.az-mod-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+.az-mod-chip {
+  padding: 2px 5px;
+  border-radius: 4px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 23, 42, 0.65);
+  color: #94a3b8;
+  font-size: 8px;
+  font-weight: 900;
+  cursor: pointer;
+}
+.az-mod-chip.az-on {
+  border-color: #ef4444;
+  color: #fecaca;
+  background: rgba(127, 29, 29, 0.55);
+}
+
+.az-event-pulse {
+  animation: az-alert-pulse 1.2s ease-in-out infinite;
+}
+
+.az-gene-lbl {
+  font-size: 8.5px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  color: #94a3b8;
+  margin-top: 5px;
+}
+.az-gene-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  margin-top: 2px;
+}
+.az-gene-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 4px 6px;
+  border-radius: 6px;
+  border: 1.5px solid rgba(148, 163, 184, 0.25);
+  background: rgba(15, 23, 42, 0.78);
+  color: #e2e8f0;
+  cursor: pointer;
+  font-size: 9px;
+}
+.az-gene-chip.az-on {
+  border-color: var(--gc, #4ade80);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--gc, #4ade80) 35%, transparent);
+}
+.az-gene-chip span {
+  font-size: 8px;
+  font-weight: 800;
+  color: var(--gc, #94a3b8);
+}
+.az-gene-empty {
+  grid-column: 1 / -1;
+  font-size: 9px;
+  color: #94a3b8;
+  padding: 3px 0;
+}
+
+.az-bench-subtabs {
+  display: flex;
+  gap: 4px;
+  padding: 4px 8px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+}
+.az-bench-stab {
+  flex: 1;
+  min-height: 24px;
+  border-radius: 5px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(15, 23, 42, 0.65);
+  color: #94a3b8;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+}
+.az-bench-stab.az-on {
+  border-color: #f59e0b;
+  color: #fde68a;
+  background: rgba(120, 53, 15, 0.45);
+}
+
+.az-mastery-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 5px 8px;
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
+}
+.az-mast-row {
+  display: grid;
+  grid-template-columns: 64px 1fr 26px;
+  align-items: center;
+  gap: 5px;
+  font-size: 8.5px;
+  font-weight: 900;
+  color: #cbd5e1;
+}
+.az-mast-bar {
+  height: 5px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+.az-mast-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+}
+
+.az-debrief-mastery {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  font-size: 9.5px;
+  color: #cbd5e1;
+}
+
+.az-story-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+.az-story-choice-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  border: 2px solid var(--sc, #f59e0b);
+  background: rgba(12, 18, 30, 0.92);
+  color: #f8fafc;
+  cursor: pointer;
+  text-align: left;
+  font-size: 11px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55);
+}
+.az-story-choice-btn b {
+  font-weight: 900;
+  letter-spacing: 0.04em;
+}
+.az-story-choice-btn span {
+  font-size: 9px;
+  color: var(--sc, #fde68a);
+  font-weight: 800;
+}
+
+.az-reflex-pill {
+  position: fixed;
+  top: 10px;
+  right: 16%;
+  z-index: 22;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(56, 189, 248, 0.55);
+  background: rgba(6, 14, 24, 0.82);
+  color: #bae6fd;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.az-reflex-pill.az-on {
+  border-color: #4ade80;
+  color: #bbf7d0;
+  box-shadow: 0 0 16px rgba(74, 222, 128, 0.6);
+}
+.az-reflex-bar {
+  width: 36px;
+  height: 5px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+}
+.az-reflex-bar div {
+  height: 100%;
+  background: linear-gradient(90deg, #38bdf8, #4ade80);
+}
+
+.az-reflex-vignette {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 16;
+  opacity: 0;
+  box-shadow: inset 0 0 90px rgba(34, 197, 94, 0.52), inset 0 0 180px rgba(14, 165, 233, 0.28);
+  transition: opacity 0.16s ease;
+}
+.az-reflex-vignette.az-active {
+  opacity: 1;
+}
+
+.az-reflex-wp-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 19;
+  overflow: hidden;
+}
+.az-reflex-wp {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  padding: 2px 6px;
+  border-radius: 4px;
+  border: 1.5px solid #4ade80;
+  background: rgba(4, 18, 12, 0.88);
+  color: #86efac;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  box-shadow: 0 0 12px rgba(74, 222, 128, 0.48);
+}
+
+.az-boss-card {
+  position: fixed;
+  left: 50%;
+  top: 22%;
+  transform: translateX(-50%) skewX(-8deg);
+  z-index: 26;
+  padding: 8px 22px;
+  border: 3px solid var(--bc, #facc15);
+  background: rgba(10, 12, 18, 0.92);
+  box-shadow: 6px 6px 0 var(--bc, #facc15), 0 12px 30px rgba(0, 0, 0, 0.72);
+  pointer-events: none;
+  text-align: center;
+}
+.az-boss-card strong {
+  display: block;
+  font-size: 18px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  color: #fff;
+  text-transform: uppercase;
+}
+.az-boss-card span {
+  display: block;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.16em;
+  color: var(--bc, #facc15);
+}
+
+.az-comic-burst {
+  position: fixed;
+  transform: translate(-50%, -50%) rotate(-7deg);
+  z-index: 28;
+  font-size: 20px;
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: 0.04em;
+  color: var(--cc, #facc15);
+  -webkit-text-stroke: 1.5px #090d16;
+  text-shadow: 3px 3px 0 #090d16;
+  pointer-events: none;
+}
+
+.az-m-comp.az-od-ready {
+  box-shadow: 0 0 0 3px rgba(250, 204, 21, 0.85), 0 0 18px rgba(250, 204, 21, 0.7) !important;
+}
+.az-bp-target-dot span {
+  bottom: 20px !important;
+}
+

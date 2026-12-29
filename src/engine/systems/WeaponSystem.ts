@@ -2,7 +2,7 @@
 // Respects full vertical camera pitch (watchtowers & rooftops), prioritizes head aim,
 // and cleanly evaluates Riot Heavy frontal shield deflection.
 
-import { WEAPONS, type FirearmId } from '../../data/weapons';
+import { WEAPONS, type FirearmId, type WeaponSpec } from '../../data/weapons';
 
 export interface Vec3Like {
   x: number;
@@ -74,6 +74,7 @@ export function evaluateRiotShieldBlock(
 
 export interface CrosshairTargetParams {
   weaponId: FirearmId;
+  specOverride?: WeaponSpec;
   isAiming: boolean;
   eyePos: Vec3Like;
   forwardDir: Vec3Like;
@@ -115,7 +116,7 @@ function measurePointToRay(
  * - Zero 48° sideways snapping!
  */
 export function findBestCrosshairTarget(params: CrosshairTargetParams): ShootTarget | null {
-  const spec = WEAPONS[params.weaponId];
+  const spec = params.specOverride ?? WEAPONS[params.weaponId];
   const { eyePos, isAiming } = params;
 
   const dLen = Math.hypot(params.forwardDir.x, params.forwardDir.y, params.forwardDir.z);

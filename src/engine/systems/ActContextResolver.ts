@@ -15,6 +15,7 @@ export interface ActContextInput {
   plantedC4Count: number;
   hasBiteLock: boolean;
   biteIsStealth: boolean;
+  chainTakedownReady?: boolean;
   interactKind: InteractKind | null;
   interactLabel: string;
 }
@@ -44,8 +45,27 @@ function labelForInteract(kind: InteractKind): string {
       return 'CLIMB';
     case 'revive_partner':
       return 'REVIVE';
+    case 'intel_log':
+      return 'READ INTEL';
+    case 'team_up':
+      return 'TEAM-UP';
     default:
       return 'SABOTAGE';
+  }
+}
+
+function labelForWeapon(w: WeaponId): string {
+  switch (w) {
+    case 'shotgun':
+      return 'SHOTGUN';
+    case 'syringe':
+      return 'DART';
+    case 'crossbow':
+      return 'BOLT';
+    case 'flare':
+      return 'FLARE';
+    default:
+      return 'SHOOT';
   }
 }
 
@@ -71,6 +91,11 @@ export function resolveActContext(input: ActContextInput): ActContextResult {
     return { label: 'EXTRACT', kind: 'extract' };
   }
 
+  // 2b. Chain Takedown window after Death-From-Above or silent ambush!
+  if (input.chainTakedownReady && input.biteUnlocked) {
+    return { label: 'CHAIN!', kind: 'stealth_bite' };
+  }
+
   // 3. Armed hip-fire priority: silent backstab > C4 detonate > close objective interact > binoculars lure > SHOOT (or NO AMMO)
   if (armed) {
     if (input.hasBiteLock && input.biteIsStealth && input.biteUnlocked) {
@@ -86,7 +111,7 @@ export function resolveActContext(input: ActContextInput): ActContextResult {
       return { label: 'THROW LURE', kind: 'lure' };
     }
     if (input.ammo > 0) {
-      return { label: input.equippedWeapon === 'shotgun' ? 'SHOTGUN' : 'SHOOT', kind: 'shoot' };
+      return { label: labelForWeapon(input.equippedWeapon), kind: 'shoot' };
     }
     return { label: 'NO AMMO', kind: 'shoot' };
   }

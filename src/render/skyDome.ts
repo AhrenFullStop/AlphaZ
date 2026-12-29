@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { WeatherPreset } from '../data/weather';
 
 const SKY_VERT = /* glsl */ `
   varying vec3 vDir;
@@ -9,18 +10,21 @@ const SKY_VERT = /* glsl */ `
   }
 `;
 
-// Inspired by ethanplusai/zombies/src/render/sky.js:
-// Drifting moonlit cloud deck, silver moon disc + halo, warm sodium town horizon glow,
-// and occasional distant sheet-lightning pulse across the valley.
+// Multi-mood atmospheric comic skybox supporting Golden Hour Dusk, Amber Dawn Fog,
+// Neon Rainstorm, and Blackout Midnight using one single zero-recompile shader!
 const SKY_FRAG = /* glsl */ `
   uniform vec3 uMoonDir;
   uniform vec3 uMoonColor;
+  uniform vec3 uZenith;
+  uniform vec3 uMidSky;
   uniform vec3 uHorizon;
   uniform vec3 uGlowDir;
   uniform vec3 uFlashDir;
   uniform float uFlash;
   uniform float uTime;
   uniform float uCoverage;
+  uniform float uStarStrength;
+  uniform float uSunSize;
   varying vec3 vDir;
 
   float hash21(vec2 p) {
@@ -79,51 +83,50 @@ const SKY_FRAG = /* glsl */ `
     float shade = smoothstep(-0.06, 0.16, fbmLow((uv + toMoon * 0.22) * 0.85 + wind) - big);
 
     float cosM = max(dot(d, uMoonDir), 0.0);
-    float halo = pow(cosM, 140.0) * 1.45 + pow(cosM, 20.0) * 0.42 + pow(cosM, 5.0) * 0.10;
+    float discEdge = mix(0.9990, 0.9945, clamp(uSunSize * 0.5, 0.0, 1.0));
+    float halo = pow(cosM, 90.0 / max(0.5, uSunSize)) * 1.4 + pow(cosM, 14.0) * 0.42 + pow(cosM, 4.0) * 0.14;
 
-    // Vivid moonlit slate-indigo night sky behind clouds
-    vec3 sky = mix(vec3(0.06, 0.10, 0.17), vec3(0.02, 0.04, 0.085), pow(h, 0.48));
-    sky += uMoonColor * (pow(cosM, 280.0) * 0.65 + pow(cosM, 10.0) * 0.045);
-    sky += uMoonColor * 1.9 * smoothstep(0.9988, 0.99945, cosM);
+    // 3-band Firewatch-style gradient sky (vivid dusk/fog/rain/night contrast!)
+    vec3 lowMix = mix(uHorizon, uMidSky, smoothstep(0.0, 0.28, h));
+    vec3 sky = mix(lowMix, uZenith, smoothstep(0.22, 0.72, h));
+    sky += uMoonColor * (pow(cosM, 180.0 / max(0.5, uSunSize)) * 0.68 + pow(cosM, 8.0) * 0.08);
+    sky += uMoonColor * 1.85 * smoothstep(discEdge - 0.0012, discEdge + 0.0005, cosM);
 
-    // Subtle crisp stars in cloud gaps
-    if (h > 0.08) {
+    // Crisp stars only in darker sky moods
+    if (h > 0.08 && uStarStrength > 0.01) {
       vec2 sg = floor(d.xz / (h + 0.12) * 110.0);
       float st = hash21(sg);
-      if (st > 0.9945) {
-        sky += vec3(0.75, 0.84, 1.0) * (1.0 - alpha) * smoothstep(0.08, 0.35, h) * 0.42;
+      if (st > 0.9942) {
+        sky += vec3(0.82, 0.90, 1.0) * uStarStrength * (1.0 - alpha) * smoothstep(0.08, 0.35, h) * 0.52;
       }
     }
 
-    float through = exp(-cover * cover * 3.8);
-    vec3 cloud = uMoonColor * (halo * through * 1.15 + 0.095 * (1.0 - 0.58 * shade) + 0.04 * through);
+    // Stylized banded clouds echoing graphic-novel skies
+    float bandCloud = floor((1.0 - 0.55 * shade) * 3.0 + 0.2) / 3.0;
+    float through = exp(-cover * cover * 3.4);
+    vec3 cloudBase = mix(uMidSky * 1.05, uHorizon * 1.05, 0.42);
+    vec3 cloud = mix(cloudBase * 0.65, cloudBase * 1.18, bandCloud) + uMoonColor * (halo * through * 0.72 + 0.08 * through);
 
-    // Distant warm sodium glow from valley towns on cloud undersides
-    vec3 sodium = vec3(1.0, 0.49, 0.16);
+    vec3 glowTint = mix(vec3(1.0, 0.52, 0.20), uHorizon, 0.45);
     float town = 0.5 + 0.5 * pow(max(dot(normalize(d.xz + 1e-5), normalize(uGlowDir.xz)), 0.0), 2.0);
-    cloud += sodium * 0.14 * exp(-h * 4.2) * town * (0.45 + 0.55 * cover);
+    cloud += glowTint * 0.16 * exp(-h * 3.8) * town * (0.45 + 0.55 * cover);
 
     // Distant sheet lightning cell
     float cell = smoothstep(0.32, 0.72, fbmLow(uv * 0.7 + 31.7));
     float lobe = max(dot(d, uFlashDir), 0.0);
     lobe = pow(lobe, 4.0) * (0.35 + 0.65 * lobe * lobe);
-    vec3 bolt = vec3(0.72, 0.85, 1.0) * uFlash * (0.04 + 1.15 * lobe * (0.25 + 0.75 * cell));
+    vec3 bolt = vec3(0.75, 0.88, 1.0) * uFlash * (0.04 + 1.15 * lobe * (0.25 + 0.75 * cell));
     cloud += bolt * (0.35 + 0.65 * exp(-cover * cover * 1.7));
     sky += bolt * 0.12;
 
-    vec3 col = mix(sky, cloud, alpha);
-    vec3 horizon = uHorizon + bolt * 0.22;
-    col = mix(col, horizon, exp(-h * 11.0));
-    col = mix(col, horizon * 0.45, smoothstep(0.0, -0.14, d.y));
+    vec3 col = mix(sky, cloud, alpha * 0.86);
+    vec3 horizon = uHorizon + bolt * 0.18;
+    col = mix(col, horizon, exp(-h * 8.5));
+    col = mix(col, horizon * 0.48, smoothstep(0.0, -0.14, d.y));
     gl_FragColor = vec4(max(col, 0.0), 1.0);
   }
 `;
 
-/**
- * Procedural atmospheric night skybox always rendered on the far plane.
- * Features drifting moonlit clouds, moon disc + halo, valley sodium horizon glow,
- * and occasional distant sheet-lightning pulses.
- */
 export class NightSkyDome {
   public readonly mesh: THREE.Mesh;
   private readonly mat: THREE.ShaderMaterial;
@@ -146,12 +149,16 @@ export class NightSkyDome {
       uniforms: {
         uMoonDir: { value: new THREE.Vector3(-0.46, 0.56, -0.68).normalize() },
         uMoonColor: { value: new THREE.Color(0x9bc0f7) },
-        uHorizon: { value: new THREE.Color(0x162438) },
+        uZenith: { value: new THREE.Color(0x060b18) },
+        uMidSky: { value: new THREE.Color(0x101c33) },
+        uHorizon: { value: new THREE.Color(0x1b304d) },
         uGlowDir: { value: new THREE.Vector3(0.55, 0.08, -0.82).normalize() },
         uFlashDir: { value: new THREE.Vector3(0.4, 0.35, -0.85).normalize() },
         uFlash: { value: 0 },
         uTime: { value: 0 },
         uCoverage: { value: 0.54 },
+        uStarStrength: { value: 0.85 },
+        uSunSize: { value: 1.0 },
       },
     });
     this.mesh = new THREE.Mesh(this.geo, this.mat);
@@ -171,6 +178,17 @@ export class NightSkyDome {
     this.mat.uniforms.uCoverage.value = coverage;
   }
 
+  public applyWeatherPreset(preset: WeatherPreset): void {
+    this.mat.uniforms.uZenith.value.setHex(preset.skyZenith);
+    this.mat.uniforms.uMidSky.value.setHex(preset.skyMid);
+    this.mat.uniforms.uHorizon.value.setHex(preset.skyHorizon);
+    this.mat.uniforms.uMoonColor.value.setHex(preset.moonColor);
+    this.mat.uniforms.uMoonDir.value.set(preset.moonDir[0], preset.moonDir[1], preset.moonDir[2]).normalize();
+    this.mat.uniforms.uCoverage.value = preset.cloudCoverage;
+    this.mat.uniforms.uStarStrength.value = preset.starStrength;
+    this.mat.uniforms.uSunSize.value = preset.sunSize;
+  }
+
   public consumeFlashTrigger(): boolean {
     if (!this.flashTriggered) return false;
     this.flashTriggered = false;
@@ -183,7 +201,7 @@ export class NightSkyDome {
 
     this.nextFlashTimer -= dt;
     if (this.nextFlashTimer <= 0) {
-      this.flash = 0.55 + Math.random() * 0.45;
+      this.flash = 0.45 + Math.random() * 0.4;
       this.flashTriggered = true;
       this.nextFlashTimer = 22 + Math.random() * 18;
       const az = (Math.random() - 0.5) * Math.PI * 1.4;

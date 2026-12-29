@@ -206,20 +206,21 @@ export class BlueprintHUD {
     const linesSvg = pins
       .map((p) => {
         const selected = this.selection.zombieClass === p.zombieClass;
-        return `<line x1="${(p.dropScreenX * 100).toFixed(2)}%" y1="${(p.dropScreenY * 100).toFixed(2)}%" x2="${(p.targetScreenX * 100).toFixed(2)}%" y2="${(p.targetScreenY * 100).toFixed(2)}%" stroke="${p.color}" stroke-width="${selected ? 3 : 2}" stroke-dasharray="6 4" stroke-opacity="${selected ? 0.95 : 0.65}" />`;
+        const slotColor = p.slot === 'A' ? '#38bdf8' : '#f59e0b';
+        return `<line x1="${(p.dropScreenX * 100).toFixed(2)}%" y1="${(p.dropScreenY * 100).toFixed(2)}%" x2="${(p.targetScreenX * 100).toFixed(2)}%" y2="${(p.targetScreenY * 100).toFixed(2)}%" stroke="${slotColor}" stroke-width="${selected ? 3 : 2}" stroke-dasharray="6 4" stroke-opacity="${selected ? 0.95 : 0.7}" />`;
       })
       .join('');
 
     const avatarsHtml = pins
       .map((p) => {
         const selected = this.selection.zombieClass === p.zombieClass;
-        const slotColor = p.slot === 'A' ? '#38bdf8' : '#f97316';
+        const slotColor = p.slot === 'A' ? '#38bdf8' : '#f59e0b';
         return `
           <button
             type="button"
             class="az-bp-avatar ${selected ? 'az-selected' : ''}"
             data-bp-avatar="${p.zombieClass}"
-            style="left:${(p.dropScreenX * 100).toFixed(2)}%;top:${(p.dropScreenY * 100).toFixed(2)}%;--av-c:${p.color};--slot-c:${slotColor};"
+            style="left:${(p.dropScreenX * 100).toFixed(2)}%;top:${(p.dropScreenY * 100).toFixed(2)}%;--av-c:${slotColor};--slot-c:${slotColor};"
             title="Select ${esc(p.callsign)} (Slot ${p.slot})"
           >
             <span class="az-bp-av-slot">${p.slot}</span>
@@ -228,9 +229,9 @@ export class BlueprintHUD {
           </button>
           <div
             class="az-bp-target-dot ${selected ? 'az-selected' : ''}"
-            style="left:${(p.targetScreenX * 100).toFixed(2)}%;top:${(p.targetScreenY * 100).toFixed(2)}%;--av-c:${p.color};"
+            style="left:${(p.targetScreenX * 100).toFixed(2)}%;top:${(p.targetScreenY * 100).toFixed(2)}%;--av-c:${slotColor};"
           >
-            <span>${esc((p.targetLabel ?? 'TARGET').slice(0, 12))}</span>
+            <span>${esc(p.targetLabel ?? 'TARGET')}</span>
           </div>
         `;
       })
@@ -358,7 +359,7 @@ export class BlueprintHUD {
             <span class="az-bp-hc-ico" style="color:${color};">${classIcon(ord.zombieClass, 17)}</span>
             <div class="az-bp-hc-meta">
               <strong>${esc(CLASS_NAME[ord.zombieClass])}</strong>
-              <span>→ ${esc((ord.targetLabel ?? 'TAP OBJECTIVE').slice(0, 14))}</span>
+              <span>→ ${esc(ord.targetLabel ?? 'TAP OBJECTIVE')}</span>
             </div>
             <div class="az-bp-slot-toggle">
               <button type="button" class="az-bp-slot-btn ${slot === 'A' ? 'az-on-a' : ''}" data-slot-order="${esc(ord.id)}" data-slot-val="A">A</button>

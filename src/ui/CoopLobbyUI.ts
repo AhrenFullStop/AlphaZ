@@ -70,7 +70,12 @@ export class CoopLobbyUI {
     if (!unlocked.includes(this.draftHero)) {
       this.draftHero = unlocked[0] ?? 'normie';
     }
-    if (!this.levels.some((l) => l.id === this.draftLevelId)) {
+    if (
+      save.worldMapNodeId &&
+      this.levels.some((l) => l.id === save.worldMapNodeId)
+    ) {
+      this.draftLevelId = save.worldMapNodeId;
+    } else if (!this.levels.some((l) => l.id === this.draftLevelId)) {
       this.draftLevelId = this.levels[0]?.id ?? 'r1_s1_oakridge';
     }
     this.visible = true;

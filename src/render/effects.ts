@@ -463,7 +463,9 @@ export class EffectsManager {
         omt * omt * from.y + 2 * omt * t * midY + t * t * to.y,
         omt * omt * from.z + 2 * omt * t * midZ + t * t * to.z
       );
-      b.scale.setScalar((isTargetLocked ? 0.22 : 0.14) * (0.65 + 0.55 * Math.sin(t * Math.PI)));
+      // Taper beads near Cole's pointing hand so perspective never balloons the closest orb!
+      const nearTaper = Math.min(1, t / 0.28);
+      b.scale.setScalar((isTargetLocked ? 0.16 : 0.11) * (0.35 + nearTaper * 0.65) * (0.72 + 0.38 * Math.sin(t * Math.PI)));
     }
 
     const pulse = (isTargetLocked ? 1.05 : 0.72) + Math.sin(timeSec * (isTargetLocked ? 10 : 5)) * 0.14;

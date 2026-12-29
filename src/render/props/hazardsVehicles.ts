@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import type { ObstacleDef } from '../../types';
-import {
-} from '../textures';
+import { createCelFlameTexture, createInkSmokeTexture } from '../textures';
 import { addStylizedOutline, makeToonMat, type ObstacleMeshHandle } from './shared';
 
 export function buildHazardObstacle(def: ObstacleDef, group: THREE.Group, handle: ObstacleMeshHandle): boolean {
@@ -77,23 +76,63 @@ export function buildHazardObstacle(def: ObstacleDef, group: THREE.Group, handle
       if (!isAlongZ) rig.rotation.y = Math.PI / 2;
       group.add(rig);
 
-      const chassis = new THREE.Mesh(new THREE.BoxGeometry(wid * 0.94, h * 0.46, len * 0.96), bodyMat);
-      chassis.position.y = h * 0.36;
-      addStylizedOutline(chassis, 0.02, 0x0d1524);
-      const cabin = new THREE.Mesh(new THREE.BoxGeometry(wid * 0.84, h * 0.42, len * 0.46), bodyMat);
-      cabin.position.set(0, h * 0.74, len * 0.06);
-      const windshield = new THREE.Mesh(new THREE.BoxGeometry(wid * 0.86, h * 0.30, len * 0.48), cabinGlass);
-      windshield.position.set(0, h * 0.74, len * 0.06);
+      const chassis = new THREE.Mesh(new THREE.BoxGeometry(wid * 0.94, h * 0.42, len * 0.94), bodyMat);
+      chassis.position.set(0, h * 0.34, -len * 0.02);
+      addStylizedOutline(chassis, 0.022, 0x0d1524);
 
-      const frontBumper = new THREE.Mesh(new THREE.BoxGeometry(wid * 0.98, 0.18, 0.18), bumperMat);
+      // Sloped tactical hood angled toward front bumper
+      const hood = new THREE.Mesh(new THREE.BoxGeometry(wid * 0.90, h * 0.22, len * 0.30), bodyMat);
+      hood.position.set(0, h * 0.50, len * 0.31);
+      hood.rotation.x = 0.14;
+      addStylizedOutline(hood, 0.018, 0x0d1524);
+
+      // Front radiator grille & horizontal slats
+      const grille = new THREE.Mesh(new THREE.BoxGeometry(wid * 0.56, h * 0.18, 0.08), bumperMat);
+      grille.position.set(0, h * 0.38, len * 0.465);
+      const slatGeo = new THREE.BoxGeometry(wid * 0.48, 0.025, 0.04);
+      for (const sy of [-0.045, 0, 0.045]) {
+        const slat = new THREE.Mesh(slatGeo, tireMat);
+        slat.position.set(0, h * 0.38 + sy, len * 0.495);
+        rig.add(slat);
+      }
+
+      // Tapered cab roof & dark panoramic windshield glass
+      const cabin = new THREE.Mesh(new THREE.BoxGeometry(wid * 0.84, h * 0.38, len * 0.44), bodyMat);
+      cabin.position.set(0, h * 0.72, -len * 0.03);
+      addStylizedOutline(cabin, 0.02, 0x0d1524);
+      const roofCap = new THREE.Mesh(new THREE.BoxGeometry(wid * 0.76, 0.08, len * 0.38), bumperMat);
+      roofCap.position.set(0, h * 0.93, -len * 0.03);
+      const windshield = new THREE.Mesh(new THREE.BoxGeometry(wid * 0.86, h * 0.26, len * 0.46), cabinGlass);
+      windshield.position.set(0, h * 0.72, -len * 0.03);
+
+      // Amber / crimson roof tactical lightbar (MeshBasic -> zero PointLights!)
+      const barBase = new THREE.Mesh(new THREE.BoxGeometry(wid * 0.54, 0.06, 0.16), tireMat);
+      barBase.position.set(0, h * 0.99, len * 0.04);
+      const barAmber = new THREE.Mesh(new THREE.BoxGeometry(wid * 0.22, 0.09, 0.14), hazardMat);
+      barAmber.name = '__no_outline__';
+      barAmber.position.set(-wid * 0.14, h * 1.04, len * 0.04);
+      barAmber.userData.hazardBlink = true;
+      const barRed = new THREE.Mesh(new THREE.BoxGeometry(wid * 0.22, 0.09, 0.14), tailLightMat);
+      barRed.name = '__no_outline__';
+      barRed.position.set(wid * 0.14, h * 1.04, len * 0.04);
+      barRed.userData.hazardBlink = true;
+
+      // Side wing mirrors
+      const mirrorGeo = new THREE.BoxGeometry(0.14, 0.10, 0.10);
+      const mirL = new THREE.Mesh(mirrorGeo, tireMat);
+      mirL.position.set(wid * 0.49, h * 0.62, len * 0.14);
+      const mirR = mirL.clone();
+      mirR.position.x = -wid * 0.49;
+
+      const frontBumper = new THREE.Mesh(new THREE.BoxGeometry(wid * 0.98, 0.18, 0.20), bumperMat);
       frontBumper.position.set(0, 0.28, len * 0.48);
       const rearBumper = frontBumper.clone();
       rearBumper.position.z = -len * 0.48;
 
-      const hlL = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.14, 0.06), headLightMat);
-      hlL.position.set(wid * 0.32, h * 0.42, len * 0.49);
+      const hlL = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.12, 0.06), headLightMat);
+      hlL.position.set(wid * 0.34, h * 0.42, len * 0.48);
       const hlR = hlL.clone();
-      hlR.position.x = -wid * 0.32;
+      hlR.position.x = -wid * 0.34;
 
       const tlL = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.12, 0.06), tailLightMat);
       tlL.position.set(wid * 0.32, h * 0.42, -len * 0.49);
@@ -117,8 +156,16 @@ export function buildHazardObstacle(def: ObstacleDef, group: THREE.Group, handle
 
       rig.add(
         chassis,
+        hood,
+        grille,
         cabin,
+        roofCap,
         windshield,
+        barBase,
+        barAmber,
+        barRed,
+        mirL,
+        mirR,
         frontBumper,
         rearBumper,
         hlL,
@@ -132,12 +179,15 @@ export function buildHazardObstacle(def: ObstacleDef, group: THREE.Group, handle
       );
 
       const wheelGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.24, 12);
+      const fenderGeo = new THREE.BoxGeometry(0.16, 0.20, 0.80);
       for (const sx of [-1, 1]) {
         for (const sz of [-1, 1]) {
           const wheel = new THREE.Mesh(wheelGeo, tireMat);
           wheel.rotation.z = Math.PI / 2;
           wheel.position.set(sx * (wid * 0.46), 0.32, sz * (len * 0.30));
-          rig.add(wheel);
+          const fender = new THREE.Mesh(fenderGeo, bumperMat);
+          fender.position.set(sx * (wid * 0.46), 0.56, sz * (len * 0.30));
+          rig.add(wheel, fender);
         }
       }
       break;
@@ -350,37 +400,51 @@ export function buildHazardObstacle(def: ObstacleDef, group: THREE.Group, handle
       can.rotation.z = 0.35;
       addStylizedOutline(can, 0.012, 0x0d1524);
 
-      // Pre-allocated fire cluster (visible only while ignited via setGeneratorActive(true)!)
+      // Pre-allocated Borderlands cel-flame & ink-smoke cluster (zero pyramid cones!)
+      // Keep fireLight on always-visible `group` with intensity toggled to guarantee programsDelta === 0!
       const fireGroup = new THREE.Group();
       fireGroup.visible = false;
       fireGroup.userData.oilFireGroup = true;
-      const outerFlameMat = new THREE.MeshBasicMaterial({
-        color: 0xf97316,
+      const flameTex = createCelFlameTexture();
+      const smokeTex = createInkSmokeTexture();
+      const flameMat = new THREE.MeshBasicMaterial({
+        map: flameTex,
         transparent: true,
-        opacity: 0.86,
+        side: THREE.DoubleSide,
         depthWrite: false,
       });
-      const innerFlameMat = new THREE.MeshBasicMaterial({
-        color: 0xfef08a,
+      const smokeMat = new THREE.MeshBasicMaterial({
+        map: smokeTex,
         transparent: true,
-        opacity: 0.92,
+        opacity: 0.78,
+        side: THREE.DoubleSide,
         depthWrite: false,
       });
-      const flamePts = [
-        [0, 0],
-        [rad * 0.42, rad * 0.2],
-        [-rad * 0.38, rad * 0.28],
-        [rad * 0.15, -rad * 0.42],
-        [-rad * 0.35, -rad * 0.3],
+      const flamePts: Array<[number, number, number]> = [
+        [0, 0, 1.35],
+        [rad * 0.42, rad * 0.2, 1.0],
+        [-rad * 0.38, rad * 0.28, 1.05],
+        [rad * 0.15, -rad * 0.42, 0.92],
+        [-rad * 0.35, -rad * 0.3, 0.95],
       ];
-      for (const [fx, fz] of flamePts) {
-        const fOuter = new THREE.Mesh(new THREE.ConeGeometry(0.38, 1.25, 6), outerFlameMat);
-        fOuter.name = '__no_outline__';
-        fOuter.position.set(fx, 0.62, fz);
-        const fInner = new THREE.Mesh(new THREE.ConeGeometry(0.21, 0.82, 5), innerFlameMat);
-        fInner.name = '__no_outline__';
-        fInner.position.set(fx, 0.44, fz);
-        fireGroup.add(fOuter, fInner);
+      const flamePlaneGeo = new THREE.PlaneGeometry(1.15, 1.72);
+      const smokePlaneGeo = new THREE.PlaneGeometry(1.35, 1.35);
+      for (const [fx, fz, sc] of flamePts) {
+        const pA = new THREE.Mesh(flamePlaneGeo, flameMat);
+        pA.name = '__no_outline__';
+        pA.position.set(fx, 0.82 * sc, fz);
+        pA.scale.setScalar(sc);
+        const pB = new THREE.Mesh(flamePlaneGeo, flameMat);
+        pB.name = '__no_outline__';
+        pB.position.set(fx, 0.82 * sc, fz);
+        pB.rotation.y = Math.PI * 0.5;
+        pB.scale.setScalar(sc * 0.92);
+        const sm = new THREE.Mesh(smokePlaneGeo, smokeMat);
+        sm.name = '__no_outline__';
+        sm.position.set(fx, 1.95 * sc, fz);
+        sm.rotation.y = fx + fz;
+        sm.scale.setScalar(sc * 0.95);
+        fireGroup.add(pA, pB, sm);
       }
       const fireLight = new THREE.PointLight(0xf97316, 0, rad * 3.8, 1.5);
       fireLight.position.y = 1.1;
@@ -411,4 +475,68 @@ export function buildHazardObstacle(def: ObstacleDef, group: THREE.Group, handle
       return false;
   }
   return true;
+}
+
+/**
+ * Pre-allocated Armored Reinforcement Truck (Far Cry alarm response — ZERO PointLights!).
+ * Rolled out along the compound approach road when an alarm or Comms Officer callout completes.
+ */
+export function createReinforcementTruckMesh(): THREE.Group {
+  const grp = new THREE.Group();
+  grp.name = 'az_reinforcement_truck';
+  const hullMat = makeToonMat(0x2f3c42);
+  const armorMat = makeToonMat(0x475569);
+  const wheelMat = makeToonMat(0x111827);
+  const glassMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.18, metalness: 0.72 });
+  const headMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+  const sirenRedMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+  const sirenBlueMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+
+  const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.55, 1.05, 5.4), hullMat);
+  chassis.position.y = 0.85;
+  addStylizedOutline(chassis, 0.025, 0x0b1120);
+
+  const hood = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.55, 1.55), armorMat);
+  hood.position.set(0, 1.48, -1.78);
+  hood.rotation.x = 0.14;
+
+  const cab = new THREE.Mesh(new THREE.BoxGeometry(2.38, 1.12, 2.05), hullMat);
+  cab.position.set(0, 1.9, -0.2);
+  addStylizedOutline(cab, 0.022, 0x0b1120);
+
+  const glass = new THREE.Mesh(new THREE.BoxGeometry(2.42, 0.62, 1.38), glassMat);
+  glass.position.set(0, 1.95, -0.35);
+
+  const bedCage = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.85, 2.2), armorMat);
+  bedCage.position.set(0, 1.65, 1.6);
+
+  const bumper = new THREE.Mesh(new THREE.BoxGeometry(2.65, 0.36, 0.34), armorMat);
+  bumper.position.set(0, 0.62, -2.75);
+
+  const hlL = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.22, 0.08), headMat);
+  hlL.position.set(-0.78, 1.18, -2.72);
+  const hlR = hlL.clone();
+  hlR.position.x = 0.78;
+
+  const sirenL = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.18, 0.28), sirenRedMat);
+  sirenL.name = '__no_outline__';
+  sirenL.position.set(-0.4, 2.58, -0.35);
+  sirenL.userData.sirenRed = true;
+  const sirenR = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.18, 0.28), sirenBlueMat);
+  sirenR.name = '__no_outline__';
+  sirenR.position.set(0.4, 2.58, -0.35);
+  sirenR.userData.sirenBlue = true;
+
+  grp.add(chassis, hood, cab, glass, bedCage, bumper, hlL, hlR, sirenL, sirenR);
+
+  const wGeo = new THREE.CylinderGeometry(0.48, 0.48, 0.36, 12);
+  wGeo.rotateZ(Math.PI * 0.5);
+  for (const sx of [-1.25, 1.25]) {
+    for (const sz of [-1.75, 1.65]) {
+      const wheel = new THREE.Mesh(wGeo, wheelMat);
+      wheel.position.set(sx, 0.48, sz);
+      grp.add(wheel);
+    }
+  }
+  return grp;
 }

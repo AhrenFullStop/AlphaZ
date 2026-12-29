@@ -50,6 +50,8 @@ export const STRAGGLER_HUNTS: LevelDef[] = [
   {
     id: 'hunt_overpass',
     biomeTheme: 'lumberyard',
+    defaultWeather: 'amber_fog',
+    objectiveType: 'convoy_ambush',
     region: 1,
     regionName: 'Straggler Hunt',
     order: 101,
@@ -171,6 +173,9 @@ export const STRAGGLER_HUNTS: LevelDef[] = [
   {
     id: 'hunt_gas_station',
     biomeTheme: 'strip_mall',
+    defaultWeather: 'golden_hour',
+    objectiveType: 'clear',
+    loreLogId: 'log_gas_station',
     region: 1,
     regionName: 'Straggler Hunt',
     order: 102,
@@ -292,6 +297,8 @@ export const STRAGGLER_HUNTS: LevelDef[] = [
   {
     id: 'hunt_canal',
     biomeTheme: 'substation',
+    defaultWeather: 'neon_rain',
+    objectiveType: 'clear',
     region: 2,
     regionName: 'Straggler Hunt',
     order: 103,

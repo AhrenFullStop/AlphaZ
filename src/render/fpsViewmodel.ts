@@ -233,6 +233,10 @@ export class FpsViewmodel {
   private readonly shotgunFlashGroup = new THREE.Group();
   private readonly shotgunFlashMats: THREE.MeshBasicMaterial[] = [];
 
+  private readonly syringeRig = new THREE.Group();
+  private readonly crossbowRig = new THREE.Group();
+  private readonly flareRig = new THREE.Group();
+
   private readonly c4Clacker = new THREE.Group();
   private readonly binocularsRig = new THREE.Group();
   private readonly orderArmGroup = new THREE.Group();
@@ -367,6 +371,7 @@ export class FpsViewmodel {
     this.buildHandsRig();
     this.buildPistolRig();
     this.buildShotgunRig();
+    this.buildExtraToolRigs();
     this.buildC4Clacker();
     this.buildBinocularsRig();
     this.buildOrderArmRig();
@@ -376,6 +381,9 @@ export class FpsViewmodel {
       this.handsRig,
       this.pistolRig,
       this.shotgunRig,
+      this.syringeRig,
+      this.crossbowRig,
+      this.flareRig,
       this.c4Clacker,
       this.binocularsRig,
       this.orderArmGroup
@@ -383,6 +391,64 @@ export class FpsViewmodel {
     this.setAmmo(12, 12);
     this.drawWatch('shadow');
     this.applyWeaponVisibility('none');
+  }
+
+  private buildExtraToolRigs(): void {
+    const steel = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.42, metalness: 0.72 });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x161b24, roughness: 0.65, metalness: 0.25 });
+    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.11, 0.052), dark);
+    grip.position.set(0, -0.06, 0.04);
+    grip.rotation.x = 0.28;
+
+    // 1. Berserk Syringe Rifle (purple-violet glowing pressurized vial!)
+    const sBody = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.058, 0.28), steel);
+    const sVial = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.018, 0.018, 0.11, 10),
+      new THREE.MeshBasicMaterial({ color: 0xc084fc })
+    );
+    sVial.rotation.x = Math.PI * 0.5;
+    sVial.position.set(0, 0.038, -0.04);
+    const sNeedle = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.008, 0.12, 6), steel);
+    sNeedle.rotation.x = Math.PI * 0.5;
+    sNeedle.position.set(0, 0.006, -0.19);
+    const sSight = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.024, 0.03), dark);
+    sSight.position.set(0, 0.052, 0.05);
+    this.syringeRig.add(grip.clone(), sBody, sVial, sNeedle, sSight);
+
+    // 2. Scrap Harpoon Crossbow (wide bow arms + cyan-tipped bolt!)
+    const cStock = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.05, 0.34), dark);
+    const cArmL = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.022, 0.032), steel);
+    cArmL.position.set(-0.085, 0.01, -0.13);
+    cArmL.rotation.y = 0.35;
+    const cArmR = cArmL.clone();
+    cArmR.position.x = 0.085;
+    cArmR.rotation.y = -0.35;
+    const cBolt = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.005, 0.005, 0.24, 6),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+    );
+    cBolt.rotation.x = Math.PI * 0.5;
+    cBolt.position.set(0, 0.032, -0.12);
+    this.crossbowRig.add(grip.clone(), cStock, cArmL, cArmR, cBolt);
+
+    // 3. Incendiary Flare Gun (chunky bright hazard-orange break-action launcher!)
+    const fBody = new THREE.Mesh(
+      new THREE.BoxGeometry(0.052, 0.068, 0.16),
+      new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.48, metalness: 0.2 })
+    );
+    const fBarrel = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.028, 0.028, 0.17, 10),
+      new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.4, metalness: 0.25 })
+    );
+    fBarrel.rotation.x = Math.PI * 0.5;
+    fBarrel.position.set(0, 0.012, -0.09);
+    const fCore = new THREE.Mesh(
+      new THREE.CircleGeometry(0.02, 8),
+      new THREE.MeshBasicMaterial({ color: 0xfef08a })
+    );
+    fCore.position.set(0, 0.012, -0.176);
+    fCore.rotation.y = Math.PI;
+    this.flareRig.add(grip.clone(), fBody, fBarrel, fCore);
   }
 
   private initShellPools(): void {
@@ -1094,6 +1160,9 @@ export class FpsViewmodel {
     this.handsRig.visible = w === 'none';
     this.pistolRig.visible = w === 'pistol';
     this.shotgunRig.visible = w === 'shotgun';
+    this.syringeRig.visible = w === 'syringe';
+    this.crossbowRig.visible = w === 'crossbow';
+    this.flareRig.visible = w === 'flare';
   }
 
   public setVisible(v: boolean): void {
@@ -1132,6 +1201,9 @@ export class FpsViewmodel {
     const prevHands = this.handsRig.visible;
     const prevPistol = this.pistolRig.visible;
     const prevShotgun = this.shotgunRig.visible;
+    const prevSyringe = this.syringeRig.visible;
+    const prevCrossbow = this.crossbowRig.visible;
+    const prevFlare = this.flareRig.visible;
     const prevClacker = this.c4Clacker.visible;
     const prevBinoc = this.binocularsRig.visible;
     const prevOrder = this.orderArmGroup.visible;
@@ -1145,6 +1217,9 @@ export class FpsViewmodel {
     this.handsRig.visible = true;
     this.pistolRig.visible = true;
     this.shotgunRig.visible = true;
+    this.syringeRig.visible = true;
+    this.crossbowRig.visible = true;
+    this.flareRig.visible = true;
     this.c4Clacker.visible = true;
     this.binocularsRig.visible = true;
     this.orderArmGroup.visible = true;
@@ -1160,6 +1235,9 @@ export class FpsViewmodel {
     this.handsRig.visible = prevHands;
     this.pistolRig.visible = prevPistol;
     this.shotgunRig.visible = prevShotgun;
+    this.syringeRig.visible = prevSyringe;
+    this.crossbowRig.visible = prevCrossbow;
+    this.flareRig.visible = prevFlare;
     this.c4Clacker.visible = prevClacker;
     this.binocularsRig.visible = prevBinoc;
     this.orderArmGroup.visible = prevOrder;
@@ -1441,6 +1519,20 @@ export class FpsViewmodel {
         this.shotgunFlashGroup.rotation.z = this.bobPhase * 2.9;
         for (const m of this.shotgunFlashMats) m.opacity = flashNorm;
       }
+    }
+
+    for (const extraRig of [this.syringeRig, this.crossbowRig, this.flareRig]) {
+      if (!extraRig.visible) continue;
+      const fT = this.fireTimer > 0 ? Math.sin((this.fireTimer / 0.16) * Math.PI) : 0;
+      const ex = THREE.MathUtils.lerp(0.15, 0.0, this.aimBlend);
+      const ey = THREE.MathUtils.lerp(-0.145, -0.055, this.aimBlend);
+      const ez = THREE.MathUtils.lerp(-0.3, -0.23, this.aimBlend);
+      extraRig.position.set(ex, ey + fT * 0.015, ez + fT * 0.042);
+      extraRig.rotation.set(
+        fT * 0.14 - this.sprintBlend * 0.2,
+        THREE.MathUtils.lerp(-0.04, 0, this.aimBlend) + this.sprintBlend * 0.2,
+        THREE.MathUtils.lerp(-0.02, 0, this.aimBlend)
+      );
     }
 
     if (this.clackerTimer > 0) {

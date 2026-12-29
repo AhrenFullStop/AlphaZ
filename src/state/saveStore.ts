@@ -18,19 +18,31 @@ import {
   pickRandom,
 } from '../data/dialogue';
 import { CAMPAIGN_LEVELS, getLevelById } from '../data/levels';
+import { DEFAULT_WEAPON_MODS, WEAPON_MODS } from '../data/weapons';
+import { ALPHA_PERKS, VIRAL_STRAINS, getBaseJobBonuses } from '../data/perks';
+import { OUTPOST_MODIFIERS, RADIANT_EVENT_POOL, getLoreLogById } from '../data/territory';
 import type {
   AdaptationState,
+  AlphaPerkId,
+  BaseJobStation,
+  FactionAlignment,
   GameSettings,
+  HeroTraitId,
   HeroZombieState,
   HordeCounts,
   HudButtonId,
   HudLayout,
   LevelDef,
+  MasteryTracks,
+  OutpostModifierId,
   RaidSummary,
   SaveState,
   StrongholdRecord,
   UnlockedFeatures,
+  ViralStrainId,
   WeaponId,
+  WeaponModId,
+  WeatherTimeId,
   ZombieClass,
 } from '../types';
 
@@ -99,6 +111,9 @@ export interface ApplyRaidResultParams {
   nemesisEscaped?: boolean;
   heroKills?: Partial<Record<ZombieClass, number>>;
   bonusComboXp?: number;
+  capturedTrait?: HeroTraitId;
+  discoveredLogId?: string;
+  masteryDelta?: Partial<MasteryTracks>;
 }
 
 export function createZeroHorde(): HordeCounts {
@@ -168,7 +183,18 @@ function createInitialState(): SaveState {
     },
     worldMapNodeId: 'haven_base',
     activeConvoyLevelId: 'hunt_overpass',
-    lastRadioTicker: 'PA BLOCK B: Specimen Zero is sedated and contained. Hold the north fence.',
+    lastRadioTicker: 'BLOCK B ALERT: Specimen Zero escaped north fence. All checkpoints on twilight watch.',
+    weaponMods: { ...DEFAULT_WEAPON_MODS },
+    unlockedWeaponMods: ['std_optic', 'std_barrel', 'std_payload'],
+    perks: [],
+    capturedTraits: [],
+    unlockedStrains: ['standard'],
+    factionAlignment: 'neutral',
+    mastery: { predator: 0, marksman: 0, packAlpha: 0 },
+    discoveredLogs: [],
+    selectedWeather: null,
+    activeModifiers: [],
+    activeRadiantEvent: 'specimen_convoy',
   };
 }
 
@@ -230,6 +256,21 @@ function cloneState(state: SaveState): SaveState {
     discoveredHeroes: [...(state.discoveredHeroes ?? [])],
     worldMapNodeId: state.worldMapNodeId === 'the_pit' ? 'haven_base' : state.worldMapNodeId ?? 'haven_base',
     activeConvoyLevelId: state.activeConvoyLevelId ?? 'hunt_overpass',
+    weaponMods: { ...DEFAULT_WEAPON_MODS, ...(state.weaponMods ?? {}) },
+    unlockedWeaponMods: [...(state.unlockedWeaponMods ?? ['std_optic', 'std_barrel', 'std_payload'])],
+    perks: [...(state.perks ?? [])],
+    capturedTraits: [...(state.capturedTraits ?? [])],
+    unlockedStrains: [...(state.unlockedStrains ?? ['standard'])],
+    factionAlignment: state.factionAlignment ?? 'neutral',
+    mastery: {
+      predator: state.mastery?.predator ?? 0,
+      marksman: state.mastery?.marksman ?? 0,
+      packAlpha: state.mastery?.packAlpha ?? 0,
+    },
+    discoveredLogs: [...(state.discoveredLogs ?? [])],
+    selectedWeather: state.selectedWeather ?? null,
+    activeModifiers: [...(state.activeModifiers ?? [])],
+    activeRadiantEvent: state.activeRadiantEvent ?? 'specimen_convoy',
   };
 }
 
@@ -332,6 +373,9 @@ export class SaveStore {
               typeof rh.equippedCosmetic === 'string' && HERO_COSMETICS[cls].some((c) => c.id === rh.equippedCosmetic)
                 ? rh.equippedCosmetic
                 : 'default',
+            equippedTrait: rh.equippedTrait,
+            viralStrain: rh.viralStrain ?? 'standard',
+            baseJob: rh.baseJob ?? null,
           };
         }
       }
@@ -398,6 +442,31 @@ export class SaveStore {
           typeof parsed.activeConvoyLevelId === 'string' && parsed.activeConvoyLevelId.length > 0
             ? parsed.activeConvoyLevelId
             : 'hunt_overpass',
+        weaponMods: { ...DEFAULT_WEAPON_MODS, ...(parsed.weaponMods ?? {}) },
+        unlockedWeaponMods: Array.from(
+          new Set(['std_optic', 'std_barrel', 'std_payload', ...(Array.isArray(parsed.unlockedWeaponMods) ? parsed.unlockedWeaponMods : [])])
+        ) as WeaponModId[],
+        perks: Array.isArray(parsed.perks) ? [...new Set(parsed.perks)] : [],
+        capturedTraits: Array.isArray(parsed.capturedTraits) ? [...new Set(parsed.capturedTraits)] : [],
+        unlockedStrains: Array.from(
+          new Set(['standard', ...(Array.isArray(parsed.unlockedStrains) ? parsed.unlockedStrains : [])])
+        ) as ViralStrainId[],
+        factionAlignment:
+          parsed.factionAlignment === 'elena_alliance' || parsed.factionAlignment === 'apex_dominion'
+            ? parsed.factionAlignment
+            : 'neutral',
+        mastery: {
+          predator: typeof parsed.mastery?.predator === 'number' ? Math.max(0, Math.floor(parsed.mastery.predator)) : 0,
+          marksman: typeof parsed.mastery?.marksman === 'number' ? Math.max(0, Math.floor(parsed.mastery.marksman)) : 0,
+          packAlpha: typeof parsed.mastery?.packAlpha === 'number' ? Math.max(0, Math.floor(parsed.mastery.packAlpha)) : 0,
+        },
+        discoveredLogs: Array.isArray(parsed.discoveredLogs) ? [...new Set(parsed.discoveredLogs)] : [],
+        selectedWeather: parsed.selectedWeather ?? null,
+        activeModifiers: Array.isArray(parsed.activeModifiers) ? [...new Set(parsed.activeModifiers)] : [],
+        activeRadiantEvent:
+          parsed.activeRadiantEvent && RADIANT_EVENT_POOL.includes(parsed.activeRadiantEvent)
+            ? parsed.activeRadiantEvent
+            : 'specimen_convoy',
       };
     } catch {
       return fallback;
@@ -846,30 +915,32 @@ export class SaveStore {
     const bioFeedGained = Math.max(0, Math.floor(humansBitten)) + (victory && isConvoyRaid ? 2 : 0);
     this.state.bioFeed = Math.min(25, this.state.bioFeed + bioFeedGained);
 
-    // Apply post-raid hunger dynamics:
-    // - Deployed Heroes burn -32 hunger, offset by +18 per human Cole bit during the raid!
-    // - Knocked-out Heroes (or detonated Boomer) lose extra stamina (-14 hunger) but recover back at Haven.
-    // - Benched unlocked Heroes slowly digest (-10 hunger), encouraging smart roster rotation!
+    // Auto-recover all unlocked Heroes back to well-fed at Haven Lair (removes menu feeding chore!)
+    // while still awarding Raid XP & kill stats to deployed Heroes!
     for (const cls of ZOMBIE_CLASS_ORDER) {
       const hero = this.state.heroes[cls];
       if (!hero.unlocked) continue;
+      hero.hunger = 100;
       if (deployed[cls] > 0) {
-        const fedFromBites = Math.min(55, humansBitten * 18);
-        const koPenalty = surviving[cls] < deployed[cls] ? 14 : 0;
-        hero.hunger = Math.max(0, Math.min(100, hero.hunger - 32 - koPenalty + fedFromBites));
         const hKills = Math.max(0, Math.floor(params.heroKills?.[cls] ?? 0));
         if (victory) hero.raidsCompleted += 1;
         hero.kills += hKills;
-        // Award Battle XP for deploying in Outpost combat + tag-team combos + convoy bonus!
         const convoyXp = victory && isConvoyRaid ? 35 : 0;
         const raidXp = (victory ? 45 : 15) + hKills * 18 + (surviving[cls] > 0 ? 15 : 0) + bonusComboXp + convoyXp;
         hero.xp = Math.max(HERO_XP_THRESHOLDS[hero.level], hero.xp ?? 0) + raidXp;
         const nextLv = getHeroLevelFromXp(hero.xp);
         if (nextLv > hero.level) hero.level = nextLv;
-      } else {
-        hero.hunger = Math.max(0, hero.hunger - 10);
       }
     }
+
+    const baseJobs = getBaseJobBonuses(this.state.heroes, Object.entries(deployed).filter(([, c]) => c > 0).map(([k]) => k as ZombieClass));
+    const baseJobSupplies = victory ? baseJobs.bonusSupplies : 0;
+    const baseJobMutagen = victory ? baseJobs.bonusMutagen : 0;
+
+    const modBonusMult = (this.state.activeModifiers ?? []).reduce((sum, id) => {
+      const spec = OUTPOST_MODIFIERS.find((m) => m.id === id);
+      return sum + (spec?.rewardMult ?? 0);
+    }, 0);
 
     const existingRecord = this.state.records[level.id];
     const wasClearedBefore = Boolean(existingRecord?.cleared);
@@ -881,8 +952,10 @@ export class SaveStore {
       const replayScale = !level.isStragglerHunt && wasClearedBefore ? 0.5 : 1;
       const baseSupplies = Math.round(level.rewardSupplies * replayScale);
       const convoySup = isConvoyRaid ? 20 : 0;
-      suppliesEarned = (soloRun ? Math.round(baseSupplies * 1.25) : baseSupplies) + bonusSuppliesLooted + convoySup;
-      mutagenEarned = Math.round(level.rewardMutagen * replayScale) + Math.min(18, humansBitten * 3) + (isConvoyRaid ? 6 : 0);
+      const rawSup = (soloRun ? Math.round(baseSupplies * 1.25) : baseSupplies) + bonusSuppliesLooted + convoySup;
+      suppliesEarned = Math.round(rawSup * (1 + modBonusMult)) + baseJobSupplies;
+      const rawMut = Math.round(level.rewardMutagen * replayScale) + Math.min(18, humansBitten * 3) + (isConvoyRaid ? 6 : 0);
+      mutagenEarned = Math.round(rawMut * (1 + modBonusMult)) + baseJobMutagen;
     } else if (retreated) {
       suppliesEarned = Math.min(20, humansBitten * 4 + humansShot * 2) + bonusSuppliesLooted;
       mutagenEarned = Math.min(12, humansBitten * 3);
@@ -890,6 +963,37 @@ export class SaveStore {
 
     const nextSupplies = this.state.supplies + suppliesEarned;
     const nextMutagen = this.state.mutagen + mutagenEarned;
+
+    // Capture Named Rare Trait & Lore Log
+    let capturedTrait: HeroTraitId | undefined;
+    if (params.capturedTrait) {
+      const list = this.state.capturedTraits ?? [];
+      if (!list.includes(params.capturedTrait)) {
+        this.state.capturedTraits = [...list, params.capturedTrait];
+        capturedTrait = params.capturedTrait;
+      }
+    }
+    let discoveredLogTitle: string | undefined;
+    if (params.discoveredLogId) {
+      const logs = this.state.discoveredLogs ?? [];
+      if (!logs.includes(params.discoveredLogId)) {
+        this.state.discoveredLogs = [...logs, params.discoveredLogId];
+        discoveredLogTitle = getLoreLogById(params.discoveredLogId)?.title;
+      }
+    }
+
+    // Apply Skyrim-style "use-it-to-level-it" Mastery XP
+    const masteryDelta: MasteryTracks = {
+      predator: Math.max(0, Math.floor(params.masteryDelta?.predator ?? humansBitten * 14 + (!alarmTriggered && victory ? 25 : 0))),
+      marksman: Math.max(0, Math.floor(params.masteryDelta?.marksman ?? humansShot * 16)),
+      packAlpha: Math.max(0, Math.floor(params.masteryDelta?.packAlpha ?? (deployedTotal > 0 ? 18 + Math.round(bonusComboXp * 0.5) : 0))),
+    };
+    const curM = this.state.mastery ?? { predator: 0, marksman: 0, packAlpha: 0 };
+    this.state.mastery = {
+      predator: curM.predator + masteryDelta.predator,
+      marksman: curM.marksman + masteryDelta.marksman,
+      packAlpha: curM.packAlpha + masteryDelta.packAlpha,
+    };
 
     // Grade & Badges
     let grade: 'S' | 'A' | 'B' | 'C' = 'C';
@@ -920,6 +1024,8 @@ export class SaveStore {
       }
       if (bonusSuppliesLooted > 0) badges.push('LOOTED');
       if (nemesisBitten) badges.push('NEMESIS TURNED');
+      if (capturedTrait) badges.push('TRAIT CAPTURED');
+      if (modBonusMult > 0) badges.push(`MASTER +${Math.round(modBonusMult * 100)}%`);
     } else if (retreated) {
       badges.push('RETREAT');
     }
@@ -955,7 +1061,7 @@ export class SaveStore {
         }
         if (!this.state.heroes.normie.unlocked) {
           this.state.heroes.normie.unlocked = true;
-          this.state.heroes.normie.hunger = 95;
+          this.state.heroes.normie.hunger = 100;
           unlockedHeroClass = 'normie';
           if (this.state.selectedHeroes.length < MAX_HERO_DEPLOY_SOLO) {
             this.state.selectedHeroes.push('normie');
@@ -970,7 +1076,7 @@ export class SaveStore {
         }
         if (!this.state.heroes.crawler.unlocked) {
           this.state.heroes.crawler.unlocked = true;
-          this.state.heroes.crawler.hunger = 95;
+          this.state.heroes.crawler.hunger = 100;
           unlockedHeroClass = 'crawler';
           if (this.state.selectedHeroes.length < MAX_HERO_DEPLOY_SOLO) {
             this.state.selectedHeroes.push('crawler');
@@ -985,7 +1091,7 @@ export class SaveStore {
         }
         if (!this.state.heroes.skittish.unlocked) {
           this.state.heroes.skittish.unlocked = true;
-          this.state.heroes.skittish.hunger = 95;
+          this.state.heroes.skittish.hunger = 100;
           unlockedHeroClass = 'skittish';
         }
       } else if (level.id === 'r1_s3_pinecrest_hoa') {
@@ -1000,13 +1106,13 @@ export class SaveStore {
         }
         if (!this.state.heroes.brute.unlocked) {
           this.state.heroes.brute.unlocked = true;
-          this.state.heroes.brute.hunger = 95;
+          this.state.heroes.brute.hunger = 100;
           unlockedHeroClass = 'brute';
         }
       } else if (level.id === 'r2_s4_substation') {
         if (!this.state.heroes.kamikaze.unlocked) {
           this.state.heroes.kamikaze.unlocked = true;
-          this.state.heroes.kamikaze.hunger = 95;
+          this.state.heroes.kamikaze.hunger = 100;
           unlockedHeroClass = 'kamikaze';
         }
         if (!wasClearedBefore) {
@@ -1074,6 +1180,8 @@ export class SaveStore {
 
     if (victory || level.isStragglerHunt) {
       this.rotateActiveConvoy();
+      const idx = RADIANT_EVENT_POOL.indexOf(this.state.activeRadiantEvent ?? 'specimen_convoy');
+      this.state.activeRadiantEvent = RADIANT_EVENT_POOL[(idx + 1) % RADIANT_EVENT_POOL.length];
     }
 
     this.state.roster = deriveRosterFromHeroes(this.state.heroes);
@@ -1114,7 +1222,156 @@ export class SaveStore {
       victoryBeats: victory ? level.victoryBeats : undefined,
       newlyUnlockedFeature,
       newlyUnlockedWeapon,
+      capturedTrait,
+      discoveredLogTitle,
+      baseJobSupplies,
+      baseJobMutagen,
+      masteryDelta,
+      factionAlignment: this.state.factionAlignment ?? 'neutral',
     };
+  }
+
+  buyWeaponMod(modId: WeaponModId): boolean {
+    const unlocked = this.state.unlockedWeaponMods ?? ['std_optic', 'std_barrel', 'std_payload'];
+    const spec = WEAPON_MODS.find((m) => m.id === modId);
+    if (!spec) return false;
+    if (unlocked.includes(modId)) {
+      this.equipWeaponMod(modId);
+      return true;
+    }
+    if (this.state.supplies < spec.supplyCost || this.state.mutagen < spec.mutagenCost) return false;
+    this.state.supplies -= spec.supplyCost;
+    this.state.mutagen -= spec.mutagenCost;
+    this.state.unlockedWeaponMods = [...unlocked, modId];
+    this.state.weaponMods = { ...DEFAULT_WEAPON_MODS, ...(this.state.weaponMods ?? {}), [spec.slot]: modId };
+    this.persist();
+    this.notify();
+    return true;
+  }
+
+  equipWeaponMod(modId: WeaponModId): boolean {
+    const unlocked = this.state.unlockedWeaponMods ?? ['std_optic', 'std_barrel', 'std_payload'];
+    const spec = WEAPON_MODS.find((m) => m.id === modId);
+    if (!spec || !unlocked.includes(modId)) return false;
+    this.state.weaponMods = { ...DEFAULT_WEAPON_MODS, ...(this.state.weaponMods ?? {}), [spec.slot]: modId };
+    this.persist();
+    this.notify();
+    return true;
+  }
+
+  buyPerk(perkId: AlphaPerkId): boolean {
+    const perks = this.state.perks ?? [];
+    if (perks.includes(perkId)) return false;
+    const spec = ALPHA_PERKS.find((p) => p.id === perkId);
+    if (!spec) return false;
+    if (this.state.supplies < spec.supplyCost || this.state.mutagen < spec.mutagenCost) return false;
+    this.state.supplies -= spec.supplyCost;
+    this.state.mutagen -= spec.mutagenCost;
+    this.state.perks = [...perks, perkId];
+    this.persist();
+    this.notify();
+    return true;
+  }
+
+  unlockStrain(strainId: ViralStrainId): boolean {
+    const unlocked = this.state.unlockedStrains ?? ['standard'];
+    if (unlocked.includes(strainId)) return true;
+    const spec = VIRAL_STRAINS[strainId];
+    if (!spec || this.state.mutagen < spec.mutagenCost) return false;
+    this.state.mutagen -= spec.mutagenCost;
+    this.state.unlockedStrains = [...unlocked, strainId];
+    this.persist();
+    this.notify();
+    return true;
+  }
+
+  equipHeroStrain(zClass: ZombieClass, strainId: ViralStrainId): boolean {
+    const hero = this.state.heroes[zClass];
+    if (!hero?.unlocked) return false;
+    const unlocked = this.state.unlockedStrains ?? ['standard'];
+    if (!unlocked.includes(strainId)) {
+      if (!this.unlockStrain(strainId)) return false;
+    }
+    hero.viralStrain = strainId;
+    this.persist();
+    this.notify();
+    return true;
+  }
+
+  captureTrait(traitId: HeroTraitId): void {
+    const list = this.state.capturedTraits ?? [];
+    if (list.includes(traitId)) return;
+    this.state.capturedTraits = [...list, traitId];
+    this.persist();
+    this.notify();
+  }
+
+  equipHeroTrait(zClass: ZombieClass, traitId: HeroTraitId | undefined): boolean {
+    const hero = this.state.heroes[zClass];
+    if (!hero?.unlocked) return false;
+    if (traitId && !(this.state.capturedTraits ?? []).includes(traitId)) return false;
+    hero.equippedTrait = traitId;
+    this.persist();
+    this.notify();
+    return true;
+  }
+
+  assignBaseJob(zClass: ZombieClass, job: BaseJobStation | null): boolean {
+    const hero = this.state.heroes[zClass];
+    if (!hero?.unlocked) return false;
+    // If another hero currently holds this station, clear it so stations stay unique
+    if (job) {
+      for (const cls of ZOMBIE_CLASS_ORDER) {
+        if (cls !== zClass && this.state.heroes[cls].baseJob === job) {
+          this.state.heroes[cls].baseJob = null;
+        }
+      }
+    }
+    hero.baseJob = job;
+    this.persist();
+    this.notify();
+    return true;
+  }
+
+  setFactionAlignment(alignment: FactionAlignment): void {
+    this.state.factionAlignment = alignment;
+    this.persist();
+    this.notify();
+  }
+
+  setSelectedWeather(weather: WeatherTimeId | null): void {
+    this.state.selectedWeather = weather;
+    this.persist();
+    this.notify();
+  }
+
+  toggleOutpostModifier(modId: OutpostModifierId): void {
+    const cur = this.state.activeModifiers ?? [];
+    this.state.activeModifiers = cur.includes(modId) ? cur.filter((id) => id !== modId) : [...cur, modId];
+    this.persist();
+    this.notify();
+  }
+
+  discoverLoreLog(logId: string): boolean {
+    const cur = this.state.discoveredLogs ?? [];
+    if (cur.includes(logId)) return false;
+    const spec = getLoreLogById(logId);
+    this.state.discoveredLogs = [...cur, logId];
+    if (spec) this.state.mutagen += spec.mutagenReward;
+    this.persist();
+    this.notify();
+    return true;
+  }
+
+  addMasteryXp(delta: Partial<MasteryTracks>): void {
+    const cur = this.state.mastery ?? { predator: 0, marksman: 0, packAlpha: 0 };
+    this.state.mastery = {
+      predator: cur.predator + Math.max(0, Math.floor(delta.predator ?? 0)),
+      marksman: cur.marksman + Math.max(0, Math.floor(delta.marksman ?? 0)),
+      packAlpha: cur.packAlpha + Math.max(0, Math.floor(delta.packAlpha ?? 0)),
+    };
+    this.persist();
+    this.notify();
   }
 }
 

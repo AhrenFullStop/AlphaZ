@@ -136,3 +136,72 @@ export function pickRandom<T>(arr: T[]): T {
   }
   return arr[Math.floor(Math.random() * arr.length)];
 }
+
+export const PINECREST_FACTION_BEAT: StoryBeat = {
+  id: 'pinecrest_choice',
+  speaker: 'Dr. Elena Mercer',
+  roleTag: 'ENCRYPTED RADIO • CHOOSE STANCE',
+  portrait: 'elena',
+  broll: 'valley_outpost',
+  text: 'Vance had Halcyon research locked in his safe. Tell me now, Cole—when we hit Civic HQ, are we saving the valley or turning it into ours?',
+  choices: [
+    {
+      id: 'elena_alliance',
+      label: 'BACK ELENA • CURE ALLIANCE',
+      sublabel: '+Stealth Recon • Mercy Ending Path',
+      alignment: 'elena_alliance',
+    },
+    {
+      id: 'apex_dominion',
+      label: 'APEX DOMINION • AMPLIFY STRAIN',
+      sublabel: '+Pack Damage • Horde Ending Path',
+      alignment: 'apex_dominion',
+    },
+  ],
+};
+
+export const COMIC_GUARD_BARKS: string[] = [
+  '“WHO KILLED THE FLOODLIGHTS?!”',
+  '“EYES UP—SOMETHING IN THE VENT!”',
+  '“SHIELD WALL! DO NOT BREAK!”',
+  '“DID THAT CORPSE JUST BLINK?”',
+  '“CALLING TRUCK BACKUP—NOW!”',
+];
+
+export function getDynamicHavenBroadcast(save: {
+  records: Record<string, { cleared?: boolean }>;
+  factionAlignment?: string;
+  activeRadiantEvent?: string;
+  discoveredLogs?: string[];
+}): string {
+  const clearedCount = Object.values(save.records ?? {}).filter((r) => r?.cleared).length;
+  if (save.factionAlignment === 'apex_dominion') {
+    return 'APEX SIGNAL: Halcyon sirens offline across the ridge. The pack owns the valley now.';
+  }
+  if (save.factionAlignment === 'elena_alliance') {
+    return 'HAVEN REBEL NET: Dr. Mercer decrypting Civic manifest. Hold the road for extraction.';
+  }
+  if (save.activeRadiantEvent === 'downed_chopper') {
+    return 'DISTRESS BEACON: Supply chopper down near Highway 9 — Scavenger Raiders closing in!';
+  }
+  if (save.activeRadiantEvent === 'bio_hunters') {
+    return 'INTEL ALERT: Third-party Bio-Hunters spotted trading fire with Quarantine guards!';
+  }
+  if (clearedCount >= 5) {
+    return 'KESS COMMS: Freight bay is dark and guntrucks are pinned. Seal Civic HQ before dawn!';
+  }
+  if (clearedCount >= 4) {
+    return 'GRID ALERT: Substation 4 tapped — backup tower lighting compromised across Sector 2.';
+  }
+  if (clearedCount >= 3) {
+    return 'RADIO NET: Capt. Vance off-grid. Comms Officer relays delayed across Haven Valley.';
+  }
+  if (clearedCount >= 2) {
+    return 'MILLBROOK WATCH: Supply crates liberated. Check the Armory for modded viral gear.';
+  }
+  if (clearedCount >= 1) {
+    return 'OUTPOST ZERO: Rebel lookouts live on Highway 9. Compound recon fog pushed back.';
+  }
+  return 'BLOCK B ALERT: Specimen Zero escaped north fence. All checkpoints on twilight watch.';
+}
+
