@@ -1,40 +1,19 @@
 import * as THREE from 'three';
-import './ui/styles.css';
+import './v12/ui/editorial.css';
 
-import { ALPHA_UPGRADES, ZOMBIE_CLASSES, ZOMBIE_CLASS_ORDER } from './data/classes';
-import { ALL_LEVELS, getLevelById } from './data/levels';
-import { VIRAL_STRAINS } from './data/perks';
-import { LevelSession, type MissionResultPayload } from './engine/LevelSession';
+import { ALL_LEVELS } from './data/levels';
 import { CoopManager } from './net/CoopManager';
-import { warmupCharacterArtTextures } from './render/characterArt';
-import { sound } from './render/audio';
-import { LairDioramaScene } from './render/lairScene';
 import { DEFAULT_HUD_LAYOUT, saveStore } from './state/saveStore';
-import { OPENING_STORY_BEATS } from './data/dialogue';
-import type {
-  AppScreen,
-  BaseJobStation,
-  GameSettings,
-  GraphicsQuality,
-  HordeCounts,
-  LairTab,
-  LevelDef,
-  MissionHUDState,
-  MissionPhase,
-  SaveState,
-  ZombieClass,
-} from './types';
-import { BlueprintHUD } from './ui/BlueprintHUD';
 import { ButtonCustomizerUI } from './ui/ButtonCustomizerUI';
 import { CoopLobbyUI } from './ui/CoopLobbyUI';
-import { DebriefUI } from './ui/DebriefUI';
-import { preloadHeroPortraits } from './ui/heroPortraits';
-import { LairHubUI } from './ui/LairHubUI';
-import { MainMenuUI } from './ui/MainMenuUI';
-import { RaidHUD } from './ui/RaidHUD';
-import { setHapticsEnabled } from './ui/haptics';
 import { InputController } from './ui/TouchControls';
-import { StoryUI, preloadStoryArt } from './ui/StoryUI';
+import { AssetLoader, type SkyMood } from './v12/assets/AssetLoader';
+import { RealAudio } from './v12/assets/RealAudio';
+import { ValleySession } from './v12/engine/ValleySession';
+import type { HeroClassId } from './v12/sim/CompanionAI';
+import { TacticalMapSheet } from './v12/ui/TacticalMapSheet';
+import { TitleOverlay } from './v12/ui/TitleOverlay';
+import { ValleyHUD } from './v12/ui/ValleyHUD';
 
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 const uiLayer = document.getElementById('ui-layer') as HTMLElement;
@@ -46,1052 +25,377 @@ const renderer = new THREE.WebGLRenderer({
 });
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-renderer.shadowMap.autoUpdate = false;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.12;
+renderer.toneMappingExposure = 1.05;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.8));
+renderer.setSize(window.innerWidth, window.innerHeight);
 
-const isSoftwareRenderer = ((): boolean => {
-  try {
-    const gl = renderer.getContext();
-    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
-    if (!dbg) return false;
-    const gpu = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) ?? '');
-    return /swiftshader|llvmpipe|software/i.test(gpu);
-  } catch {
-    return false;
-  }
-})();
-
-let targetMaxPr = 1.5;
-let currentPr = 1;
-
-function applyRendererQuality(quality: GraphicsQuality): void {
-  const dpr = window.devicePixelRatio || 1;
-  targetMaxPr = quality === 'low' ? 1 : quality === 'medium' ? 1.5 : Math.min(dpr, 2);
-  currentPr = Math.min(dpr, targetMaxPr);
-  renderer.setPixelRatio(currentPr);
-  renderer.shadowMap.enabled = quality !== 'low';
-  renderer.shadowMap.needsUpdate = true;
-}
-
-const missionFadeEl = document.createElement('div');
-missionFadeEl.className = 'az-mission-fade';
-missionFadeEl.setAttribute('aria-hidden', 'true');
-uiLayer.appendChild(missionFadeEl);
-
-function triggerMissionFadeIn(): void {
-  if (typeof missionFadeEl.animate === 'function') {
-    missionFadeEl.animate([{ opacity: 1 }, { opacity: 0 }], {
-      duration: 520,
-      easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
-    });
-  }
-}
-
-warmupCharacterArtTextures();
-void preloadStoryArt();
-preloadHeroPortraits();
+const audio = new RealAudio();
 const initialSave = saveStore.getState();
-applyRendererQuality(initialSave.settings.quality);
-sound.setEnabled(initialSave.settings.soundEnabled);
-setHapticsEnabled(initialSave.settings.soundEnabled);
+audio.setEnabled(initialSave.settings.soundEnabled);
 
-// Unlock Web Audio on first touch/click (iOS Safari requirement)
-const unlockAudioOnce = (): void => {
-  sound.unlock();
-  window.removeEventListener('pointerdown', unlockAudioOnce);
-  window.removeEventListener('touchstart', unlockAudioOnce);
-  window.removeEventListener('keydown', unlockAudioOnce);
-};
-window.addEventListener('pointerdown', unlockAudioOnce, { passive: true });
-window.addEventListener('touchstart', unlockAudioOnce, { passive: true });
-window.addEventListener('keydown', unlockAudioOnce);
-
-// Persistent 3D Lair Diorama (used for Main Menu, Lair Hub, and Debrief backdrop)
-const lairScene = new LairDioramaScene();
-function syncLair(st: SaveState): void {
-  const cosmetics: Partial<Record<ZombieClass, string>> = {};
-  const strainHexMap: Partial<Record<ZombieClass, number | null>> = {};
-  const baseJobs: Partial<Record<ZombieClass, BaseJobStation | undefined>> = {};
-  for (const cls of ZOMBIE_CLASS_ORDER) {
-    const h = st.heroes[cls];
-    cosmetics[cls] = h?.equippedCosmetic ?? 'default';
-    const strain = h?.viralStrain ?? 'standard';
-    strainHexMap[cls] = strain !== 'standard' ? VIRAL_STRAINS[strain]?.hexColor ?? null : null;
-    baseJobs[cls] = h?.baseJob ?? undefined;
-  }
-  lairScene.syncRoster(st.roster, st.unlockedWeapons, cosmetics, strainHexMap, baseJobs);
-}
-syncLair(initialSave);
-
-const ZERO_SQUAD: HordeCounts = { normie: 0, crawler: 0, skittish: 0, brute: 0, kamikaze: 0 };
-
-// Core App State
-let currentScreen: AppScreen = 'main_menu';
-let currentLairTab: LairTab = 'war_table';
-let activeSession: LevelSession | null = null;
-let activeLevel: LevelDef | null = null;
-let lastDeployedSquad: HordeCounts = { ...ZERO_SQUAD };
-let lastPhase: MissionPhase | null = null;
-let lastHudCrouch: boolean | null = null;
-let lastHudProne: boolean | null = null;
-let activeCoopRaid = false;
-
-// Input Controller (mounted first so HUD buttons always sit cleanly above the touch layer)
+const assets = new AssetLoader(renderer);
 const inputController = new InputController(uiLayer);
 inputController.setInvertCameraX(initialSave.settings.invertCameraX);
+inputController.setActive(false);
 
-// PurrNet Cheetah 2-Player Co-Op Manager + Built-In WebRTC Squad Radio
-const coopManager = new CoopManager({
-  onLobbyChange: (lobbyState) => {
-    coopLobbyUI.update(saveStore.getState(), lobbyState);
-    if (activeSession && activeCoopRaid) {
-      activeSession.setCoopHUDInfo(coopManager.getHUDInfo());
-    }
-  },
-  onRaidLaunched: (levelId, combinedSquad, isHost, partnerCallsign) => {
-    coopLobbyUI.hide();
-    const level = getLevelById(levelId) ?? ALL_LEVELS[1] ?? ALL_LEVELS[0];
-    if (!level) return;
-    activeCoopRaid = true;
-    startMission(level, combinedSquad, { isHost, partnerCallsign });
-  },
-  onPartnerPose: (partner) => {
-    if (!activeSession || !activeCoopRaid) return;
-    activeSession.updatePartnerState({
-      x: partner.x,
-      y: partner.y,
-      z: partner.z,
-      yaw: partner.yaw,
-      hp: partner.hp,
-      maxHp: partner.maxHp,
-      downed: partner.downed,
-      downedTimer: partner.downedTimer,
-      crouching: partner.crouching,
-      sprinting: partner.sprinting,
-      connected: true,
-      callsign: partner.callsign,
-    });
-    activeSession.setCoopHUDInfo(coopManager.getHUDInfo());
-  },
-  onRemotePing: (kind, x, y, z, senderCallsign) => {
-    activeSession?.spawnCoopPing(kind, x, y, z, senderCallsign);
-  },
-  onRemoteAction: (action) => {
-    activeSession?.applyCoopAction(action.kind, action.targetId, action.x, action.y, action.z);
-  },
-  onWorldSnapshot: (payload) => {
-    activeSession?.applyWorldSyncSnapshot(payload);
-  },
-});
+let session: ValleySession | null = null;
+let activeCoop = false;
+let companionPair: [HeroClassId, HeroClassId] = ['brute', 'skittish'];
 
-const coopLobbyUI = new CoopLobbyUI(uiLayer, {
-  onClose: () => {
-    sound.playClick();
-    coopLobbyUI.hide();
+const titleOverlay = new TitleOverlay(uiLayer, {
+  onPlay: () => {
+    audio.unlock();
+    enterPlay();
   },
-  onHostRoom: (levelId, heroClass, callsign) => {
-    sound.playClick();
-    void coopManager.hostRoom(saveStore.getState(), levelId, heroClass, callsign);
-  },
-  onJoinRoom: (code, heroClass, callsign) => {
-    sound.playClick();
-    void coopManager.joinRoom(code, saveStore.getState(), heroClass, callsign);
-  },
-  onLeaveRoom: () => {
-    sound.playClick();
-    activeCoopRaid = false;
-    coopManager.leaveRoom();
-  },
-  onSelectHostLevel: (levelId) => {
-    sound.playClick();
-    coopManager.setHostLevel(levelId);
-  },
-  onSelectLocalHero: (heroClass) => {
-    sound.playClick();
-    coopManager.setLocalHero(saveStore.getState(), heroClass);
-  },
-  onToggleReady: () => {
-    sound.playClick();
-    coopManager.toggleReady();
-  },
-  onLaunchDuo: () => {
-    sound.playGoCode();
-    coopManager.launchDuoRaid();
-  },
-  onSetVoiceMode: (mode) => {
-    sound.playClick();
-    coopManager.setVoiceMode(mode);
-  },
-  onTestMic: () => {
-    sound.playClick();
-    void coopManager.testMicrophone();
-  },
-});
-
-function openCoopLobby(prefillCode?: string): void {
-  coopLobbyUI.show(saveStore.getState(), ALL_LEVELS, coopManager.getLobbyState(), prefillCode);
-}
-
-function openButtonCustomizer(): void {
-  const layout = saveStore.getState().settings.hudLayout ?? DEFAULT_HUD_LAYOUT;
-  buttonCustomizerUI.show(layout);
-}
-
-// UI Modules
-const buttonCustomizerUI = new ButtonCustomizerUI(uiLayer, {
-  onSave: (layout) => {
-    sound.playVictory();
-    saveStore.updateHudLayout(layout);
-    raidHUD.applyHudLayout(layout);
-    buttonCustomizerUI.hide();
-  },
-  onClose: () => {
-    sound.playClick();
-    buttonCustomizerUI.hide();
-  },
-});
-
-const mainMenuUI = new MainMenuUI(uiLayer, {
-  onContinue: () => {
-    sound.playClick();
-    continueCampaign();
-  },
-  onNewCampaign: () => {
-    sound.playClick();
-    saveStore.resetCampaign();
-    const fresh = saveStore.getState();
-    syncLair(fresh);
-    continueCampaign();
-  },
-  onSelectArchiveLevel: (levelId: string) => {
-    sound.playClick();
-    enterLairHub('war_table', levelId);
-  },
-  onUpdateSettings: (settings: GameSettings) => {
-    sound.playClick();
-    saveStore.updateSettings(settings);
-    applyRendererQuality(settings.quality);
-    sound.setEnabled(settings.soundEnabled);
-    setHapticsEnabled(settings.soundEnabled);
-    inputController.setInvertCameraX(settings.invertCameraX);
-    if (activeSession) {
-      activeSession.setQuality(settings.quality);
-    }
-    handleResize();
-  },
-  onOpenCoop: () => {
-    sound.playClick();
+  onCoop: () => {
+    audio.unlock();
     openCoopLobby();
   },
-  onOpenButtonCustomizer: () => {
-    sound.playClick();
-    openButtonCustomizer();
+  onOptions: () => {
+    audio.unlock();
+    buttonCustomizerUI.show(saveStore.getState().settings.hudLayout ?? DEFAULT_HUD_LAYOUT);
   },
 });
 
-const lairHubUI = new LairHubUI(uiLayer, {
-  onBackToMenu: () => {
-    sound.playClick();
-    enterMainMenu();
-  },
-  onTabChange: (tab: LairTab) => {
-    sound.playClick();
-    currentLairTab = tab;
-    lairScene.setView(tab === 'garage' ? 'main_menu' : tab === 'roster' ? 'hero_lab' : tab);
-  },
-  onLaunchMission: (levelId: string, squad: HordeCounts) => {
-    sound.playClick();
-    const level = getLevelById(levelId);
-    if (!level) return;
-    activeCoopRaid = false;
-    startMission(level, squad);
-  },
-  onToggleHero: (zClass) => {
-    sound.playClick();
-    saveStore.toggleSelectedHero(zClass);
-  },
-  onClearSelectedHeroes: () => {
-    sound.playClick();
-    saveStore.setSelectedHeroes([]);
-  },
-  onFeedHero: (zClass) => {
-    if (saveStore.feedHero(zClass)) {
-      sound.playScan();
-    } else {
-      sound.playClick();
-    }
-  },
-  onStarveHero: (zClass) => {
-    if (saveStore.starveHero(zClass)) {
-      sound.playAlert();
-    } else {
-      sound.playClick();
-    }
-  },
-  onUpgradeHero: (zClass) => {
-    if (saveStore.upgradeHero(zClass)) {
-      sound.playVictory();
-    } else {
-      sound.playClick();
-    }
-  },
-  onUnlockRavenous: (zClass) => {
-    if (saveStore.unlockHeroRavenous(zClass)) {
-      sound.playGoCode();
-    } else {
-      sound.playClick();
-    }
-  },
-  onBuyUpgrade: (upgradeId) => {
-    if (saveStore.buyUpgrade(upgradeId)) {
-      sound.playVictory();
-    } else {
-      sound.playClick();
-    }
-  },
-  onEquipWeapon: (weaponId) => {
-    sound.playClick();
-    saveStore.equipWeapon(weaponId);
-  },
-  onBuyC4: () => {
-    const st = saveStore.getState();
-    if (st.supplies >= 15 && st.c4Stock < 9) {
-      saveStore.addSupplies(-15);
-      saveStore.addC4(1);
-      sound.playVictory();
-    } else {
-      sound.playClick();
-    }
-  },
-  onOpenCoop: () => {
-    sound.playClick();
-    openCoopLobby();
-  },
-  onUnlockSkill: (zClass, nodeId) => {
-    if (saveStore.unlockHeroSkill(zClass, nodeId)) {
-      sound.playHeroUnlock();
-    } else {
-      sound.playClick();
-    }
-  },
-  onBuyCosmetic: (zClass, cosmeticId) => {
-    if (saveStore.buyOrEquipCosmetic(zClass, cosmeticId)) {
-      sound.playScan();
-    } else {
-      sound.playClick();
-    }
-  },
-  onHeroLabFocus: (zClass, cosmeticId, strainHex) => {
-    lairScene.setHeroShowcase(zClass, cosmeticId, strainHex ?? null);
-  },
-  onOrbitHero: (dx) => {
-    lairScene.orbitHeroShowcase(dx);
-  },
-  onMoveWorldNode: (nodeId) => {
-    sound.playClick();
-    saveStore.setWorldMapNodeId(nodeId);
-  },
-  onOpenButtonCustomizer: () => {
-    sound.playClick();
-    openButtonCustomizer();
-  },
-  onPickGarageCanvas: (ndcX, ndcY) => {
-    const st = lairScene.pickGarageStation(ndcX, ndcY);
-    if (st === 'heroes') lairHubUI.setTab('roster');
-    else if (st === 'war_table') lairHubUI.setTab('war_table');
-    else if (st === 'workbench') {
-      const f = saveStore.getState().unlockedFeatures;
-      if (f.lairHub || f.mutagenBench) lairHubUI.setTab('mutagen_bench');
-    }
-  },
-  onSelectWeather: (weather) => {
-    sound.playClick();
-    saveStore.setSelectedWeather(weather);
-  },
-  onToggleModifier: (modId) => {
-    sound.playClick();
-    saveStore.toggleOutpostModifier(modId);
-  },
-  onBuyWeaponMod: (modId) => {
-    if (saveStore.buyWeaponMod(modId)) sound.playVictory();
-    else sound.playClick();
-  },
-  onEquipWeaponMod: (_slot, modId) => {
-    sound.playClick();
-    saveStore.equipWeaponMod(modId);
-  },
-  onBuyPerk: (perkId) => {
-    if (saveStore.buyPerk(perkId)) sound.playVictory();
-    else sound.playClick();
-  },
-  onUnlockStrain: (strainId) => {
-    if (saveStore.unlockStrain(strainId)) sound.playHeroUnlock();
-    else sound.playClick();
-  },
-  onEquipStrain: (zClass, strainId) => {
-    if (saveStore.equipHeroStrain(zClass, strainId)) sound.playScan();
-    else sound.playClick();
-  },
-  onEquipTrait: (zClass, traitId) => {
-    sound.playScan();
-    saveStore.equipHeroTrait(zClass, traitId);
-  },
-  onAssignBaseJob: (zClass, job) => {
-    sound.playClick();
-    saveStore.assignBaseJob(zClass, job ?? null);
-  },
-});
-
-const blueprintHUD = new BlueprintHUD(uiLayer, {
-  onBackToScout: () => {
-    sound.playClick();
-    activeSession?.returnToScout();
-  },
-  onSelectionChange: () => {
-    sound.playClick();
-  },
-  onRemoveOrder: (orderId) => {
-    sound.playClick();
-    activeSession?.removeOrder(orderId);
-  },
-  onAutoPlan: () => {
-    sound.playGoCode();
-    activeSession?.autoPlan();
-  },
-  onPreviewPlan: () => {
-    sound.playScan();
-    activeSession?.previewBlueprint();
-  },
-  onExecuteHeist: () => {
-    sound.playGoCode();
-    activeSession?.executeHeist();
-  },
-  onSelectIntelPin: (pin) => {
-    sound.playClick();
-    activeSession?.handleSelectIntelPin(pin, blueprintHUD.getSelection());
-  },
-  onSetOrderSlot: (orderId, slot) => {
-    sound.playClick();
-    activeSession?.setOrderSlot(orderId, slot);
-  },
-});
-
-const storyUI = new StoryUI(uiLayer, {
-  onChoice: (choice) => {
-    sound.playVictory();
-    saveStore.setFactionAlignment(choice.alignment);
-  },
-});
-
-const raidHUD = new RaidHUD(
+const hud = new ValleyHUD(
   uiLayer,
   {
-    onOpenBlueprint: () => {
-      sound.playClick();
-      activeSession?.openBlueprint();
-    },
-    onTogglePause: () => {
-      sound.playClick();
-      activeSession?.toggleTacticalPause();
-    },
-    onContextAct: () => {
-      activeSession?.actionContextAct();
-    },
-    onToggleCrouch: () => {
-      sound.playClick();
-      activeSession?.toggleCrouch();
-    },
-    onSetProne: (prone) => {
-      sound.playClick();
-      activeSession?.setProne(prone);
-    },
-    onToggleLens: () => {
-      activeSession?.toggleLensOrAim();
-    },
     onCompanionHoldStart: (slot) => {
-      activeSession?.beginCompanionAim(slot);
+      session?.startCompanionHold(slot);
     },
     onCompanionRelease: (slot, wasHold) => {
-      const hud = activeSession?.getHUDState();
-      const already = slot === 'A' ? Boolean(hud?.goAFired) : Boolean(hud?.goBFired);
-      activeSession?.commitCompanionOrder(slot, wasHold);
-      if (activeCoopRaid && !already) {
-        coopManager.sendAction(slot === 'A' ? 'go_a' : 'go_b', '', 0, 0, 0);
-      }
+      session?.releaseCompanionHold(slot, wasHold);
     },
-    onOpenButtonCustomizer: () => {
-      sound.playClick();
-      openButtonCustomizer();
+    onContextAct: () => {
+      audio.unlock();
+      session?.performContextAct();
     },
-    onSwapWeapon: () => {
-      sound.playClick();
-      activeSession?.swapWeapon();
+    onToggleCrouch: () => {
+      if (!session) return;
+      session.toggleCrouch();
+      inputController.setCrouchToggle(session.stance === 'crouch');
     },
-    onSkipCinematic: () => {
-      activeSession?.skipCinematic();
+    onSetProne: (prone) => {
+      if (!session) return;
+      session.setProne(prone);
+      inputController.setProneToggle(prone);
     },
-    onRetryBlueprint: () => {
-      sound.playClick();
-      activeSession?.retryFromBlueprint();
+    onToggleLens: () => {
+      session?.toggleLensOrAds();
     },
-    onRetryScout: () => {
-      sound.playClick();
-      activeSession?.retryFromScout();
+    onOpenMap: () => {
+      if (!session) return;
+      if (mapSheet.isVisible()) closeMap();
+      else openMap();
     },
-    onRetreatToLair: () => {
-      sound.playClick();
-      if (activeCoopRaid) coopManager.endDuoRaid();
-      activeSession?.retreatToLair();
+    onCycleWeapon: () => {
+      session?.cycleWeapon();
     },
-    onOpenWorldMap: () => {
-      sound.playClick();
-      activeSession?.finishCapturedOutpost();
-    },
-    onSetPauseSlot: (slot) => {
-      activeSession?.setPauseRouteSlot(slot);
-    },
-    onCycleVoiceMode: () => {
-      sound.playClick();
-      coopManager.cycleVoiceMode();
-      if (activeSession && activeCoopRaid) {
-        activeSession.setCoopHUDInfo(coopManager.getHUDInfo());
-      }
-    },
-    onPttChange: (active) => {
-      coopManager.setPttActive(active);
-      if (activeSession && activeCoopRaid) {
-        activeSession.setCoopHUDInfo(coopManager.getHUDInfo());
-      }
-    },
-    onCoopPing: (kind) => {
-      activeSession?.triggerLocalPing(kind);
-    },
-    onToggleReflex: () => {
-      activeSession?.toggleAlphaReflex();
-    },
-    onTriggerOverdrive: (slot) => {
-      activeSession?.triggerHeroOverdrive(slot);
+    onRestart: () => {
+      if (!session) return;
+      mapSheet.hide();
+      session.restart();
+      inputController.setActive(true);
+      inputController.setCrouchToggle(false);
+      inputController.setProneToggle(false);
     },
   },
   initialSave.settings.hudLayout ?? DEFAULT_HUD_LAYOUT
 );
 
-const debriefUI = new DebriefUI(uiLayer, {
-  onReturnToLair: () => {
-    sound.playClick();
-    continueCampaign();
+const mapSheet = new TacticalMapSheet(uiLayer, {
+  onClose: () => closeMap(),
+  onAssignTarget: (slot, targetId) => {
+    if (!session) return;
+    session.orderCompanionById(slot, targetId, false);
+    closeMap();
   },
-  onReplay: () => {
-    sound.playClick();
-    if (!activeLevel) {
-      enterLairHub('war_table');
-      return;
-    }
-    const roster = saveStore.getState().roster;
-    const clamped: HordeCounts = {
-      normie: Math.min(lastDeployedSquad.normie, roster.normie),
-      crawler: Math.min(lastDeployedSquad.crawler, roster.crawler),
-      skittish: Math.min(lastDeployedSquad.skittish, roster.skittish),
-      brute: Math.min(lastDeployedSquad.brute, roster.brute),
-      kamikaze: Math.min(lastDeployedSquad.kamikaze, roster.kamikaze),
-    };
-    startMission(activeLevel, clamped);
+  onSwapCompanion: (slot, cls) => {
+    if (!session) return;
+    const other = slot === 1 ? companionPair[1] : companionPair[0];
+    if (cls === other) return;
+    companionPair = slot === 1 ? [cls, other] : [other, cls];
+    session.spawnCompanions(companionPair);
+    mapSheet.update(session.getHudState());
   },
-});
-
-// Wire blueprint & tactical pause pointer callbacks on InputController
-inputController.setBlueprintCallbacks({
-  onTap: (_clientX, _clientY, ndcX, ndcY) => {
-    if (!activeSession) return;
-    const hud = activeSession.getHUDState();
-    if (hud.phase === 'blueprint') {
-      activeSession.handleBlueprintTap(ndcX, ndcY, blueprintHUD.getSelection());
-    } else if (hud.phase === 'tactical_pause') {
-      activeSession.handleTacticalPauseTap(ndcX, ndcY);
-    }
-  },
-  onDrag: (deltaX, deltaY) => {
-    if (!activeSession) return;
-    if (activeSession.getHUDState().phase === 'blueprint') {
-      activeSession.handleBlueprintDrag(deltaX, deltaY);
-    }
-  },
-  onZoom: (deltaScale) => {
-    if (!activeSession) return;
-    if (activeSession.getHUDState().phase === 'blueprint') {
-      activeSession.handleBlueprintZoom(deltaScale);
-    }
-  },
-});
-
-// Track keyboard hold duration for 1/2 companion orders
-const keyHoldStart: Record<'A' | 'B', number> = { A: 0, B: 0 };
-
-// Wire desktop keyboard action shortcuts
-inputController.onKeyAction((action) => {
-  if (currentScreen !== 'mission' || !activeSession) return;
-  const hud = activeSession.getHUDState();
-
-  switch (action) {
-    case 'blueprint':
-      if (hud.phase === 'captured') activeSession.finishCapturedOutpost();
-      else if (hud.phase === 'scout') activeSession.openBlueprint();
-      else if (hud.phase === 'blueprint') activeSession.returnToScout();
-      break;
-    case 'map':
-      if (hud.phase === 'captured') activeSession.finishCapturedOutpost();
-      else if (hud.phase === 'scout' || hud.phase === 'raid') activeSession.openBlueprint();
-      break;
-    case 'pause':
-      if (hud.phase === 'raid' || hud.phase === 'tactical_pause' || hud.phase === 'scout') {
-        activeSession.toggleTacticalPause();
-      } else if (hud.phase === 'go_cinematic') {
-        activeSession.skipCinematic();
-      }
-      break;
-    case 'jump':
-      activeSession.actionJump();
-      break;
-    case 'aim_toggle':
-      activeSession.toggleLensOrAim();
-      break;
-    case 'binoculars_toggle':
-      activeSession.toggleBinoculars();
-      break;
-    case 'crouch_toggle':
-      activeSession.toggleCrouch();
-      break;
-    case 'go_a':
-      if (!keyHoldStart.A) {
-        keyHoldStart.A = performance.now();
-        activeSession.beginCompanionAim('A');
-      }
-      break;
-    case 'go_a_up': {
-      const held = keyHoldStart.A > 0 && performance.now() - keyHoldStart.A >= 240;
-      keyHoldStart.A = 0;
-      const already = Boolean(hud.goAFired);
-      activeSession.commitCompanionOrder('A', held);
-      if (activeCoopRaid && !already) coopManager.sendAction('go_a', '', 0, 0, 0);
-      break;
-    }
-    case 'go_b':
-      if (!keyHoldStart.B) {
-        keyHoldStart.B = performance.now();
-        activeSession.beginCompanionAim('B');
-      }
-      break;
-    case 'go_b_up': {
-      const held = keyHoldStart.B > 0 && performance.now() - keyHoldStart.B >= 240;
-      keyHoldStart.B = 0;
-      const already = Boolean(hud.goBFired);
-      activeSession.commitCompanionOrder('B', held);
-      if (activeCoopRaid && !already) coopManager.sendAction('go_b', '', 0, 0, 0);
-      break;
-    }
-    case 'bite':
-      activeSession.actionBite();
-      break;
-    case 'primary_attack':
-      if (activeSession.isFirearmEquipped()) activeSession.actionShoot();
-      else activeSession.actionContextAct();
-      break;
-    case 'interact':
-      activeSession.actionContextAct();
-      break;
-    case 'detonate_c4':
-      activeSession.detonateC4();
-      break;
-    case 'lure':
-      activeSession.actionLure();
-      break;
-    case 'shoot':
-      activeSession.actionShoot();
-      break;
-    case 'weapon_swap':
-      activeSession.swapWeapon();
-      break;
-    case 'scan_down':
-      activeSession.setScanHeld(true);
-      break;
-    case 'scan_up':
-      activeSession.setScanHeld(false);
-      break;
-  }
-});
-
-// v11.0 Alpha Reflex & 6-tool direct weapon shortcuts (Q/V slow-mo, 1..6 tools)
-window.addEventListener('keydown', (e) => {
-  if (currentScreen !== 'mission' || !activeSession) return;
-  if (e.repeat) return;
-  const tag = (e.target as HTMLElement | null)?.tagName;
-  if (tag === 'INPUT' || tag === 'TEXTAREA') return;
-  if (e.code === 'KeyQ' || e.code === 'KeyV') {
-    activeSession.toggleAlphaReflex();
-    return;
-  }
-  const slotMap = ['none', 'pistol', 'shotgun', 'syringe', 'crossbow', 'flare'] as const;
-  const match = /^Digit([1-6])$/.exec(e.code);
-  if (match) {
-    const idx = Number(match[1]) - 1;
-    const wid = slotMap[idx];
-    if (wid) {
-      sound.playClick();
-      activeSession.selectWeapon(wid);
-    }
-  }
-});
-
-// Keep Lair scene + Hub UI synced whenever save state updates
-saveStore.subscribe((save) => {
-  syncLair(save);
-  if (currentScreen === 'lair_hub') {
-    lairHubUI.refresh(save);
-  }
-  if (coopLobbyUI.isVisible()) {
-    coopLobbyUI.update(save, coopManager.getLobbyState());
-  }
-});
-
-function disposeActiveSession(): void {
-  if (activeSession) {
-    activeSession.dispose();
-    activeSession = null;
-  }
-  lastPhase = null;
-  lastHudCrouch = null;
-  lastHudProne = null;
-}
-
-function hideAllUI(): void {
-  storyUI.hide();
-  mainMenuUI.hide();
-  lairHubUI.hide();
-  raidHUD.hide();
-  blueprintHUD.hide();
-  debriefUI.hide();
-  coopLobbyUI.hide();
-  buttonCustomizerUI.hide();
-}
-
-function enterMainMenu(): void {
-  disposeActiveSession();
-  hideAllUI();
-  currentScreen = 'main_menu';
-  inputController.setActive(false);
-  inputController.setBlueprintMode(false);
-  sound.setRainAmbience(false);
-  const save = saveStore.getState();
-  syncLair(save);
-  lairScene.setView('main_menu');
-  mainMenuUI.show(save, ALL_LEVELS);
-}
-
-function enterLairHub(tab: LairTab = 'war_table', preselectLevelId?: string): void {
-  disposeActiveSession();
-  hideAllUI();
-  currentScreen = 'lair_hub';
-  currentLairTab = tab;
-  inputController.setActive(false);
-  inputController.setBlueprintMode(false);
-  sound.setRainAmbience(false);
-
-  const save = saveStore.getState();
-  const zombieSpecs = ZOMBIE_CLASS_ORDER.map((id) => ZOMBIE_CLASSES[id]);
-  syncLair(save);
-  lairScene.setView(
-    currentLairTab === 'garage' ? 'main_menu' : currentLairTab === 'roster' ? 'hero_lab' : currentLairTab
-  );
-  lairHubUI.show(save, ALL_LEVELS, zombieSpecs, ALPHA_UPGRADES, currentLairTab, preselectLevelId);
-}
-
-const FIRST_MISSION_ID = 'r0_escape_pen';
-
-/** Progressive flow: story intro → solo Block B Escape → Boardroom Route World Map once earned. */
-function continueCampaign(): void {
-  const save = saveStore.getState();
-  if (!save.introSeen) {
-    playStoryThen(OPENING_STORY_BEATS, () => {
-      saveStore.markIntroSeen();
-      launchFirstMission();
+  onToggleMood: (mood: SkyMood) => {
+    if (!session) return;
+    void session.setMood(mood).then(() => {
+      if (session) mapSheet.update(session.getHudState());
     });
-    return;
-  }
-  if (!save.unlockedFeatures.lairHub) {
-    launchFirstMission();
-    return;
-  }
-  enterLairHub('war_table');
+  },
+  onOpenCoop: () => {
+    openCoopLobby();
+  },
+  onOpenCustomizer: () => {
+    buttonCustomizerUI.show(saveStore.getState().settings.hudLayout ?? DEFAULT_HUD_LAYOUT);
+  },
+  onToggleSound: () => {
+    const next = !saveStore.getState().settings.soundEnabled;
+    saveStore.updateSettings({ soundEnabled: next });
+    audio.setEnabled(next);
+  },
+  onRestart: () => {
+    if (!session) return;
+    mapSheet.hide();
+    session.restart();
+    inputController.setActive(true);
+  },
+});
+
+const buttonCustomizerUI = new ButtonCustomizerUI(uiLayer, {
+  onSave: (layout) => {
+    saveStore.updateHudLayout(layout);
+    hud.applyLayout(layout);
+    buttonCustomizerUI.hide();
+  },
+  onClose: () => {
+    buttonCustomizerUI.hide();
+  },
+});
+
+const coopManager = new CoopManager({
+  onLobbyChange: (lobbyState) => {
+    coopLobbyUI.update(saveStore.getState(), lobbyState);
+    if (session && activeCoop) {
+      session.setCoopHUDInfo(coopManager.getHUDInfo() ?? undefined);
+    }
+  },
+  onRaidLaunched: (_levelId, _combinedSquad, _isHost, _partnerCallsign) => {
+    coopLobbyUI.hide();
+    activeCoop = true;
+    enterPlay();
+  },
+  onPartnerPose: (partner) => {
+    if (!session || !activeCoop) return;
+    session.updatePartnerState({
+      x: partner.x,
+      y: partner.y,
+      z: partner.z,
+      yaw: partner.yaw,
+      connected: true,
+    });
+    session.setCoopHUDInfo(coopManager.getHUDInfo() ?? undefined);
+  },
+  onRemotePing: () => {},
+  onRemoteAction: () => {},
+  onWorldSnapshot: () => {},
+});
+
+const coopLobbyUI = new CoopLobbyUI(uiLayer, {
+  onClose: () => coopLobbyUI.hide(),
+  onHostRoom: (levelId, heroClass, callsign) => {
+    void coopManager.hostRoom(saveStore.getState(), levelId, heroClass, callsign);
+  },
+  onJoinRoom: (code, heroClass, callsign) => {
+    void coopManager.joinRoom(code, saveStore.getState(), heroClass, callsign);
+  },
+  onLeaveRoom: () => {
+    activeCoop = false;
+    coopManager.leaveRoom();
+  },
+  onSelectHostLevel: (levelId) => coopManager.setHostLevel(levelId),
+  onSelectLocalHero: (heroClass) => coopManager.setLocalHero(saveStore.getState(), heroClass),
+  onToggleReady: () => coopManager.toggleReady(),
+  onLaunchDuo: () => coopManager.launchDuoRaid(),
+  onSetVoiceMode: (mode) => coopManager.setVoiceMode(mode),
+  onTestMic: () => {
+    void coopManager.testMicrophone();
+  },
+});
+
+function openCoopLobby(): void {
+  coopLobbyUI.show(saveStore.getState(), ALL_LEVELS, coopManager.getLobbyState());
 }
 
-function launchFirstMission(): void {
-  const level = getLevelById(FIRST_MISSION_ID) ?? ALL_LEVELS[0];
-  if (level) startMission(level, { ...ZERO_SQUAD });
+function enterPlay(): void {
+  if (!session) return;
+  titleOverlay.hideAll();
+  mapSheet.hide();
+  hud.show();
+  inputController.setActive(true);
+  session.enterPlay();
+  hud.update(session.getHudState());
 }
 
-function playStoryThen(beats: LevelDef['introBeats'], onDone: () => void): void {
-  if (!beats || beats.length === 0) {
-    onDone();
-    return;
-  }
-  disposeActiveSession();
-  hideAllUI();
-  currentScreen = 'story_intro';
+function openMap(): void {
+  if (!session) return;
   inputController.setActive(false);
-  inputController.setBlueprintMode(false);
-  lairScene.setView('main_menu');
-  storyUI.show(beats, () => {
-    storyUI.hide();
-    onDone();
-  });
+  session.setMode('paused');
+  mapSheet.show(session.getHudState());
 }
 
-function handleMissionHUDUpdate(hud: MissionHUDState): void {
-  if (currentScreen !== 'mission' || !activeLevel) return;
-  if (hud.isCrouching !== lastHudCrouch) {
-    lastHudCrouch = hud.isCrouching;
-    inputController.setCrouchToggle(hud.isCrouching);
-  }
-  const prone = Boolean(hud.isProne);
-  if (prone !== lastHudProne) {
-    lastHudProne = prone;
-    inputController.setProneToggle(prone);
-  }
+function closeMap(): void {
+  if (!session) return;
+  mapSheet.hide();
+  session.setMode('play');
+  inputController.setActive(true);
+}
 
-  if (hud.phase !== lastPhase) {
-    lastPhase = hud.phase;
-    const isPointerMode = hud.phase === 'blueprint' || hud.phase === 'tactical_pause';
-    inputController.setBlueprintMode(isPointerMode);
+// Desktop keyboard + mouse FPS controls
+const holdKeyState: Record<1 | 2, { downAt: number; held: boolean; timer: number } | null> = { 1: null, 2: null };
 
-    if (hud.phase === 'blueprint') {
-      raidHUD.hide();
-      blueprintHUD.show(activeLevel, hud);
-    } else {
-      blueprintHUD.hide();
-      raidHUD.show();
+window.addEventListener('keydown', (e) => {
+  if (!session) return;
+  if (e.repeat) return;
+  if (e.code === 'KeyE' || e.code === 'Space') {
+    session.performContextAct();
+  } else if (e.code === 'KeyC' || e.code === 'ControlLeft') {
+    session.toggleCrouch();
+    inputController.setCrouchToggle(session.stance === 'crouch');
+  } else if (e.code === 'KeyZ') {
+    const nextProne = session.stance !== 'prone';
+    session.setProne(nextProne);
+    inputController.setProneToggle(nextProne);
+  } else if (e.code === 'KeyQ') {
+    session.triggerAcousticPulse();
+  } else if (e.code === 'KeyR' || e.code === 'KeyF') {
+    session.cycleWeapon();
+  } else if (e.code === 'Tab' || e.code === 'KeyM' || e.code === 'Escape') {
+    e.preventDefault();
+    if (session.mode === 'play' || session.mode === 'paused') {
+      if (mapSheet.isVisible()) closeMap();
+      else openMap();
+    }
+  } else if (e.code === 'Digit1' || e.code === 'Digit2') {
+    const slot: 1 | 2 = e.code === 'Digit1' ? 1 : 2;
+    const timer = window.setTimeout(() => {
+      const entry = holdKeyState[slot];
+      if (entry) {
+        entry.held = true;
+        session?.startCompanionHold(slot);
+      }
+    }, 220);
+    holdKeyState[slot] = { downAt: performance.now(), held: false, timer };
+  }
+});
+
+window.addEventListener('keyup', (e) => {
+  if (!session) return;
+  if (e.code === 'Digit1' || e.code === 'Digit2') {
+    const slot: 1 | 2 = e.code === 'Digit1' ? 1 : 2;
+    const entry = holdKeyState[slot];
+    if (entry) {
+      window.clearTimeout(entry.timer);
+      session.releaseCompanionHold(slot, entry.held);
+      holdKeyState[slot] = null;
     }
   }
+});
 
-  if (hud.phase === 'blueprint') {
-    blueprintHUD.update(hud);
-  } else {
-    raidHUD.update(hud);
+window.addEventListener('mousedown', (e) => {
+  if (!session || session.mode !== 'play') return;
+  if ((e.target as HTMLElement)?.closest('button')) return;
+  if (e.button === 2) {
+    session.setAds(true);
   }
-}
+});
 
-function handleMissionComplete(result: MissionResultPayload): void {
-  if (activeCoopRaid) {
-    coopManager.endDuoRaid();
-    activeCoopRaid = false;
+window.addEventListener('mouseup', (e) => {
+  if (!session) return;
+  if (e.button === 2) {
+    session.setAds(false);
   }
-  const summary = saveStore.applyRaidResult(result);
-  if (summary.victory) {
-    sound.playVictory();
-  } else {
-    sound.playDefeat();
-  }
+});
 
-  disposeActiveSession();
-  hideAllUI();
-  currentScreen = 'debrief';
-  inputController.setActive(false);
-  inputController.setBlueprintMode(false);
-  sound.setRainAmbience(false);
+window.addEventListener('contextmenu', (e) => {
+  if (session?.mode === 'play') e.preventDefault();
+});
 
-  const updated = saveStore.getState();
-  syncLair(updated);
-  lairScene.setView('main_menu');
-  const showDebrief = (): void => {
-    hideAllUI();
-    currentScreen = 'debrief';
-    debriefUI.show(summary);
-  };
-  if (summary.victory && summary.victoryBeats && summary.victoryBeats.length > 0) {
-    playStoryThen(summary.victoryBeats, showDebrief);
-  } else {
-    showDebrief();
-  }
-}
-
-const introPlayedFor = new Set<string>();
-
-function startMission(
-  level: LevelDef,
-  squad: HordeCounts,
-  coopOpts?: { isHost: boolean; partnerCallsign: string }
-): void {
-  const record = saveStore.getState().records[level.id];
-  if (
-    !coopOpts &&
-    level.introBeats &&
-    level.introBeats.length > 0 &&
-    !record?.cleared &&
-    !introPlayedFor.has(level.id)
-  ) {
-    introPlayedFor.add(level.id);
-    playStoryThen(level.introBeats, () => startMission(level, squad));
-    return;
-  }
-  disposeActiveSession();
-  hideAllUI();
-
-  activeLevel = level;
-  lastDeployedSquad = { ...squad };
-  currentScreen = 'mission';
-
-  const save = saveStore.getState();
-  saveStore.setWorldMapNodeId(level.id);
-  raidHUD.applyHudLayout(save.settings.hudLayout ?? DEFAULT_HUD_LAYOUT);
-
-  activeSession = new LevelSession(level, squad, save, {
-    onHUDUpdate: handleMissionHUDUpdate,
-    onMissionComplete: handleMissionComplete,
-    onOutpostCaptured: () => {},
-    onWeaponStolen: (weapon) => {
-      saveStore.unlockWeapon(weapon);
-    },
-    onCoopAction: (kind, targetId, x, y, z, extra) => {
-      if (activeCoopRaid) {
-        coopManager.sendAction(kind, targetId, x, y, z, extra ?? 0);
-      }
-    },
-    onCoopPing: (kind, x, y, z) => {
-      if (activeCoopRaid) {
-        coopManager.sendPing(kind, x, y, z);
-      }
-    },
-  });
-
-  if (coopOpts) {
-    activeSession.enableCoop(coopOpts.isHost, coopOpts.partnerCallsign);
-    activeSession.setCoopHUDInfo(coopManager.getHUDInfo());
-  }
-
-  activeSession.resize(window.innerWidth, window.innerHeight);
-  activeSession.warmUp(renderer);
-  triggerMissionFadeIn();
-
-  inputController.setActive(true);
-  inputController.setBlueprintMode(false);
-  sound.setRainAmbience(true);
-
-  const initHud = activeSession.getHUDState();
-  handleMissionHUDUpdate(initHud);
-}
-
-function handleResize(): void {
+window.addEventListener('resize', () => {
   const w = window.innerWidth;
   const h = window.innerHeight;
-  renderer.setSize(w, h, false);
-  lairScene.resize(w, h);
-  activeSession?.resize(w, h);
-}
-window.addEventListener('resize', handleResize);
-handleResize();
+  renderer.setSize(w, h);
+  session?.resize(w, h);
+});
 
-let frameCount = 0;
-let ftAvg = 16.7;
-let avgFrameMs = 16.7;
-let maxCombatFrameMs = 0;
+// Boot: preload real MIT/CC0 assets, mount ValleySession, enter Title Camera
+async function boot(): Promise<void> {
+  await assets.preloadAll((pct, label) => {
+    titleOverlay.setProgress(pct, label);
+  });
 
-// QA-only inspection hook (strictly inactive unless URL contains ?qa=1)
-if (typeof window !== 'undefined' && window.location.search.includes('qa=1')) {
+  session = new ValleySession(
+    assets,
+    audio,
+    {
+      onHudUpdate: (st) => {
+        hud.update(st);
+        mapSheet.update(st);
+      },
+      onOpenGearSheet: () => {
+        openMap();
+      },
+      onOutcome: (_victory, stats) => {
+        const cur = saveStore.getState();
+        saveStore.updateSettings(cur.settings);
+        void stats;
+      },
+    },
+    companionPair,
+    3
+  );
+
+  // Clean QA hook for automated Playwright tests
   (window as unknown as Record<string, unknown>).__az = {
-    getSession: () => activeSession,
-    getScreen: () => currentScreen,
-    getSave: () => saveStore.getState(),
     saveStore,
-    coopManager,
-    openCoopLobby,
-    openButtonCustomizer,
-    enterLairHub,
-    raidHUD,
-    storyUI,
-    debriefUI,
-    lairHubUI,
-    lairScene,
-    startMission,
-    getLevelById,
-    ALL_LEVELS,
-    getPerf: () => ({
-      avgFrameMs,
-      maxCombatFrameMs,
-      programs: renderer.info.programs?.length ?? 0,
-      pixelRatio: currentPr,
-    }),
+    getSession: () => session,
+    getStateSnapshot: () => session?.getHudState() ?? null,
+    enterPlay: () => enterPlay(),
+    setMood: (m: SkyMood) => session?.setMood(m),
+    equipWeapon: (w: 'none' | 'pistol' | 'rifle' | 'hatchet') => session?.setWeapon(w),
+    selectCompanions: (a: HeroClassId, b: HeroClassId) => {
+      companionPair = [a, b];
+      session?.spawnCompanions(companionPair);
+    },
+    triggerPulse: () => session?.triggerAcousticPulse() ?? false,
+    toggleAds: () => session?.toggleLensOrAds(),
+    setAds: (on: boolean) => session?.setAds(on),
+    toggleCrouch: () => {
+      if (!session) return;
+      session.toggleCrouch();
+      inputController.setCrouchToggle(session.stance === 'crouch');
+    },
+    setProne: (on: boolean) => {
+      if (!session) return;
+      session.setProne(on);
+      inputController.setProneToggle(on);
+    },
+    startHoldCompanion: (slot: 1 | 2) => session?.startCompanionHold(slot),
+    releaseHoldCompanion: (slot: 1 | 2, wasHold: boolean) => session?.releaseCompanionHold(slot, wasHold),
+    orderCompanion: (slot: 1 | 2, targetId: string, syncMode = false) =>
+      session?.orderCompanionById(slot, targetId, syncMode) ?? false,
+    performAct: () => session?.performContextAct(),
+    openMap: () => openMap(),
+    closeMap: () => closeMap(),
+    openCustomizer: () => buttonCustomizerUI.show(saveStore.getState().settings.hudLayout ?? DEFAULT_HUD_LAYOUT),
+    openCoop: () => openCoopLobby(),
     getRendererInfo: () => ({
-      programs: renderer.info.programs?.length ?? 0,
       calls: renderer.info.render.calls,
       triangles: renderer.info.render.triangles,
+      programs: renderer.info.programs?.length ?? 0,
     }),
-    resetCombatPerf: () => {
-      maxCombatFrameMs = 0;
-    },
   };
+
+  titleOverlay.showTitle();
+
+  let lastTs = performance.now();
+  const loop = (ts: number) => {
+    const dt = Math.min(0.05, (ts - lastTs) / 1000);
+    lastTs = ts;
+    if (session) {
+      const inp = inputController.getInputState();
+      session.update(dt, inp);
+      renderer.render(session.scene, session.camera);
+    }
+    requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
 }
 
-// Kick off on Live 3D Lair Main Menu (auto-open Co-Op modal if ?room=CODE is present!)
-enterMainMenu();
-if (typeof window !== 'undefined') {
-  const params = new URLSearchParams(window.location.search);
-  const inviteRoom = params.get('room');
-  if (inviteRoom) {
-    openCoopLobby(inviteRoom);
-  }
-}
-
-// Main 60fps loop
-let lastTime = performance.now();
-function tick(now: number): void {
-  requestAnimationFrame(tick);
-  const rawMs = now - lastTime;
-  const dt = Math.min(rawMs / 1000, 0.05);
-  lastTime = now;
-
-  if (rawMs > 0 && rawMs < 250) {
-    ftAvg = ftAvg * 0.92 + rawMs * 0.08;
-    avgFrameMs = ftAvg;
-    if (currentScreen === 'mission' && rawMs > maxCombatFrameMs) {
-      maxCombatFrameMs = rawMs;
-    }
-    frameCount++;
-    if (
-      !isSoftwareRenderer &&
-      currentScreen === 'mission' &&
-      frameCount > 120 &&
-      frameCount % 60 === 0
-    ) {
-      if (ftAvg > 28 && currentPr > 0.75) {
-        currentPr = Math.max(0.75, Math.round((currentPr - 0.15) * 100) / 100);
-        renderer.setPixelRatio(currentPr);
-        handleResize();
-      }
-    }
-  }
-
-  if (coopManager.isActive()) {
-    const pose = activeSession && activeCoopRaid ? activeSession.getLocalCoopPose() : undefined;
-    coopManager.tick(
-      dt,
-      pose,
-      activeSession && activeCoopRaid ? () => activeSession!.getWorldSyncSnapshot() : undefined
-    );
-  }
-
-  if (currentScreen === 'mission' && activeSession) {
-    const input = inputController.getInputState();
-    activeSession.update(dt, input);
-    activeSession.render(renderer);
-  } else if (currentScreen === 'story_intro') {
-    // Pause background 3D rendering behind opaque full-screen story cutscenes
-  } else {
-    lairScene.update(dt);
-    lairScene.render(renderer);
-    if (currentScreen === 'lair_hub' && currentLairTab === 'garage') {
-      lairHubUI.updateStationTags(lairScene.getStationScreenPoints());
-    }
-  }
-}
-requestAnimationFrame(tick);
+void boot().catch((err) => {
+  console.error('ALPHA Z boot failed:', err);
+  titleOverlay.setProgress(1, `Error: ${err instanceof Error ? err.message : String(err)}`);
+});

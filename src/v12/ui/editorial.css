@@ -1,0 +1,959 @@
+:root {
+  --bone: #e4dccb;
+  --dim: #a39c8c;
+  --rust: #e2762b;
+  --cold: #8dbbdc;
+  --ink: #0d0e0d;
+  --panel: rgba(10, 11, 10, 0.90);
+  --line: rgba(228, 220, 203, 0.22);
+  --sl: env(safe-area-inset-left, 0px);
+  --sr: env(safe-area-inset-right, 0px);
+  --sb: env(safe-area-inset-bottom, 0px);
+  --st: env(safe-area-inset-top, 0px);
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html, body, #game-root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #080908;
+  color: var(--bone);
+  font: 500 16px/1.3 'Barlow Condensed', system-ui, sans-serif;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  overscroll-behavior: none;
+}
+
+#game-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  outline: none;
+}
+
+#ui-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+button:focus-visible {
+  outline: 2px solid var(--rust);
+  outline-offset: 2px;
+}
+
+.v12-hidden {
+  display: none !important;
+}
+
+.az-hidden {
+  display: none !important;
+}
+
+/* =====================================================================
+ * Loading bar + Title Overlay (editorial left-aligned over live 3D road)
+ * ===================================================================== */
+.v12-load {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  place-items: center;
+  background: #080908;
+  pointer-events: auto;
+  transition: opacity 0.55s ease;
+}
+.v12-load.off {
+  opacity: 0;
+  pointer-events: none;
+}
+.v12-load-box {
+  width: min(320px, 68vw);
+}
+.v12-load-box h1 {
+  margin: 0 0 12px;
+  font-size: 40px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1;
+}
+.v12-load-track {
+  height: 2px;
+  background: rgba(228, 220, 203, 0.16);
+  position: relative;
+}
+.v12-load-fill {
+  height: 100%;
+  width: 0%;
+  background: var(--bone);
+  transition: width 0.2s ease;
+}
+.v12-load-sub {
+  margin-top: 8px;
+  font: 400 11px/1.2 'IBM Plex Mono', monospace;
+  color: var(--dim);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.v12-title {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: flex-start;
+  padding: 0 calc(28px + var(--sr)) calc(26px + var(--sb)) calc(6vw + var(--sl));
+  background: linear-gradient(90deg, rgba(6, 7, 6, 0.84) 0%, rgba(6, 7, 6, 0.34) 44%, transparent 74%);
+  pointer-events: none;
+}
+.v12-title > * {
+  pointer-events: auto;
+}
+.v12-title-kicker {
+  font: 500 11px/1 'IBM Plex Mono', monospace;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--rust);
+  margin-bottom: 6px;
+}
+.v12-title h1 {
+  margin: 0 0 6px -2px;
+  font-size: clamp(46px, 19vh, 118px);
+  font-weight: 700;
+  line-height: 0.9;
+  letter-spacing: -0.015em;
+  color: var(--bone);
+  text-shadow: 0 6px 28px rgba(0, 0, 0, 0.65);
+}
+.v12-title p {
+  margin: 0 0 16px;
+  max-width: 340px;
+  font-size: clamp(15px, 4.4vh, 20px);
+  line-height: 1.2;
+  color: #cfc7b5;
+}
+.v12-title-row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.v12-btn-primary {
+  background: var(--bone);
+  color: var(--ink);
+  font-weight: 700;
+  font-size: 18px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 10px 26px;
+  min-height: 44px;
+  border-radius: 3px;
+}
+.v12-btn-primary:active {
+  background: #fff;
+}
+.v12-btn-ghost {
+  border: 1px solid rgba(228, 220, 203, 0.36);
+  background: rgba(10, 11, 10, 0.55);
+  color: var(--bone);
+  font-weight: 600;
+  font-size: 15px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 9px 16px;
+  min-height: 44px;
+  border-radius: 3px;
+}
+.v12-title-credit {
+  position: fixed;
+  right: calc(18px + var(--sr));
+  bottom: calc(14px + var(--sb));
+  font: 400 10px/1 'IBM Plex Mono', monospace;
+  color: var(--dim);
+  letter-spacing: 0.05em;
+  pointer-events: none;
+}
+
+/* =====================================================================
+ * TouchControls joystick styles (paired with InputController.ts)
+ * ===================================================================== */
+.az-touch-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  pointer-events: auto;
+  touch-action: none;
+}
+.az-touch-overlay.az-inactive {
+  display: none;
+}
+.az-stick-idle {
+  position: absolute;
+  left: 16%;
+  bottom: 18%;
+  width: 78px;
+  height: 78px;
+  margin-left: -39px;
+  margin-bottom: -39px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(228, 220, 203, 0.24);
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  opacity: 0.45;
+}
+.az-stick-idle-nub {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: rgba(228, 220, 203, 0.25);
+}
+.az-stick-idle-lbl {
+  position: absolute;
+  bottom: -16px;
+  font: 500 9px/1 'IBM Plex Mono', monospace;
+  color: rgba(228, 220, 203, 0.5);
+  letter-spacing: 0.12em;
+}
+.az-joystick-base {
+  position: fixed;
+  width: 112px;
+  height: 112px;
+  margin: -56px 0 0 -56px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(228, 220, 203, 0.42);
+  background: radial-gradient(closest-side, rgba(13, 14, 13, 0.26), rgba(13, 14, 13, 0.08));
+  pointer-events: none;
+  display: none;
+}
+.az-joystick-base.az-visible {
+  display: block;
+}
+.az-joystick-knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 40px;
+  height: 40px;
+  margin: -20px 0 0 -20px;
+  border-radius: 50%;
+  background: rgba(228, 220, 203, 0.42);
+}
+.az-joystick-mode-tag {
+  position: absolute;
+  left: 50%;
+  top: -16px;
+  transform: translateX(-50%);
+  font: 500 9px/1 'IBM Plex Mono', monospace;
+  color: var(--rust);
+  letter-spacing: 0.1em;
+}
+.az-portrait-banner {
+  position: fixed;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 95;
+  display: none;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  font-size: 13px;
+  pointer-events: auto;
+}
+@media (orientation: portrait) and (max-width: 720px) {
+  .az-portrait-banner:not(.az-dismissed) {
+    display: flex;
+  }
+}
+.az-portrait-banner__dismiss {
+  color: var(--bone);
+  font-weight: 700;
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+}
+
+/* =====================================================================
+ * In-Game Valley HUD (EXACT 7 fixed-slot customizable controls)
+ * ===================================================================== */
+.v12-hud {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.v12-hud-slot {
+  position: fixed;
+  pointer-events: auto;
+  transform: translate(-50%, -50%);
+  padding: 0;
+  margin: 0;
+  border: 0;
+  display: grid;
+  place-items: center;
+  overflow: visible;
+}
+
+/* Companion A / B circles */
+.v12-comp-btn {
+  border-radius: 50%;
+  background: rgba(12, 13, 12, 0.72);
+  box-shadow: inset 0 0 0 2.5px var(--c, var(--rust));
+}
+.v12-comp-btn.sync {
+  box-shadow: inset 0 0 0 3px var(--c, var(--rust)), 0 0 0 3px rgba(228, 220, 203, 0.55);
+}
+.v12-comp-btn.down {
+  opacity: 0.45;
+  filter: grayscale(1);
+}
+.v12-comp-btn img {
+  position: absolute;
+  inset: 4px;
+  width: calc(100% - 8px);
+  height: calc(100% - 8px);
+  border-radius: 50%;
+  object-fit: cover;
+  pointer-events: none;
+}
+.v12-comp-badge {
+  position: absolute;
+  left: -3px;
+  top: -3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--c, var(--rust));
+  color: var(--ink);
+  font: 700 11px/1 'IBM Plex Mono', monospace;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.v12-comp-tag {
+  position: absolute;
+  bottom: -6px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--c, var(--rust));
+  color: var(--ink);
+  font: 600 9px/1 'IBM Plex Mono', monospace;
+  padding: 2px 5px;
+  border-radius: 2px;
+  letter-spacing: 0.04em;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+/* Primary Action / Bite / Fire button */
+.v12-act-btn {
+  border-radius: 50%;
+  background: rgba(12, 13, 12, 0.52);
+  box-shadow: inset 0 0 0 1.5px rgba(228, 220, 203, 0.34);
+  color: var(--bone);
+  font: 700 11px/1 'Barlow Condensed', sans-serif;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  text-align: center;
+}
+.v12-act-btn.ready {
+  background: rgba(228, 220, 203, 0.92);
+  color: var(--ink);
+  box-shadow: none;
+}
+.v12-act-btn.hot {
+  background: var(--rust);
+  color: var(--ink);
+  box-shadow: none;
+}
+
+/* Crouch, Lens/ADS, Pause buttons */
+.v12-round-btn {
+  border-radius: 50%;
+  background: rgba(12, 13, 12, 0.48);
+  box-shadow: inset 0 0 0 1.5px rgba(228, 220, 203, 0.34);
+  color: var(--bone);
+  font: 600 10px/1 'IBM Plex Mono', monospace;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.v12-round-btn.active {
+  background: rgba(228, 220, 203, 0.92);
+  color: var(--ink);
+  box-shadow: none;
+}
+.v12-round-btn.lean {
+  box-shadow: inset 0 0 0 2px var(--rust);
+}
+
+/* Minimap circle */
+.v12-minimap-btn {
+  border-radius: 50%;
+  overflow: hidden;
+  background: rgba(11, 13, 11, 0.86);
+  box-shadow: 0 0 0 1.5px rgba(228, 220, 203, 0.42);
+}
+.v12-minimap-btn canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* Top-left Objective & 3-Hit Pips next to minimap */
+.v12-obj-strip {
+  position: fixed;
+  left: calc(9vw + 17vh + 12px);
+  top: 6px;
+  max-width: 34vw;
+  padding-left: 9px;
+  border-left: 2.5px solid var(--rust);
+  pointer-events: none;
+}
+.v12-obj-title {
+  font: 700 13px/1.15 'Barlow Condensed', sans-serif;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--bone);
+  text-shadow: 0 1px 3px #000;
+}
+.v12-vitals-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+.v12-hit-pips {
+  display: flex;
+  gap: 3px;
+}
+.v12-pip {
+  width: 14px;
+  height: 4px;
+  background: var(--bone);
+}
+.v12-pip.lost {
+  background: rgba(228, 220, 203, 0.16);
+}
+.v12-meta-tag {
+  font: 500 10px/1 'IBM Plex Mono', monospace;
+  color: var(--dim);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  text-shadow: 0 1px 2px #000;
+}
+.v12-weapon-chip {
+  position: fixed;
+  right: calc(11vw + 24px);
+  top: 8px;
+  pointer-events: auto;
+  padding: 5px 10px;
+  background: rgba(10, 11, 10, 0.68);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  font: 500 11px/1 'IBM Plex Mono', monospace;
+  letter-spacing: 0.06em;
+  color: var(--bone);
+  text-transform: uppercase;
+}
+.v12-weapon-chip em {
+  font-style: normal;
+  color: var(--rust);
+  margin-left: 6px;
+}
+
+/* Center Reticle + 1.4s Bite Arc + Head-Lock ring */
+.v12-cross {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+.v12-cross-dot {
+  position: absolute;
+  left: -1.5px;
+  top: -1.5px;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--bone);
+  box-shadow: 0 0 3px #000;
+}
+.v12-cross-bar {
+  position: absolute;
+  background: rgba(228, 220, 203, 0.85);
+  box-shadow: 0 0 2px #000;
+}
+.v12-cross-bar.h {
+  left: -11px;
+  top: -0.75px;
+  width: 22px;
+  height: 1.5px;
+  clip-path: polygon(0 0, 32% 0, 32% 100%, 68% 100%, 68% 0, 100% 0, 100% 100%, 0 100%);
+}
+.v12-cross-bar.v {
+  left: -0.75px;
+  top: -11px;
+  width: 1.5px;
+  height: 22px;
+  clip-path: polygon(0 0, 100% 0, 100% 32%, 0 32%, 0 68%, 100% 68%, 100% 100%, 0 100%);
+}
+.v12-cross.ads .v12-cross-bar.h { left: -7px; width: 14px; }
+.v12-cross.ads .v12-cross-bar.v { top: -7px; height: 14px; }
+.v12-cross.locked .v12-cross-dot,
+.v12-cross.locked .v12-cross-bar {
+  background: var(--rust);
+}
+
+.v12-progress-ring {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  width: 56px;
+  height: 56px;
+  margin: -28px 0 0 -28px;
+  pointer-events: none;
+  display: none;
+}
+.v12-progress-ring.show {
+  display: block;
+}
+.v12-progress-ring-label {
+  position: fixed;
+  left: 50%;
+  top: calc(50% + 36px);
+  transform: translateX(-50%);
+  font: 600 10px/1 'IBM Plex Mono', monospace;
+  color: var(--rust);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  text-shadow: 0 1px 3px #000;
+  pointer-events: none;
+  display: none;
+}
+.v12-progress-ring-label.show {
+  display: block;
+}
+
+.v12-cover-tag {
+  position: fixed;
+  left: 50%;
+  top: calc(50% - 34px);
+  transform: translateX(-50%);
+  font: 500 9px/1 'IBM Plex Mono', monospace;
+  letter-spacing: 0.14em;
+  color: var(--bone);
+  text-transform: uppercase;
+  background: rgba(10, 11, 10, 0.72);
+  padding: 2px 6px;
+  border-radius: 2px;
+  pointer-events: none;
+  display: none;
+}
+.v12-cover-tag.show {
+  display: block;
+}
+
+/* Directional awareness chevron (HIDDEN when clear!) */
+.v12-alert-arc {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.v12-alert-arc.show {
+  opacity: 1;
+}
+.v12-alert-arc::before {
+  content: '';
+  position: absolute;
+  left: -12px;
+  top: -78px;
+  width: 24px;
+  height: 11px;
+  background: var(--bone);
+  clip-path: polygon(0 100%, 50% 0, 100% 100%, 78% 100%, 50% 42%, 22% 100%);
+}
+.v12-alert-arc.hot::before {
+  background: var(--rust);
+}
+
+/* Hurt + Acoustic Pulse vignettes */
+.v12-hurt {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(ellipse at center, transparent 45%, rgba(120, 14, 8, 0.65) 100%);
+}
+.v12-pulse-fx {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.25s;
+  background: radial-gradient(ellipse at center, transparent 54%, rgba(60, 128, 168, 0.32) 100%);
+}
+.v12-pulse-fx.on {
+  opacity: 1;
+}
+
+/* Field radio / subtitle line */
+.v12-sub {
+  position: fixed;
+  left: 50%;
+  bottom: calc(10px + var(--sb));
+  transform: translateX(-50%);
+  max-width: min(440px, 50vw);
+  text-align: center;
+  font-size: 14px;
+  line-height: 1.2;
+  color: var(--bone);
+  text-shadow: 0 1px 3px #000, 0 0 10px #000;
+  pointer-events: none;
+}
+.v12-sub b {
+  color: var(--rust);
+  margin-right: 6px;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+}
+
+/* Hold-A / Hold-B Crane label */
+.v12-crane-bar {
+  position: fixed;
+  left: 50%;
+  top: 44px;
+  transform: translateX(-50%);
+  padding: 4px 11px;
+  background: var(--panel);
+  border: 1px solid var(--rust);
+  border-radius: 3px;
+  font: 500 10px/1 'IBM Plex Mono', monospace;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--bone);
+  pointer-events: none;
+  display: none;
+}
+.v12-crane-bar.show {
+  display: block;
+}
+
+/* =====================================================================
+ * Tactical Map & Pause Sheet (68% map canvas + 32% matte ink sidebar)
+ * ===================================================================== */
+.v12-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  grid-template-columns: 1fr min(252px, 34vw);
+  background: #0b0d0b;
+  pointer-events: auto;
+}
+.v12-map-wrap {
+  position: relative;
+  overflow: hidden;
+  background: #0e110e;
+}
+.v12-map-wrap canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+}
+.v12-map-hint {
+  position: absolute;
+  left: 12px;
+  bottom: 10px;
+  font: 400 10px/1 'IBM Plex Mono', monospace;
+  color: var(--dim);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  pointer-events: none;
+}
+.v12-side {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 9px 12px;
+  background: #090a09;
+  border-left: 1px solid var(--line);
+  overflow-y: auto;
+}
+.v12-side h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  line-height: 1.05;
+}
+.v12-side-label {
+  font: 500 9px/1 'IBM Plex Mono', monospace;
+  color: var(--dim);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  margin-top: 2px;
+}
+.v12-slot-toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+}
+.v12-slot-toggle button {
+  min-height: 26px;
+  border-radius: 2px;
+  border: 1px solid var(--line);
+  font: 600 10px/1 'IBM Plex Mono', monospace;
+  letter-spacing: 0.05em;
+}
+.v12-slot-toggle button.sel-a {
+  background: var(--rust);
+  color: var(--ink);
+  border-color: var(--rust);
+}
+.v12-slot-toggle button.sel-b {
+  background: var(--cold);
+  color: var(--ink);
+  border-color: var(--cold);
+}
+.v12-pack-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+}
+.v12-pack-pick {
+  position: relative;
+  aspect-ratio: 1;
+  border-radius: 2px;
+  overflow: hidden;
+  border: 1.5px solid rgba(228, 220, 203, 0.2);
+}
+.v12-pack-pick img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.v12-pack-pick.is-a {
+  border-color: var(--rust);
+}
+.v12-pack-pick.is-b {
+  border-color: var(--cold);
+}
+.v12-side-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: auto;
+}
+.v12-side-btn {
+  min-height: 26px;
+  padding: 2px 9px;
+  text-align: left;
+  border-radius: 2px;
+  border: 1px solid var(--line);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.v12-side-btn.primary {
+  background: var(--bone);
+  color: var(--ink);
+  border-color: var(--bone);
+  justify-content: center;
+}
+
+/* Victory / Defeat compact editorial card */
+.v12-outcome {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  display: grid;
+  place-items: center;
+  background: rgba(6, 7, 6, 0.78);
+  pointer-events: auto;
+}
+.v12-outcome-card {
+  width: min(360px, 84vw);
+  background: #0b0c0b;
+  border: 1px solid var(--line);
+  padding: 20px 24px;
+}
+.v12-outcome-card small {
+  font: 500 10px/1 'IBM Plex Mono', monospace;
+  letter-spacing: 0.14em;
+  color: var(--rust);
+  text-transform: uppercase;
+}
+.v12-outcome-card h2 {
+  margin: 4px 0 8px;
+  font-size: 34px;
+  font-weight: 700;
+  line-height: 1;
+  text-transform: uppercase;
+}
+.v12-outcome-stats {
+  display: flex;
+  gap: 18px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 14px;
+  font: 500 12px/1.2 'IBM Plex Mono', monospace;
+}
+.v12-outcome-stats span {
+  display: block;
+  color: var(--dim);
+  font-size: 10px;
+}
+
+/* Editorial styles for reused ButtonCustomizerUI & CoopLobbyUI */
+.az-btn-ed-root,
+.az-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  pointer-events: auto;
+  background: rgba(6, 7, 6, 0.86);
+  color: var(--bone);
+  display: grid;
+  place-items: center;
+  font-family: 'Barlow Condensed', sans-serif;
+}
+.az-btn-ed-grid {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgba(228, 220, 203, 0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(228, 220, 203, 0.06) 1px, transparent 1px);
+  background-size: 10% 10%;
+}
+.az-btn-ed-item {
+  position: fixed;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: rgba(14, 15, 14, 0.8);
+  border: 1.5px solid rgba(228, 220, 203, 0.5);
+  display: grid;
+  place-items: center;
+  font: 600 10px/1 'IBM Plex Mono', monospace;
+  color: var(--bone);
+  touch-action: none;
+  cursor: grab;
+}
+.az-btn-ed-item.az-ed-sel {
+  border-color: var(--rust);
+  background: rgba(226, 118, 43, 0.25);
+}
+.az-m-badge {
+  position: absolute;
+  top: -4px;
+  left: -4px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 10px;
+  font-weight: 700;
+}
+.az-btn-ed-bar {
+  position: fixed;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  background: #0a0b0a;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  white-space: nowrap;
+}
+.az-ed-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 500 11px/1 'IBM Plex Mono', monospace;
+}
+.az-ed-slider-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: 500 10px/1 'IBM Plex Mono', monospace;
+  color: var(--dim);
+}
+.az-ed-slider-wrap input {
+  accent-color: var(--rust);
+  width: 84px;
+}
+.az-ed-actions {
+  display: flex;
+  gap: 6px;
+}
+.az-btn {
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  font: 600 11px/1 'IBM Plex Mono', monospace;
+  color: var(--bone);
+  background: rgba(228, 220, 203, 0.08);
+}
+.az-btn-go {
+  background: var(--bone);
+  color: var(--ink);
+  border-color: var(--bone);
+}
+.az-modal-card {
+  width: min(620px, 92vw);
+  max-height: 92vh;
+  overflow-y: auto;
+  background: #0b0c0b;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  padding: 14px 16px;
+  color: var(--bone);
+}
