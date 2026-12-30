@@ -1,7 +1,7 @@
 import {
   dist2,
   findPath,
-  resolveCircleBoxes,
+  stepWithWallSlide,
   yawToRad,
   type BoxCol,
   type DoorSim,
@@ -139,6 +139,7 @@ export class CompanionSim {
   public readonly slot: 1 | 2;
   public readonly cls: HeroClassId;
   public readonly stats: HeroRoleStats;
+  public readonly rank: number;
   public x: number;
   public z: number;
   public yawRad: number;
@@ -154,21 +155,36 @@ export class CompanionSim {
 
   private path: V2[] = [];
   private pathIdx = 0;
+  private pathGoal: V2 | null = null;
   private repathTimer = 0;
+  private stuckTimer = 0;
+  private stuckAnchor: V2;
   private workTimer = 0;
   private attackCooldown = 0;
   private usedCulvert = false;
   private boomed = false;
 
-  constructor(slot: 1 | 2, cls: HeroClassId, start: V2, yawRad = Math.PI) {
+  constructor(slot: 1 | 2, cls: HeroClassId, start: V2, yawRad = Math.PI, rank = 1) {
     this.slot = slot;
     this.cls = cls;
-    this.stats = HERO_ROLE_STATS[cls];
+    this.rank = Math.max(1, rank);
+    const base = HERO_ROLE_STATS[cls];
+    const hpMult = 1 + (this.rank - 1) * 0.2;
+    const spdMult = 1 + (this.rank - 1) * 0.1;
+    const dmgMult = 1 + (this.rank - 1) * 0.22;
+    this.stats = {
+      ...base,
+      maxHp: Number((base.maxHp * hpMult).toFixed(1)),
+      speed: Number((base.speed * spdMult).toFixed(2)),
+      damage: Number((base.damage * dmgMult).toFixed(2)),
+      sabotageSpeed: Number((base.sabotageSpeed * spdMult).toFixed(2)),
+    };
     this.x = start.x;
     this.z = start.z;
     this.yawRad = yawRad;
     this.maxHp = this.stats.maxHp;
     this.hp = this.maxHp;
+    this.stuckAnchor = { x: start.x, z: start.z };
   }
 
   public get alive(): boolean {
@@ -247,6 +263,7 @@ export class CompanionSim {
 
   public goTo(dest: V2, env: CompanionEnv, force = false): void {
     if (!force && this.path.length > 0 && this.repathTimer > 0) return;
+    this.pathGoal = { x: dest.x, z: dest.z };
     this.path = findPath(
       this,
       dest,
@@ -257,6 +274,8 @@ export class CompanionSim {
     );
     this.pathIdx = 0;
     this.repathTimer = 1.0;
+    this.stuckTimer = 0;
+    this.stuckAnchor = { x: this.x, z: this.z };
   }
 
   private stepPath(moveSpeed: number, dt: number, env: CompanionEnv): boolean {
@@ -265,7 +284,7 @@ export class CompanionSim {
       return true;
     }
     const wp = this.path[this.pathIdx];
-    if (dist2(this, wp) < 0.5) {
+    if (dist2(this, wp) < 0.55) {
       this.pathIdx++;
       if (this.pathIdx >= this.path.length) {
         this.speed = 0;
@@ -276,10 +295,27 @@ export class CompanionSim {
     const yaw = yawToRad(this, tgt);
     this.yawRad = yaw;
     this.speed = moveSpeed;
-    const p = { x: this.x + Math.sin(yaw) * moveSpeed * dt, z: this.z + Math.cos(yaw) * moveSpeed * dt };
-    resolveCircleBoxes(p, 0.28, env.boxes, env.bounds, 0);
+
+    const p: V2 = { x: this.x, z: this.z };
+    const res = stepWithWallSlide(p, tgt, moveSpeed, dt, 0.28, env.boxes, env.bounds, 0);
     this.x = p.x;
     this.z = p.z;
+
+    this.stuckTimer += dt;
+    if (this.stuckTimer >= 0.42) {
+      const net = dist2(this, this.stuckAnchor);
+      this.stuckAnchor = { x: this.x, z: this.z };
+      this.stuckTimer = 0;
+      if (net < 0.16 || res.blocked) {
+        if (this.pathIdx + 1 < this.path.length && dist2(this, this.path[this.pathIdx]) < 1.45) {
+          this.pathIdx++;
+        } else if (this.pathGoal) {
+          this.path = findPath(this, this.pathGoal, env.boxes, env.doors, env.bounds, this.cls);
+          this.pathIdx = 0;
+          this.repathTimer = 0.7;
+        }
+      }
+    }
     return false;
   }
 

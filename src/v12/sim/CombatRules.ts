@@ -247,7 +247,8 @@ export function computeCoverLean(
 }
 
 // ---------------------------------------------------------------------------
-// Scarce Ammo + Crisp Head-Lock ADS Auto-Fire
+// ---------------------------------------------------------------------------
+// Exact Anatomical Head-Sphere Ballistics + Unlockable "Instinct" Auto-Fire
 // ---------------------------------------------------------------------------
 
 export interface HeadLockTarget {
@@ -255,6 +256,7 @@ export interface HeadLockTarget {
   headX: number;
   headY: number;
   headZ: number;
+  feetY?: number;
   alive: boolean;
 }
 
@@ -265,11 +267,135 @@ export interface HeadLockEvalResult {
   autoFire: boolean;
 }
 
-export const HEAD_LOCK_CONE_DEG = 4.5;
-export const HEAD_LOCK_COMMIT_SEC = 0.16;
+export interface ShotHitResult {
+  hit: boolean;
+  guardId: string | null;
+  zone: 'head' | 'body' | 'none';
+  distance: number;
+  hitPoint: { x: number; y: number; z: number };
+}
 
+/** Exact anatomical skull sphere radius (meters) — no generous aim cone */
+export const EXACT_HEAD_RADIUS = 0.145;
+export const TORSO_HIT_RADIUS = 0.27;
+export const HEAD_LOCK_COMMIT_SEC = 0.18;
+
+/**
+ * Exact 3D ray-vs-sphere intersection. Returns hit distance along unit ray dir, or -1 on miss.
+ */
+export function raySphereIntersect(
+  origin: { x: number; y: number; z: number },
+  dir: { x: number; y: number; z: number },
+  center: { x: number; y: number; z: number },
+  radius: number
+): number {
+  const ox = origin.x - center.x;
+  const oy = origin.y - center.y;
+  const oz = origin.z - center.z;
+  const b = ox * dir.x + oy * dir.y + oz * dir.z;
+  const c = ox * ox + oy * oy + oz * oz - radius * radius;
+  const disc = b * b - c;
+  if (disc < 0) return -1;
+  const sq = Math.sqrt(disc);
+  const t0 = -b - sq;
+  if (t0 > 0.15) return t0;
+  const t1 = -b + sq;
+  return t1 > 0.15 ? t1 : -1;
+}
+
+/**
+ * Exact 3D raycast against all alive guards:
+ * - Strict 0.145m skull sphere = lethal headshot
+ * - Vertical torso cylinder (0.27m radius, feet+0.18m..head-0.13m) = non-lethal body wound
+ * - Blocked by solid world walls/cover
+ */
+export function raycastGuardShot(opts: {
+  camPos: { x: number; y: number; z: number };
+  camDir: { x: number; y: number; z: number };
+  maxRange: number;
+  targets: HeadLockTarget[];
+  boxes: BoxCol[];
+}): ShotHitResult {
+  const len = Math.hypot(opts.camDir.x, opts.camDir.y, opts.camDir.z) || 1;
+  const dx = opts.camDir.x / len;
+  const dy = opts.camDir.y / len;
+  const dz = opts.camDir.z / len;
+  const unitDir = { x: dx, y: dy, z: dz };
+
+  // Compute solid world wall hit distance along the ray
+  const farX = opts.camPos.x + dx * opts.maxRange;
+  const farY = opts.camPos.y + dy * opts.maxRange;
+  const farZ = opts.camPos.z + dz * opts.maxRange;
+  const wallRay = raycastWorld(opts.camPos.x, opts.camPos.y, opts.camPos.z, farX, farY, farZ, opts.boxes, true);
+  const wallDist = wallRay.hit ? wallRay.t * opts.maxRange : opts.maxRange;
+
+  let bestDist = wallDist;
+  let bestId: string | null = null;
+  let bestZone: 'head' | 'body' | 'none' = 'none';
+
+  for (const t of opts.targets) {
+    if (!t.alive) continue;
+
+    // 1. Exact anatomical head sphere check
+    const headT = raySphereIntersect(
+      opts.camPos,
+      unitDir,
+      { x: t.headX, y: t.headY, z: t.headZ },
+      EXACT_HEAD_RADIUS
+    );
+    if (headT > 0.25 && headT < bestDist) {
+      bestDist = headT;
+      bestId = t.id;
+      bestZone = 'head';
+      continue;
+    }
+
+    // 2. Vertical torso/body cylinder intersection (non-lethal wound + stagger)
+    const feetY = t.feetY ?? Math.max(0, t.headY - 1.58);
+    const bodyMinY = feetY + 0.18;
+    const bodyMaxY = t.headY - 0.13;
+    const ox = opts.camPos.x - t.headX;
+    const oz = opts.camPos.z - t.headZ;
+    const a = dx * dx + dz * dz;
+    if (a > 1e-6) {
+      const b = 2 * (ox * dx + oz * dz);
+      const c = ox * ox + oz * oz - TORSO_HIT_RADIUS * TORSO_HIT_RADIUS;
+      const disc = b * b - 4 * a * c;
+      if (disc >= 0) {
+        const tHit = (-b - Math.sqrt(disc)) / (2 * a);
+        if (tHit > 0.25 && tHit < bestDist) {
+          const hitY = opts.camPos.y + dy * tHit;
+          if (hitY >= bodyMinY && hitY <= bodyMaxY) {
+            bestDist = tHit;
+            bestId = t.id;
+            bestZone = 'body';
+          }
+        }
+      }
+    }
+  }
+
+  return {
+    hit: bestId !== null,
+    guardId: bestId,
+    zone: bestZone,
+    distance: bestDist,
+    hitPoint: {
+      x: opts.camPos.x + dx * bestDist,
+      y: opts.camPos.y + dy * bestDist,
+      z: opts.camPos.z + dz * bestDist,
+    },
+  };
+}
+
+/**
+ * Evaluates ADS Head-Lock Auto-Fire.
+ * Strictly gated behind unlocking the "Instinct" skill AND placing the reticle directly on the
+ * guard's exact 0.145m skull sphere with clear line of sight.
+ */
 export function evaluateAdsHeadLock(opts: {
   adsActive: boolean;
+  instinctUnlocked: boolean;
   ammo: number;
   fireCooldown: number;
   maxRange: number;
@@ -281,7 +407,7 @@ export function evaluateAdsHeadLock(opts: {
   prevLockTimer: number;
   dt: number;
 }): { result: HeadLockEvalResult; nextLockId: string | null; nextLockTimer: number } {
-  if (!opts.adsActive || opts.ammo <= 0) {
+  if (!opts.adsActive || !opts.instinctUnlocked || opts.ammo <= 0) {
     return {
       result: { lockedTargetId: null, angleDeg: 99, progress: 0, autoFire: false },
       nextLockId: null,
@@ -293,20 +419,22 @@ export function evaluateAdsHeadLock(opts: {
   const dx0 = opts.camDir.x / lenDir;
   const dy0 = opts.camDir.y / lenDir;
   const dz0 = opts.camDir.z / lenDir;
+  const unitDir = { x: dx0, y: dy0, z: dz0 };
 
   let bestId: string | null = null;
-  let bestAng = HEAD_LOCK_CONE_DEG;
+  let bestDist = opts.maxRange;
+  let bestAng = 99;
 
   for (const t of opts.targets) {
     if (!t.alive) continue;
-    const tx = t.headX - opts.camPos.x;
-    const ty = t.headY - opts.camPos.y;
-    const tz = t.headZ - opts.camPos.z;
-    const d = Math.hypot(tx, ty, tz);
-    if (d < 0.5 || d > opts.maxRange) continue;
-    const dot = Math.min(1, Math.max(-1, (tx * dx0 + ty * dy0 + tz * dz0) / d));
-    const angDeg = (Math.acos(dot) * 180) / Math.PI;
-    if (angDeg > bestAng) continue;
+    const hitT = raySphereIntersect(
+      opts.camPos,
+      unitDir,
+      { x: t.headX, y: t.headY, z: t.headZ },
+      EXACT_HEAD_RADIUS
+    );
+    if (hitT < 0.4 || hitT > bestDist) continue;
+
     const block = raycastWorld(
       opts.camPos.x,
       opts.camPos.y,
@@ -314,12 +442,19 @@ export function evaluateAdsHeadLock(opts: {
       t.headX,
       t.headY,
       t.headZ,
-      boxesOrEmpty(opts.boxes),
+      opts.boxes,
       true
     );
-    if (block.hit && block.t < 0.94) continue;
-    bestAng = angDeg;
+    if (block.hit && block.t < 0.96) continue;
+
+    const tx = t.headX - opts.camPos.x;
+    const ty = t.headY - opts.camPos.y;
+    const tz = t.headZ - opts.camPos.z;
+    const d = Math.hypot(tx, ty, tz) || 1;
+    const dot = Math.min(1, Math.max(-1, (tx * dx0 + ty * dy0 + tz * dz0) / d));
+    bestDist = hitT;
     bestId = t.id;
+    bestAng = (Math.acos(dot) * 180) / Math.PI;
   }
 
   if (!bestId) {
@@ -344,8 +479,4 @@ export function evaluateAdsHeadLock(opts: {
     nextLockId: autoFire ? null : bestId,
     nextLockTimer: autoFire ? 0 : timer,
   };
-}
-
-function boxesOrEmpty(boxes: BoxCol[]): BoxCol[] {
-  return boxes;
 }

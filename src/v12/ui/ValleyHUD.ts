@@ -12,6 +12,7 @@ export interface ValleyHUDCallbacks {
   onOpenMap: () => void;
   onCycleWeapon: () => void;
   onRestart: () => void;
+  onNextZone?: () => void;
 }
 
 const HUD_IDS: HudButtonId[] = ['comp_a', 'comp_b', 'act', 'crouch', 'lens', 'pause', 'minimap'];
@@ -19,7 +20,7 @@ const HOLD_MS = 240;
 const PRONE_MS = 340;
 
 /**
- * Exact 7-control Mobile Two-Thumb Landscape HUD using quiet editorial styling.
+ * Exact 7-control Mobile Two-Thumb Landscape HUD using Graphic Noir editorial styling.
  * Positions are centres (% viewport W/H); sizes are diameters (% viewport H).
  * State changes NEVER alter a button's position or size (maxDriftPx === 0).
  */
@@ -54,6 +55,7 @@ export class ValleyHUD {
   private readonly outcomeKicker: HTMLElement;
   private readonly outcomeTitle: HTMLHeadingElement;
   private readonly outcomeStats: HTMLDivElement;
+  private readonly nextZoneBtn: HTMLButtonElement;
 
   private layout: HudLayout;
   private lastPortraitA = '';
@@ -76,23 +78,23 @@ export class ValleyHUD {
         <span class="v12-comp-badge">B</span>
         <span class="v12-comp-tag" data-el="tag-b">HOLD</span>
       </button>
-      <button type="button" class="v12-hud-slot v12-act-btn" data-hud-btn="act" aria-label="Action">FIRE</button>
-      <button type="button" class="v12-hud-slot v12-round-btn" data-hud-btn="crouch" aria-label="Crouch">LOW</button>
-      <button type="button" class="v12-hud-slot v12-round-btn" data-hud-btn="lens" aria-label="ADS or Pulse">ADS</button>
+      <button type="button" class="v12-hud-slot v12-act-btn" data-hud-btn="act" aria-label="Action">JUMP</button>
+      <button type="button" class="v12-hud-slot v12-round-btn" data-hud-btn="crouch" aria-label="Crouch">STD</button>
+      <button type="button" class="v12-hud-slot v12-round-btn" data-hud-btn="lens" aria-label="ADS or Pulse">PULSE</button>
       <button type="button" class="v12-hud-slot v12-round-btn" data-hud-btn="pause" aria-label="Map and Pause">II</button>
       <button type="button" class="v12-hud-slot v12-minimap-btn" data-hud-btn="minimap" aria-label="Tactical Map">
         <canvas width="128" height="128" data-el="minimap"></canvas>
       </button>
 
       <div class="v12-obj-strip">
-        <div class="v12-obj-title" data-el="obj">Breach Haven Roadblock</div>
+        <div class="v12-obj-title" data-el="obj">Containment Wing</div>
         <div class="v12-vitals-row">
           <div class="v12-hit-pips" data-el="pips"></div>
           <span class="v12-meta-tag" data-el="meta">SHADE</span>
         </div>
       </div>
 
-      <button type="button" class="v12-weapon-chip" data-el="weapon">PISTOL <em>4</em></button>
+      <button type="button" class="v12-weapon-chip" data-el="weapon">CLAWS</button>
 
       <div class="v12-cross" data-el="cross">
         <div class="v12-cross-dot"></div>
@@ -100,8 +102,8 @@ export class ValleyHUD {
         <div class="v12-cross-bar v"></div>
       </div>
       <svg class="v12-progress-ring" data-el="ring" viewBox="0 0 56 56">
-        <circle cx="28" cy="28" r="24" fill="none" stroke="rgba(228,220,203,0.2)" stroke-width="3" />
-        <circle data-el="ring-arc" cx="28" cy="28" r="24" fill="none" stroke="#e2762b" stroke-width="3.5" stroke-dasharray="150.8" stroke-dashoffset="150.8" transform="rotate(-90 28 28)" />
+        <circle cx="28" cy="28" r="24" fill="none" stroke="rgba(239,232,216,0.22)" stroke-width="3" />
+        <circle data-el="ring-arc" cx="28" cy="28" r="24" fill="none" stroke="#d93829" stroke-width="3.5" stroke-dasharray="150.8" stroke-dashoffset="150.8" transform="rotate(-90 28 28)" />
       </svg>
       <div class="v12-progress-ring-label" data-el="ring-label"></div>
       <div class="v12-cover-tag" data-el="cover">COVER</div>
@@ -113,10 +115,13 @@ export class ValleyHUD {
 
       <div class="v12-outcome v12-hidden" data-el="outcome">
         <div class="v12-outcome-card">
-          <small data-el="out-kicker">HAVEN CHECKPOINT</small>
+          <small data-el="out-kicker">HAVEN VALLEY</small>
           <h2 data-el="out-title">SECURED</h2>
           <div class="v12-outcome-stats" data-el="out-stats"></div>
-          <button type="button" class="v12-btn-primary" data-action="restart" style="width:100%">PLAY AGAIN</button>
+          <div style="display:flex;gap:8px;width:100%">
+            <button type="button" class="v12-btn-primary" data-action="next-zone" style="flex:1">NEXT ZONE →</button>
+            <button type="button" class="v12-btn-ghost" data-action="restart" style="flex:1">REPLAY</button>
+          </div>
         </div>
       </div>
     `;
@@ -159,6 +164,7 @@ export class ValleyHUD {
     this.outcomeKicker = this.root.querySelector('[data-el="out-kicker"]')!;
     this.outcomeTitle = this.root.querySelector('[data-el="out-title"]')!;
     this.outcomeStats = this.root.querySelector('[data-el="out-stats"]')!;
+    this.nextZoneBtn = this.root.querySelector('[data-action="next-zone"]')!;
 
     this.applyLayout(this.layout);
     this.bindEvents(callbacks);
@@ -247,6 +253,10 @@ export class ValleyHUD {
       cb.onCycleWeapon();
     });
     this.outcomeEl.querySelector('[data-action="restart"]')!.addEventListener('click', cb.onRestart);
+    this.nextZoneBtn.addEventListener('click', () => {
+      if (cb.onNextZone) cb.onNextZone();
+      else cb.onOpenMap();
+    });
   }
 
   public show(): void {
@@ -275,10 +285,10 @@ export class ValleyHUD {
     this.slotEls.comp_b.classList.toggle('sync', b.syncArmed);
     this.slotEls.comp_b.classList.toggle('down', !b.alive);
 
-    // Act button (look only — never position or size!)
+    // Act button (look only — NEVER position or size!)
     this.actBtn.textContent = st.actLabel;
-    this.actBtn.classList.toggle('ready', st.actEnabled && st.actKind !== 'sync_bite');
-    this.actBtn.classList.toggle('hot', st.actKind === 'sync_bite' || (st.adsActive && st.headLocked));
+    this.actBtn.classList.toggle('ready', st.actEnabled && st.actKind !== 'sync_bite' && st.actKind !== 'climb');
+    this.actBtn.classList.toggle('hot', st.actKind === 'sync_bite' || st.actKind === 'climb' || (st.adsActive && st.headLocked));
 
     // Crouch / Prone look
     this.crouchBtn.textContent = st.stance === 'prone' ? 'PRONE' : st.stance === 'crouch' ? 'LOW' : 'STD';
@@ -289,7 +299,7 @@ export class ValleyHUD {
     this.lensBtn.textContent = st.lensLabel;
     this.lensBtn.classList.toggle('active', st.adsActive || st.pulseActive);
 
-    // Objective + 3–4 hit pips + light exposure
+    // Objective + 3–4 hit pips + light exposure + supply balance
     this.objTitle.textContent = st.objective;
     let pipsHtml = '';
     for (let i = 0; i < st.maxHits; i++) {
@@ -297,28 +307,30 @@ export class ValleyHUD {
     }
     this.hitPips.innerHTML = pipsHtml;
     const expLabel = st.shine < 0.36 ? 'SHADE' : st.shine < 0.68 ? 'DIM' : 'LIT';
-    this.metaTag.textContent = `${expLabel} · ${st.guardsAlive}/${st.guardsTotal}`;
+    this.metaTag.textContent = `${expLabel} · ${st.guardsAlive}/${st.guardsTotal} · ${st.supply} SUP`;
 
-    // Weapon chip
+    // Weapon / Gadget chip
     const wName = st.weapon === 'none' ? 'CLAWS' : st.weapon.toUpperCase();
-    const wAmmo = st.weapon === 'pistol' || st.weapon === 'rifle' ? `<em>${st.ammo}</em>` : '';
-    this.weaponChip.innerHTML = `${wName}${wAmmo}`;
+    const showAmmo = st.weapon === 'pistol' || st.weapon === 'rifle' || st.weapon === 'stone' || st.weapon === 'c4';
+    const wAmmo = showAmmo ? `<em>${st.ammo}</em>` : '';
+    const inst = st.instinctUnlocked && (st.weapon === 'pistol' || st.weapon === 'rifle') ? ' · INS' : '';
+    this.weaponChip.innerHTML = `${wName}${wAmmo}${inst}`;
 
-    // Crosshair + ADS Head-Lock + 1.4s Bite arc
+    // Crosshair + Instinct Head-Lock + 1.4s Bite arc
     this.crossEl.classList.toggle('ads', st.adsActive);
     this.crossEl.classList.toggle('locked', st.headLocked);
-    const showRing = st.biteActive || (st.adsActive && st.headLockProgress > 0.05);
+    const showRing = st.biteActive || (st.adsActive && st.instinctUnlocked && st.headLockProgress > 0.05);
     this.ringSvg.classList.toggle('show', showRing);
     this.ringLabel.classList.toggle('show', showRing);
     if (showRing) {
       const p = st.biteActive ? st.biteProgress : st.headLockProgress;
       this.ringArc.setAttribute('stroke-dashoffset', String(150.8 * (1 - p)));
-      this.ringLabel.textContent = st.biteActive ? 'BITE' : 'LOCK';
+      this.ringLabel.textContent = st.biteActive ? 'BITE' : 'INSTINCT';
     }
     this.coverTag.classList.toggle('show', st.coverLeanActive || (st.coverNear && !st.adsActive));
     this.coverTag.textContent = st.coverLeanActive ? 'LEAN' : 'COVER';
 
-    // Directional alert arc (strictly hidden when no guard is actively spotting/fighting)
+    // Directional alert arc
     this.alertArc.classList.toggle('show', st.alertVisible);
     this.alertArc.classList.toggle('hot', st.suspicionMax >= 0.95);
     if (st.alertVisible) {
@@ -346,12 +358,13 @@ export class ValleyHUD {
     const showOut = st.mode === 'victory' || st.mode === 'defeat';
     this.outcomeEl.classList.toggle('v12-hidden', !showOut);
     if (showOut) {
-      this.outcomeKicker.textContent = st.mode === 'victory' ? 'HAVEN CHECKPOINT' : 'OVERRUN';
+      this.outcomeKicker.textContent = st.zoneTitle;
       this.outcomeTitle.textContent = st.mode === 'victory' ? 'SECURED' : 'DOWN';
+      this.nextZoneBtn.classList.toggle('v12-hidden', st.mode !== 'victory');
       this.outcomeStats.innerHTML = `
         <div><span>GUARDS</span>${st.guardsTotal - st.guardsAlive}/${st.guardsTotal}</div>
         <div><span>PULLED</span>${st.pulledCount}</div>
-        <div><span>POWER</span>${st.mainsPower ? 'ON' : 'CUT'}</div>
+        <div><span>SUPPLY</span>${st.supply}</div>
       `;
     }
 
@@ -368,68 +381,70 @@ export class ValleyHUD {
     if (!ctx) return;
     const S = 128;
     ctx.clearRect(0, 0, S, S);
-    ctx.fillStyle = '#0e110f';
+    ctx.fillStyle = '#0f1012';
     ctx.fillRect(0, 0, S, S);
 
-    // Local space centered on player (scale 1.7px/m)
-    const scale = 1.85;
+    const scale = 1.95;
     const cx = S / 2;
     const cy = S / 2;
-    const toX = (wx: number, _wz: number) => cx + (wx - st.playerX) * scale;
-    const toY = (_wx: number, wz: number) => cy + (wz - st.playerZ) * scale;
+    const toX = (wx: number) => cx + (wx - st.playerX) * scale;
+    const toY = (wz: number) => cy + (wz - st.playerZ) * scale;
 
-    // Compound perimeter rectangle (-28..26, -22..14)
-    ctx.strokeStyle = 'rgba(228,220,203,0.34)';
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(toX(-28, -22), toY(-28, -22), 54 * scale, 36 * scale);
-
-    // Road line
-    ctx.strokeStyle = 'rgba(228,220,203,0.22)';
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.moveTo(toX(6, 14), toY(6, 14));
-    ctx.lineTo(toX(6, 65), toY(6, 65));
-    ctx.stroke();
-
-    // Gear markers
-    for (const g of st.radarGear) {
-      if (g.used) continue;
-      ctx.fillStyle = g.kind === 'radio' ? '#e2762b' : '#8dbbdc';
-      ctx.fillRect(toX(g.x, g.z) - 2.5, toY(g.x, g.z) - 2.5, 5, 5);
+    // Dynamic zone buildings & yard outlines
+    ctx.strokeStyle = 'rgba(239,232,216,0.38)';
+    ctx.lineWidth = 1.3;
+    for (const r of st.mapOutlineRects) {
+      ctx.fillStyle = r.fill ?? '#1b1d20';
+      ctx.fillRect(toX(r.x0), toY(r.z0), (r.x1 - r.x0) * scale, (r.z1 - r.z0) * scale);
+      ctx.strokeRect(toX(r.x0), toY(r.z0), (r.x1 - r.x0) * scale, (r.z1 - r.z0) * scale);
     }
 
-    // Guards (only visible when pulsed OR fighting OR within close proximity 11m)
+    // Climbable windows (subtle newsprint/cyan pips)
+    for (const w of st.radarWindows) {
+      if (w.kind !== 'window') continue;
+      ctx.fillStyle = w.broken ? 'rgba(239,232,216,0.45)' : '#66b8de';
+      ctx.fillRect(toX(w.x) - 2, toY(w.z) - 2, 4, 4);
+    }
+
+    // Gear markers (selective crimson for primary objectives & rescues!)
+    for (const g of st.radarGear) {
+      if (g.used) continue;
+      ctx.fillStyle = g.kind === 'radio' || g.kind === 'hero_rescue' || g.kind === 'c4_pickup' ? '#d93829' : '#66b8de';
+      ctx.fillRect(toX(g.x) - 2.5, toY(g.z) - 2.5, 5, 5);
+    }
+
+    // Guards
     for (const g of st.radarGuards) {
       if (!g.alive) continue;
       const d = Math.hypot(g.x - st.playerX, g.z - st.playerZ);
-      if (!g.pulsed && g.state !== 'fight' && d > 12) continue;
-      ctx.fillStyle = g.state === 'fight' || g.pulsed ? '#e2762b' : 'rgba(228,220,203,0.8)';
+      if (!g.pulsed && g.state !== 'fight' && d > 13) continue;
+      ctx.fillStyle = g.state === 'fight' || g.pulsed ? '#d93829' : 'rgba(239,232,216,0.85)';
       ctx.beginPath();
-      ctx.arc(toX(g.x, g.z), toY(g.x, g.z), 3.2, 0, Math.PI * 2);
+      ctx.arc(toX(g.x), toY(g.z), 3.2, 0, Math.PI * 2);
       ctx.fill();
     }
 
     // Companions A & B
     for (const c of st.companions) {
       if (!c.alive) continue;
-      ctx.fillStyle = c.slot === 1 ? '#e2762b' : '#8dbbdc';
+      ctx.fillStyle = c.slot === 1 ? '#e86a24' : '#66b8de';
       ctx.beginPath();
-      ctx.arc(toX(c.x, c.z), toY(c.x, c.z), 3.8, 0, Math.PI * 2);
+      ctx.arc(toX(c.x), toY(c.z), 3.8, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Player cone (pointing along playerYawRad)
+    // Player cone
     ctx.save();
     ctx.translate(cx, cy);
     ctx.rotate(-st.playerYawRad + Math.PI);
-    ctx.fillStyle = 'rgba(228,220,203,0.18)';
+    ctx.fillStyle = 'rgba(239,232,216,0.18)';
     ctx.beginPath();
     ctx.moveTo(0, 0);
     ctx.lineTo(-10, -24);
     ctx.lineTo(10, -24);
     ctx.closePath();
     ctx.fill();
-    ctx.fillStyle = '#e4dccb';
+    ctx.fillStyle = '#efe8d8';
     ctx.beginPath();
     ctx.moveTo(0, -5);
     ctx.lineTo(-4, 4);

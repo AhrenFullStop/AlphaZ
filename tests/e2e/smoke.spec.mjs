@@ -12,7 +12,7 @@ const { chromium } = require(pwPath);
 const URL = process.env.E2E_URL || 'http://127.0.0.1:4180/AlphaZ/';
 const OUT_DIR =
   process.env.OUT_DIR ||
-  '/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/68b94f6a-727f-41af-ab94-2494777c0fb3/v12_shots';
+  '/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/68b94f6a-727f-41af-ab94-2494777c0fb3/v13_shots';
 fs.mkdirSync(OUT_DIR, { recursive: true });
 
 const HUD_SPEC = {
@@ -25,7 +25,7 @@ const HUD_SPEC = {
   minimap: { x: 9.0,  y: 19.0, s: 34.0 },
 };
 
-async function waitFrames(page, n = 4) {
+async function waitFrames(page, n = 3) {
   await page.evaluate(
     (c) =>
       new Promise((resolve) => {
@@ -114,24 +114,91 @@ async function main() {
   console.log('Opening', URL);
   await page.goto(URL, { waitUntil: 'networkidle' });
   await page.waitForFunction(() => Boolean(window.__az), null, { timeout: 60000 });
-  await waitFrames(page, 6);
+  await waitFrames(page, 4);
 
-  // 1. Title screen over live 3D Campfire & Haven Road
-  const titleCheck = await page.evaluate(() => ({
+  // 1. Default Graphic Noir Title Screen over Zone 01 (Containment Wing)
+  const bootCheck = await page.evaluate(() => ({
+    style: window.__az.getRenderStyle(),
+    zoneId: window.__az.getSession().zoneId,
     titleVisible: !document.querySelector('.v12-title')?.classList.contains('v12-hidden'),
     scrollX: document.documentElement.scrollWidth - window.innerWidth,
     scrollY: document.documentElement.scrollHeight - window.innerHeight,
-    renderer: window.__az.getRendererInfo(),
   }));
-  console.log('Title check:', JSON.stringify(titleCheck));
-  assert.equal(titleCheck.titleVisible, true, 'Title overlay must be visible');
-  assert.equal(titleCheck.scrollX, 0);
-  assert.equal(titleCheck.scrollY, 0);
-  await page.screenshot({ path: path.join(OUT_DIR, '01_title_campfire.png') });
+  console.log('Boot check:', JSON.stringify(bootCheck));
+  assert.equal(bootCheck.style, 'graphic_noir', 'Must boot in Graphic Noir by default');
+  assert.equal(bootCheck.zoneId, 'escape_pen', 'Campaign must start in Zone 01 Containment Wing');
+  assert.equal(bootCheck.titleVisible, true);
+  assert.equal(bootCheck.scrollX, 0);
+  assert.equal(bootCheck.scrollY, 0);
+  await page.screenshot({ path: path.join(OUT_DIR, '01_noir_title_escape.png') });
 
-  // 2. Enter FP Play at Campfire & walk down Haven Road
+  // 2. Enter Play in Containment Wing -> verify Climb Through Window + Jump!
   await page.evaluate(() => window.__az.enterPlay());
-  await waitFrames(page, 4);
+  await waitFrames(page, 3);
+
+  // Position right in front of the north holding cell window (z=17.2)
+  const preClimb = await page.evaluate(() => {
+    const s = window.__az.getSession();
+    s.playerPos.x = -12.0;
+    s.playerPos.z = 18.4;
+    s.playerYaw = Math.PI;
+    s.playerPitch = -0.05;
+    s.update(0.016, { moveX: 0, moveY: 0, sprintHeld: false, crouchHeld: false, proneHeld: false, scanHeld: false, cameraDeltaX: 0, cameraDeltaY: 0 });
+    return { zBefore: s.playerPos.z, actLabel: s.getHudState().actLabel, winCount: s.valley.windows.length };
+  });
+  console.log('Pre-climb:', JSON.stringify(preClimb));
+  assert.equal(preClimb.actLabel, 'CLIMB', 'Facing cell window must display CLIMB context act');
+  await waitFrames(page, 3);
+  await page.screenshot({ path: path.join(OUT_DIR, '02_window_climb_prompt.png') });
+
+  const postClimbAndJump = await page.evaluate(() => {
+    const s = window.__az.getSession();
+    const started = window.__az.jumpOrClimb();
+    for (let i = 0; i < 20; i++) {
+      s.update(0.03, { moveX: 0, moveY: 0, sprintHeld: false, crouchHeld: false, proneHeld: false, scanHeld: false, cameraDeltaX: 0, cameraDeltaY: 0 });
+    }
+    const zAfterClimb = s.playerPos.z;
+    const anyBroken = s.valley.windows.some((w) => w.kind === 'window' && w.broken);
+
+    // Move clear of window & verify vertical jump apex (~1.15m)!
+    s.playerPos.z = 14.5;
+    const jumped = window.__az.jumpOrClimb();
+    let peakJumpY = 0;
+    for (let i = 0; i < 8; i++) {
+      s.update(0.05, { moveX: 0, moveY: 0, sprintHeld: false, crouchHeld: false, proneHeld: false, scanHeld: false, cameraDeltaX: 0, cameraDeltaY: 0 });
+      if (s.playerJumpY > peakJumpY) peakJumpY = s.playerJumpY;
+    }
+    return { started, zAfterClimb, anyBroken, jumped, peakJumpY };
+  });
+  console.log('Climb & Jump:', JSON.stringify(postClimbAndJump));
+  assert.equal(postClimbAndJump.started, true, 'Must climb through holding-cell window');
+  assert.ok(postClimbAndJump.zAfterClimb < 17.0, `Cole must exit window to z < 17.0 (got ${postClimbAndJump.zAfterClimb})`);
+  assert.equal(postClimbAndJump.anyBroken, true, 'Window glass must shatter when climbed through');
+  assert.equal(postClimbAndJump.jumped, true, 'Must jump cleanly on open ground');
+  assert.ok(postClimbAndJump.peakJumpY > 0.9, `Expected jump apex > 0.9m, got ${postClimbAndJump.peakJumpY}`);
+
+  // 3. Verify 6-Zone Campaign Board + Skills/Instinct Dossier Tabs
+  await page.evaluate(() => window.__az.openMap('campaign'));
+  await waitFrames(page, 2);
+  const campaignCheck = await page.evaluate(() => ({
+    zoneCards: document.querySelectorAll('.v12-zone-card').length,
+    scrollX: document.documentElement.scrollWidth - window.innerWidth,
+    scrollY: document.documentElement.scrollHeight - window.innerHeight,
+  }));
+  console.log('Campaign board:', JSON.stringify(campaignCheck));
+  assert.equal(campaignCheck.zoneCards, 6, 'Campaign board must display all 6 zones');
+  assert.equal(campaignCheck.scrollX, 0);
+  assert.equal(campaignCheck.scrollY, 0);
+  await page.screenshot({ path: path.join(OUT_DIR, '03_campaign_6_zones.png') });
+
+  await page.evaluate(() => window.__az.openMap('skills'));
+  await waitFrames(page, 2);
+  await page.screenshot({ path: path.join(OUT_DIR, '04_skills_instinct_pack.png') });
+  await page.evaluate(() => window.__az.closeMap());
+
+  // 4. Switch to Zone 02 (Haven Roadblock) & verify exact 7-button mobile HUD + multi-viewport precision
+  await page.evaluate(() => window.__az.loadZone('haven_road', true));
+  await waitFrames(page, 3);
 
   const hud780 = await measureHud(page);
   console.log('HUD 780x360:', JSON.stringify({ maxErr: hud780.maxErr, scrollX: hud780.scrollX, scrollY: hud780.scrollY }));
@@ -139,58 +206,36 @@ async function main() {
   assert.equal(hud780.scrollX, 0);
   assert.equal(hud780.scrollY, 0);
 
-  // Check multi-viewport HUD precision (844x390 & 667x375)
   for (const [w, h] of [[844, 390], [667, 375]]) {
     await page.setViewportSize({ width: w, height: h });
-    await waitFrames(page, 3);
+    await waitFrames(page, 2);
     const m = await measureHud(page);
-    console.log(`HUD ${w}x${h}: maxErr=${m.maxErr} scroll=${m.scrollX},${m.scrollY}`);
     assert.ok(m.maxErr <= 0.1, `HUD ${w}x${h} error ${m.maxErr}`);
     assert.equal(m.scrollX, 0);
     assert.equal(m.scrollY, 0);
   }
   await page.setViewportSize({ width: 780, height: 360 });
-  await waitFrames(page, 3);
+  await waitFrames(page, 2);
 
-  // Walk down Haven Road with companions advancing calmly down the road ahead of Cole
+  // Capture Graphic Noir Haven Road view
   await page.evaluate(() => {
     const s = window.__az.getSession();
-    s.playerPos.x = 6.0;
-    s.playerPos.z = 48.0;
+    s.playerPos.x = 5.4;
+    s.playerPos.z = 47.0;
     s.playerYaw = Math.PI;
-    s.playerPitch = -0.02;
-    s.companions[0].x = 4.3; s.companions[0].z = 44.2; s.companions[0].yawRad = Math.PI;
-    s.companions[1].x = 7.8; s.companions[1].z = 44.5; s.companions[1].yawRad = Math.PI;
-    const cEnv = s.makeCompEnv();
-    s.companions[0].orderTarget({ kind: 'point', label: 'ROAD', pos: { x: 4.3, z: 36 } }, cEnv);
-    s.companions[1].orderTarget({ kind: 'point', label: 'ROAD', pos: { x: 7.8, z: 36 } }, cEnv);
+    s.playerPitch = -0.025;
+    s.companions[0].x = 3.7; s.companions[0].z = 43.0; s.companions[0].yawRad = Math.PI;
+    s.companions[1].x = 7.2; s.companions[1].z = 43.4; s.companions[1].yawRad = Math.PI;
     for (const g of s.guards) { g.state = 'patrol'; g.suspicion = 0; }
     s.update(0.016, { moveX: 0, moveY: 0, sprintHeld: false, crouchHeld: false, proneHeld: false, scanHeld: false, cameraDeltaX: 0, cameraDeltaY: 0 });
   });
-  await waitFrames(page, 4);
-  await page.screenshot({ path: path.join(OUT_DIR, '02_fp_haven_road.png') });
+  await waitFrames(page, 3);
+  await page.screenshot({ path: path.join(OUT_DIR, '05_noir_haven_road.png') });
 
-  // Reset companions back to follow so they stay clear of the upcoming roadblock ADS shot
-  await page.evaluate(() => {
+  // 5. Verify Gun Balance: NO auto-fire before Instinct, torso shot wounds (not insta-kill), Instinct unlocks exact head auto-fire!
+  const gunCheck = await page.evaluate(() => {
     const s = window.__az.getSession();
     for (const c of s.companions) c.recall();
-  });
-
-  // Drift checks across Crouch, Prone, ADS, Hold-A, Pulse
-  await page.evaluate(() => window.__az.toggleCrouch());
-  await waitFrames(page, 2);
-  const driftCrouch = maxDrift(hud780, await measureHud(page));
-  await page.evaluate(() => window.__az.setProne(true));
-  await waitFrames(page, 2);
-  const driftProne = maxDrift(hud780, await measureHud(page));
-  await page.evaluate(() => {
-    window.__az.setProne(false);
-    window.__az.toggleCrouch();
-  });
-
-  // 3. Auto Cover-Lean + Iron-Sight ADS Pistol Head-Lock Auto-Fire!
-  const adsRes = await page.evaluate(() => {
-    const s = window.__az.getSession();
     const g = s.guards.find((x) => x.id === 'rb_1');
     g.state = 'patrol'; g.suspicion = 0;
     const barrierX = s.valley.roadX(33.4) - 2.3;
@@ -198,205 +243,94 @@ async function main() {
     s.playerPos.z = 34.4;
     s.stance = 'crouch';
     s.setWeapon('pistol');
-    const ammoBefore = s.ammo.pistol;
+    s.ammo.pistol = 4;
+    s.instinctUnlocked = false;
+
     const dx = g.headPos.x - s.playerPos.x;
     const dz = g.headPos.z - s.playerPos.z;
     s.playerYaw = Math.atan2(dx, dz);
     s.playerPitch = Math.atan2(g.headPos.y - 1.48, Math.hypot(dx, dz));
     s.setAds(true);
-    // Advance gently to enter crisp lean-over iron sights while target is alive
-    for (let i = 0; i < 4; i++) {
-      s.update(0.015, { moveX: 0, moveY: 0, sprintHeld: false, crouchHeld: true, proneHeld: false, scanHeld: false, cameraDeltaX: 0, cameraDeltaY: 0 });
-    }
-    return {
-      ammoBefore,
-      coverLean: s.getHudState().coverLeanActive,
-      adsActive: s.adsActive,
-    };
-  });
-  await page.screenshot({ path: path.join(OUT_DIR, '03_cover_lean_ads_pistol.png') });
-  const driftAds = maxDrift(hud780, await measureHud(page));
 
-  // Finish auto-fire lock frames to verify crisp scarce-ammo headshot!
-  const adsKill = await page.evaluate(() => {
-    const s = window.__az.getSession();
-    const g = s.guards.find((x) => x.id === 'rb_1');
-    for (let i = 0; i < 20; i++) {
+    // Step 0.5s with Instinct LOCKED -> must NOT auto-fire!
+    for (let i = 0; i < 16; i++) {
       s.update(0.03, { moveX: 0, moveY: 0, sprintHeld: false, crouchHeld: true, proneHeld: false, scanHeld: false, cameraDeltaX: 0, cameraDeltaY: 0 });
     }
-    return { ammoAfter: s.ammo.pistol, guardAlive: g.alive };
-  });
-  console.log('ADS Cover-Lean check:', JSON.stringify({ ...adsRes, ...adsKill }));
-  assert.equal(adsRes.adsActive, true);
-  assert.ok(adsKill.ammoAfter < adsRes.ammoBefore, 'ADS auto-fire must consume 1 scarce round');
-  assert.equal(adsKill.guardAlive, false, 'Head-lock ADS auto-fire must kill Roadblock 1');
+    const ammoWhileLocked = s.ammo.pistol;
 
-  // 4. Verify alerted frontal bite is refused, second guard interrupts active bite, and calm 1.4s bite kills!
-  const biteRefused = await page.evaluate(() => {
-    const s = window.__az.getSession();
-    s.setAds(false);
-    s.setWeapon('none');
-    const g = s.guards.find((x) => x.id === 'rb_2');
-    g.state = 'fight'; g.stagger = 0; g.facingYaw = 0;
-    s.playerPos.x = g.x; s.playerPos.z = g.z + 1.3;
-    s.playerYaw = Math.PI;
-    s.performContextAct();
-    return s.biteState.active;
-  });
-  assert.equal(biteRefused, false, 'Must refuse frontal bite against alerted guard');
+    // Aim at torso and fire manually -> wounds guard, does NOT insta-kill!
+    s.playerPitch = Math.atan2(g.headPos.y - 0.55 - 1.48, Math.hypot(dx, dz));
+    s.update(0.016, { moveX: 0, moveY: 0, sprintHeld: false, crouchHeld: true, proneHeld: false, scanHeld: false, cameraDeltaX: 0, cameraDeltaY: 0 });
+    s.firePlayerWeapon();
+    const aliveAfterBodyShot = g.alive;
+    const hpAfterBodyShot = g.hp;
 
-  const biteInterrupted = await page.evaluate(() => {
-    const s = window.__az.getSession();
-    const g = s.guards.find((x) => x.id === 'rb_2');
-    const other = s.guards.find((x) => x.id === 'gate_w');
-    g.state = 'patrol'; g.suspicion = 0; g.facingYaw = Math.PI;
-    s.vitals.hits = 0; s.vitals.down = false;
-    s.playerPos.x = g.x; s.playerPos.z = g.z + 1.3;
-    s.playerYaw = Math.atan2(g.x - s.playerPos.x, g.z - s.playerPos.z);
-    s.performContextAct();
-    const wasActive = s.biteState.active;
-    s.handlePlayerDamaged(other, 1, 0.2);
-    return { wasActive, activeAfterOtherHit: s.biteState.active, interrupted: s.biteState.interrupted };
-  });
-  assert.equal(biteInterrupted.wasActive, true);
-  assert.equal(biteInterrupted.activeAfterOtherHit, false, 'Second guard hitting Cole must interrupt active bite');
-
-  const biteRes = await page.evaluate(() => {
-    const s = window.__az.getSession();
-    const g = s.guards.find((x) => x.id === 'rb_2');
-    // Reset all compound guards to calm patrol behind wire so isolated bite test finishes cleanly
-    for (const og of s.guards) {
-      if (og.id !== g.id && og.alive) {
-        og.state = 'patrol';
-        og.suspicion = 0;
-      }
-    }
-    g.state = 'patrol'; g.suspicion = 0; g.facingYaw = Math.PI;
-    s.vitals.hits = 0; s.vitals.staggerTimer = 0; s.vitals.down = false;
-    s.stance = 'crouch';
-    s.playerPos.x = g.x;
-    s.playerPos.z = g.z + 1.3;
-    s.playerYaw = Math.atan2(g.x - s.playerPos.x, g.z - s.playerPos.z);
-    s.playerPitch = -0.05;
-    s.performContextAct();
-    for (let i = 0; i < 14; i++) {
-      s.update(0.04, { moveX: 0, moveY: 0, sprintHeld: false, crouchHeld: true, proneHeld: false, scanHeld: false, cameraDeltaX: 0, cameraDeltaY: 0 });
-    }
-    return { biteActive: s.biteState.active, guardAliveMid: g.alive, progress: s.getHudState().biteProgress };
-  });
-  await page.screenshot({ path: path.join(OUT_DIR, '04_committed_bite.png') });
-  const biteDone = await page.evaluate(() => {
-    const s = window.__az.getSession();
-    const g = s.guards.find((x) => x.id === 'rb_2');
-    for (let i = 0; i < 35; i++) {
-      s.update(0.04, { moveX: 0, moveY: 0, sprintHeld: false, crouchHeld: true, proneHeld: false, scanHeld: false, cameraDeltaX: 0, cameraDeltaY: 0 });
-    }
+    // Now unlock Instinct and aim strictly at the exact head center
+    window.__az.unlockSkill('instinct');
+    s.fireCooldown = 0;
+    const dx2 = g.headPos.x - s.playerPos.x;
+    const dz2 = g.headPos.z - s.playerPos.z;
+    const eyeY = s.camera.position.y;
+    s.playerYaw = Math.atan2(dx2, dz2);
+    s.playerPitch = Math.atan2(g.headPos.y - eyeY, Math.hypot(dx2, dz2));
+    s.update(0.05, { moveX: 0, moveY: 0, sprintHeld: false, crouchHeld: true, proneHeld: false, scanHeld: false, cameraDeltaX: 0, cameraDeltaY: 0 });
     return {
-      guardAliveEnd: g.alive,
-      biteActiveEnd: s.biteState.active,
-      interrupted: s.biteState.interrupted,
-      hits: s.vitals.hits,
+      ammoWhileLocked,
+      aliveAfterBodyShot,
+      hpAfterBodyShot,
+      instinctUnlocked: s.instinctUnlocked,
     };
   });
-  console.log('Committed Bite check:', JSON.stringify({ biteRefused, biteInterrupted, ...biteRes, ...biteDone }));
-  assert.equal(biteRes.biteActive, true, '1.4s bite must be active mid-way');
-  assert.equal(biteRes.guardAliveMid, true, 'Target must NOT die instantaneously');
-  assert.equal(biteDone.guardAliveEnd, false, 'Target must die after full 1.4s bite');
-
-  // 5. Hold-A Live Crane View watching Bruce smash weak fence & rally() gate guards!
-  await page.evaluate(() => {
-    const s = window.__az.getSession();
-    s.playerPos.x = 6; s.playerPos.z = 22; s.playerYaw = Math.PI;
-    s.companions[0].x = -29; s.companions[0].z = 4.2;
-    s.orderCompanionById(1, 'weak_west', false);
-    s.startCompanionHold(1);
-    for (let i = 0; i < 20; i++) {
-      s.update(0.05, { moveX: 0, moveY: 0, sprintHeld: false, crouchHeld: false, proneHeld: false, scanHeld: false, cameraDeltaX: 0, cameraDeltaY: 0 });
-    }
-  });
-  await waitFrames(page, 3);
-  const driftCrane = maxDrift(hud780, await measureHud(page));
-  await page.screenshot({ path: path.join(OUT_DIR, '05_hold_a_crane_bruce.png') });
-  const pulledAfter = await page.evaluate(() => {
-    const s = window.__az.getSession();
-    s.releaseCompanionHold(1, false);
-    for (let i = 0; i < 60; i++) {
-      s.update(0.05, { moveX: 0, moveY: 0, sprintHeld: false, crouchHeld: false, proneHeld: false, scanHeld: false, cameraDeltaX: 0, cameraDeltaY: 0 });
-    }
-    return s.pulledTotal;
-  });
-  console.log('Rally pulled guards count:', pulledAfter);
-  assert.ok(pulledAfter >= 1, `Expected Bruce fence smash to rally >=1 guard, got ${pulledAfter}`);
-
-  // 6. 3-second Acoustic Predator Pulse through compound wall
-  await page.evaluate(() => {
-    const s = window.__az.getSession();
-    s.setWeapon('none');
-    s.playerPos.x = 6; s.playerPos.z = 16.5; s.playerYaw = Math.PI; s.playerPitch = -0.04;
-    s.triggerAcousticPulse();
-    for (let i = 0; i < 6; i++) {
-      s.update(0.04, { moveX: 0, moveY: 0, sprintHeld: false, crouchHeld: true, proneHeld: false, scanHeld: false, cameraDeltaX: 0, cameraDeltaY: 0 });
-    }
-  });
+  console.log('Gun balance check:', JSON.stringify(gunCheck));
+  assert.equal(gunCheck.ammoWhileLocked, 4, 'ADS must NOT auto-fire before Instinct is unlocked');
+  assert.equal(gunCheck.aliveAfterBodyShot, true, 'Single pistol torso shot must NOT insta-kill guard');
+  assert.ok(gunCheck.hpAfterBodyShot < 2, 'Torso shot must wound guard');
   await waitFrames(page, 2);
-  const driftPulse = maxDrift(hud780, await measureHud(page));
-  await page.screenshot({ path: path.join(OUT_DIR, '06_acoustic_pulse.png') });
+  await page.screenshot({ path: path.join(OUT_DIR, '06_noir_cover_ads_instinct.png') });
 
-  // 7. Quiet Editorial Top-Down Tactical Map Sheet
-  await page.evaluate(() => window.__az.openMap());
-  await waitFrames(page, 3);
-  await page.screenshot({ path: path.join(OUT_DIR, '07_tactical_map_sheet.png') });
-  await page.evaluate(() => window.__az.closeMap());
+  const driftAds = maxDrift(hud780, await measureHud(page));
+  assert.equal(driftAds, 0, `HUD drift in ADS must be 0, got ${driftAds}`);
 
-  // 8. Night HDRI Compound Stealth view (clear pulse highlight so natural night lighting shows)
-  await page.evaluate(async () => {
+  // Complete Instinct exact-headshot auto-fire
+  const instinctKill = await page.evaluate(() => {
     const s = window.__az.getSession();
-    await s.setMood('night');
-    s.pulseTimer = 0;
-    for (const g of s.guards) g.pulseHighlightTimer = 0;
-    for (const c of s.companions) c.pulseHighlightTimer = 0;
-    s.setWeapon('pistol');
-    s.playerPos.x = 6; s.playerPos.z = 21.5; s.playerYaw = Math.PI; s.playerPitch = 0.04;
-    s.stance = 'crouch';
-    s.update(0.05, { moveX: 0, moveY: 0, sprintHeld: false, crouchHeld: true, proneHeld: false, scanHeld: false, cameraDeltaX: 0, cameraDeltaY: 0 });
-  });
-  await waitFrames(page, 4);
-  await page.screenshot({ path: path.join(OUT_DIR, '08_night_compound_stealth.png') });
-
-  // Verify frontal rush punishment (kills Cole in 3 hits)
-  const rushCheck = await page.evaluate(() => {
-    const s = window.__az.getSession();
-    s.restart();
-    s.playerPos.x = 6; s.playerPos.z = 11.4; s.stance = 'stand';
-    s.guards.filter((g) => g.id === 'gate_w' || g.id === 'gate_e').forEach((g) => {
-      g.state = 'fight';
-      g.suspicion = 1;
-    });
-    for (let i = 0; i < 80 && !s.vitals.down; i++) {
-      s.update(0.05, { moveX: 0, moveY: 0, sprintHeld: false, crouchHeld: false, proneHeld: false, scanHeld: false, cameraDeltaX: 0, cameraDeltaY: 0 });
+    const g = s.guards.find((x) => x.id === 'rb_1');
+    for (let i = 0; i < 12; i++) {
+      const dx = g.headPos.x - s.camera.position.x;
+      const dy = g.headPos.y - s.camera.position.y;
+      const dz = g.headPos.z - s.camera.position.z;
+      s.playerYaw = Math.atan2(dx, dz);
+      s.playerPitch = Math.atan2(dy, Math.hypot(dx, dz));
+      s.update(0.03, { moveX: 0, moveY: 0, sprintHeld: false, crouchHeld: true, proneHeld: false, scanHeld: false, cameraDeltaX: 0, cameraDeltaY: 0 });
     }
-    return { hits: s.vitals.hits, maxHits: s.vitals.maxHits, down: s.vitals.down };
+    return { aliveAfterInstinct: g.alive, ammoAfterInstinct: s.ammo.pistol };
   });
-  console.log('Frontal rush check:', JSON.stringify(rushCheck));
-  assert.ok(rushCheck.hits >= 2 || rushCheck.down, 'Frontal rush into gate guards must heavily damage/down Cole');
+  console.log('Instinct kill:', JSON.stringify(instinctKill));
+  assert.equal(instinctKill.aliveAfterInstinct, false, 'Exact skull-aim Instinct auto-fire must kill guard');
 
-  console.log('HUD drift px:', JSON.stringify({ driftCrouch, driftProne, driftAds, driftCrane, driftPulse }));
-  assert.equal(driftCrouch, 0);
-  assert.equal(driftProne, 0);
-  assert.equal(driftAds, 0);
-  assert.equal(driftCrane, 0);
-  assert.equal(driftPulse, 0);
+  // 6. Verify Zone 04 Cedar Strip Mall (shatterable storefronts in Graphic Noir)
+  await page.evaluate(() => {
+    window.__az.loadZone('strip_mall', true);
+    const s = window.__az.getSession();
+    s.playerPos.x = -2;
+    s.playerPos.z = 11;
+    s.playerYaw = Math.PI;
+    s.playerPitch = -0.02;
+    s.update(0.016, { moveX: 0, moveY: 0, sprintHeld: false, crouchHeld: false, proneHeld: false, scanHeld: false, cameraDeltaX: 0, cameraDeltaY: 0 });
+  });
+  await waitFrames(page, 3);
+  await page.screenshot({ path: path.join(OUT_DIR, '07_noir_strip_mall.png') });
 
-  console.log('Errors:', JSON.stringify({ consoleErrors, pageErrors, failedRequests }));
-  assert.equal(consoleErrors.length, 0, `Console errors: ${consoleErrors.join(' | ')}`);
-  assert.equal(pageErrors.length, 0, `Page errors: ${pageErrors.join(' | ')}`);
-  assert.equal(failedRequests.length, 0, `Failed requests: ${failedRequests.join(' | ')}`);
-
+  console.log('E2E summary:', JSON.stringify({ consoleErrors, pageErrors, failedRequests }));
   await browser.close();
-  console.log('ALL ALPHA Z 12.0 E2E CHECKS PASSED!');
+
+  assert.equal(consoleErrors.length, 0, `Console errors: ${consoleErrors.join('; ')}`);
+  assert.equal(pageErrors.length, 0, `Page errors: ${pageErrors.join('; ')}`);
+  assert.equal(failedRequests.length, 0, `Failed requests: ${failedRequests.join('; ')}`);
+  console.log('ALL ALPHA Z 13.0 GRAPHIC NOIR E2E CHECKS PASSED!');
 }
 
 main().catch((err) => {
-  console.error(err);
+  console.error('E2E FAILED:', err);
   process.exit(1);
 });

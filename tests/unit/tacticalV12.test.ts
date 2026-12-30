@@ -9,6 +9,7 @@ import {
   createPlayerVitals,
   evaluateAdsHeadLock,
   interruptBiteOnHit,
+  raycastGuardShot,
   startBite,
   tickBite,
 } from '../../src/v12/sim/CombatRules';
@@ -23,12 +24,14 @@ import {
 import {
   computeLightLevel,
   dist2,
+  findPath,
   hasLOS,
   type BoxCol,
   type LightSource,
   type RoomBound,
   type WorldBounds,
 } from '../../src/v12/sim/NavWorld';
+import { CAMPAIGN_ZONES, campaignStore } from '../../src/v12/state/CampaignStore';
 
 const BOUNDS: WorldBounds = { x0: -40, z0: -30, x1: 40, z1: 70 };
 
@@ -193,7 +196,7 @@ describe('ALPHA Z 12.0 Tactical Core', () => {
     assert.equal(gB.alive, false);
   });
 
-  it('supports Auto Cover-Lean over concrete barrier + crisp Head-Lock ADS auto-fire', () => {
+  it('gates ADS auto-fire behind Instinct unlock and requires exact head-sphere aim (never vague body aim)', () => {
     const barrier: BoxCol = { id: 'b1', x0: -2, x1: 2, z0: 29.6, z1: 30.4, h: 1.15, cover: true };
     const boxes = [barrier];
     const g = new GuardSim({ id: 'g1', name: 'Roadblock', role: 'guard', route: [{ x: 0, z: 22 }], yawRad: 0, zone: 'roadblock' });
@@ -207,19 +210,58 @@ describe('ALPHA Z 12.0 Tactical Core', () => {
     assert.equal(lean.coverExposed, true);
     assert.ok(lean.offsetY > 0.25, `Expected upward lean over barrier, got ${lean.offsetY}`);
 
-    // Aiming from leaned eye toward guard's head locks & auto-fires scarce round
     const camPos = { x: lean.offsetX, y: 1.02 + lean.offsetY, z: 31.2 + lean.offsetZ };
     const dx = g.headPos.x - camPos.x;
     const dy = g.headPos.y - camPos.y;
     const dz = g.headPos.z - camPos.z;
-    const eval1 = evaluateAdsHeadLock({
+    const targetList = [{ id: g.id, headX: g.headPos.x, headY: g.headPos.y, headZ: g.headPos.z, feetY: 0, alive: true }];
+
+    // 1. Before unlocking Instinct: exact head aim MUST NOT auto-fire
+    const lockedOut = evaluateAdsHeadLock({
       adsActive: true,
+      instinctUnlocked: false,
       ammo: 3,
       fireCooldown: 0,
       maxRange: 40,
       camPos,
       camDir: { x: dx, y: dy, z: dz },
-      targets: [{ id: g.id, headX: g.headPos.x, headY: g.headPos.y, headZ: g.headPos.z, alive: true }],
+      targets: targetList,
+      boxes,
+      prevLockId: null,
+      prevLockTimer: 0,
+      dt: 0.3,
+    });
+    assert.equal(lockedOut.result.lockedTargetId, null, 'Must NOT lock before Instinct is unlocked');
+    assert.equal(lockedOut.result.autoFire, false);
+
+    // 2. With Instinct unlocked, vague aim 0.4m off-head (or chest) MUST NOT lock!
+    const vague = evaluateAdsHeadLock({
+      adsActive: true,
+      instinctUnlocked: true,
+      ammo: 3,
+      fireCooldown: 0,
+      maxRange: 40,
+      camPos,
+      camDir: { x: dx + 0.38, y: dy - 0.35, z: dz },
+      targets: targetList,
+      boxes,
+      prevLockId: null,
+      prevLockTimer: 0,
+      dt: 0.3,
+    });
+    assert.equal(vague.result.lockedTargetId, null, 'Vague off-head aim must NOT trigger Instinct lock');
+    assert.equal(vague.result.autoFire, false);
+
+    // 3. With Instinct unlocked AND exact crosshair on 0.145m skull sphere: locks & auto-fires at 0.18s!
+    const eval1 = evaluateAdsHeadLock({
+      adsActive: true,
+      instinctUnlocked: true,
+      ammo: 3,
+      fireCooldown: 0,
+      maxRange: 40,
+      camPos,
+      camDir: { x: dx, y: dy, z: dz },
+      targets: targetList,
       boxes,
       prevLockId: null,
       prevLockTimer: 0,
@@ -230,18 +272,27 @@ describe('ALPHA Z 12.0 Tactical Core', () => {
 
     const eval2 = evaluateAdsHeadLock({
       adsActive: true,
+      instinctUnlocked: true,
       ammo: 3,
       fireCooldown: 0,
       maxRange: 40,
       camPos,
       camDir: { x: dx, y: dy, z: dz },
-      targets: [{ id: g.id, headX: g.headPos.x, headY: g.headPos.y, headZ: g.headPos.z, alive: true }],
+      targets: targetList,
       boxes,
       prevLockId: eval1.nextLockId,
       prevLockTimer: eval1.nextLockTimer,
-      dt: 0.08,
+      dt: 0.1,
     });
-    assert.equal(eval2.result.autoFire, true, 'Head-lock auto-fire must trigger after 0.16s lock');
+    assert.equal(eval2.result.autoFire, true, 'Instinct auto-fire must trigger on exact head aim');
+
+    // 4. Manual raycast distinguishes exact head vs body vs miss
+    const headShot = raycastGuardShot({ camPos, camDir: { x: dx, y: dy, z: dz }, maxRange: 40, targets: targetList, boxes });
+    assert.equal(headShot.zone, 'head');
+    const bodyShot = raycastGuardShot({ camPos, camDir: { x: dx, y: dy - 0.55, z: dz }, maxRange: 40, targets: targetList, boxes });
+    assert.equal(bodyShot.zone, 'body');
+    const missShot = raycastGuardShot({ camPos, camDir: { x: dx + 1.2, y: dy, z: dz }, maxRange: 40, targets: targetList, boxes });
+    assert.equal(missShot.zone, 'none');
   });
 
   it('prevents elevated watchtower guards from seeing through building roofs', () => {
@@ -265,5 +316,57 @@ describe('ALPHA Z 12.0 Tactical Core', () => {
     assert.equal(affected, 1);
     assert.equal(g.blackoutTimer, 16);
     assert.equal(g.state, 'search', 'Blackout breaks active fight lock into panicked search');
+  });
+
+  it('navigates companions and guards smoothly around 90-degree building corners without getting stuck', () => {
+    // L-shaped solid building corner separating start (-3, 4) from goal (4, -3)
+    const wallA: BoxCol = { id: 'wA', x0: -1, x1: 1, z0: -2, z1: 6, h: 3.2 };
+    const wallB: BoxCol = { id: 'wB', x0: -1, x1: 6, z0: -2, z1: 0, h: 3.2 };
+    const boxes = [wallA, wallB];
+
+    const path = findPath({ x: -3, z: 4 }, { x: 4, z: -4 }, boxes, [], BOUNDS, 'brute');
+    assert.ok(path.length >= 2, `Expected multi-waypoint corner-clearing path, got ${path.length}`);
+
+    // Simulate companion traversing the full L-wall corner to reach target
+    const comp = new CompanionSim(1, 'brute', { x: -3, z: 4 }, 0);
+    const cEnv: CompanionEnv = {
+      boxes,
+      doors: [],
+      bounds: BOUNDS,
+      guards: [],
+      onRally: () => {},
+      onGearTripped: () => {},
+      onDoorSmashed: () => {},
+      onBlast: () => {},
+      onSyncStrike: () => {},
+      onCallout: () => {},
+    };
+    comp.orderTarget({ kind: 'point', label: 'FLANK', pos: { x: 4, z: -4 } }, cEnv);
+    for (let i = 0; i < 160; i++) {
+      comp.update(0.05, { x: -6, z: 8 }, 0, false, cEnv);
+    }
+    const finalDist = dist2(comp, { x: 4, z: -4 });
+    assert.ok(finalDist < 1.6, `Companion must clear L-corner without getting stuck (final dist=${finalDist.toFixed(2)}m)`);
+  });
+
+  it('tracks 6-zone campaign progression and unlocks Instinct with earned Supply', () => {
+    campaignStore.reset();
+    assert.equal(CAMPAIGN_ZONES.length, 6, 'Full game must have 6 campaign zones');
+    assert.equal(campaignStore.getState().renderStyle, 'graphic_noir', 'Default style must be Graphic Noir');
+    assert.equal(campaignStore.getState().unlockedSkills.instinct, false, 'Instinct starts locked');
+
+    // Cannot buy Instinct (60 SUP) before earning enough Supply
+    assert.equal(campaignStore.buySkill('instinct'), false);
+
+    // Capturing Zone 1 unlocks Stone, Bruce, and awards Supply
+    const res = campaignStore.markZoneCaptured('escape_pen');
+    assert.ok(res.reward >= 80);
+    assert.equal(campaignStore.getState().unlockedSkills.stone, true);
+    assert.ok(campaignStore.getState().unlockedHeroes.includes('brute'));
+
+    // Now player has enough Supply to unlock Instinct!
+    assert.equal(campaignStore.buySkill('instinct'), true);
+    assert.equal(campaignStore.getState().unlockedSkills.instinct, true);
+    campaignStore.reset();
   });
 });

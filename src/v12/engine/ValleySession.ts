@@ -11,6 +11,7 @@ import {
   createPlayerVitals,
   evaluateAdsHeadLock,
   interruptBiteOnHit,
+  raycastGuardShot,
   startBite,
   tickBite,
   tickPlayerVitals,
@@ -42,11 +43,16 @@ import {
   yawToRad,
   type DoorSim,
   type V2,
+  type WindowPortal,
+  type WorldBounds,
 } from '../sim/NavWorld';
-import { buildHavenValley, type ValleyData, type WorldGear } from '../world/ValleyWorld';
+import { campaignStore, type CampaignZoneId } from '../state/CampaignStore';
+import { buildCampaignZone } from '../world/CampaignZones';
+import type { MapRectMeta, ValleyData, WorldGear } from '../world/ValleyWorld';
 import type { CoopHUDInfo, InputState } from '../../types';
 
 export type SessionMode = 'title' | 'play' | 'crane_hold' | 'paused' | 'victory' | 'defeat';
+export type EquippedToolId = FpWeaponId | 'stone' | 'c4';
 
 export interface CompanionHUDView {
   slot: 1 | 2;
@@ -55,6 +61,7 @@ export interface CompanionHUDView {
   portrait: string;
   hp: number;
   maxHp: number;
+  rank: number;
   statusTag: string;
   alive: boolean;
   syncArmed: boolean;
@@ -63,13 +70,18 @@ export interface CompanionHUDView {
 }
 
 export interface ValleyHUDState {
+  zoneId: CampaignZoneId;
+  zoneTitle: string;
   mode: SessionMode;
   objective: string;
+  supply: number;
+  instinctUnlocked: boolean;
   hits: number;
   maxHits: number;
   stance: PlayerStance;
+  grounded: boolean;
   shine: number;
-  weapon: FpWeaponId;
+  weapon: EquippedToolId;
   ammo: number;
   maxAmmo: number;
   adsActive: boolean;
@@ -83,7 +95,7 @@ export interface ValleyHUDState {
   pulseCooldown: number;
   actLabel: string;
   actEnabled: boolean;
-  actKind: 'bite' | 'sync_bite' | 'fire' | 'interact' | 'none';
+  actKind: 'bite' | 'sync_bite' | 'fire' | 'interact' | 'climb' | 'jump' | 'none';
   lensLabel: string;
   suspicionMax: number;
   alertYawRelRad: number;
@@ -104,16 +116,22 @@ export interface ValleyHUDState {
   playerX: number;
   playerZ: number;
   playerYawRad: number;
+  worldBounds: WorldBounds;
+  mapOutlineRects: MapRectMeta[];
   coop?: CoopHUDInfo;
   radarGuards: Array<{ id: string; x: number; z: number; yaw: number; state: string; pulsed: boolean; alive: boolean; role: string }>;
   radarGear: Array<{ id: string; kind: string; label: string; x: number; z: number; used: boolean }>;
   radarDoors: Array<{ id: string; x: number; z: number; broken: boolean; open: boolean; kind: string }>;
+  radarWindows: Array<{ id: string; x: number; z: number; kind: 'window' | 'vault'; broken: boolean }>;
 }
 
 export interface ValleySessionCallbacks {
   onHudUpdate: (state: ValleyHUDState) => void;
   onOpenGearSheet: () => void;
-  onOutcome: (victory: boolean, stats: { guardsDown: number; pulled: number; elapsed: number }) => void;
+  onOutcome: (
+    victory: boolean,
+    stats: { guardsDown: number; pulled: number; elapsed: number; zoneId: CampaignZoneId; nextZoneId: CampaignZoneId | null; reward: number }
+  ) => void;
 }
 
 interface TracerFx {
@@ -121,13 +139,35 @@ interface TracerFx {
   life: number;
 }
 
+interface PlantedC4 {
+  pos: V2;
+  y: number;
+  fuse: number;
+  mesh: THREE.Mesh;
+}
+
+interface MantleState {
+  active: boolean;
+  portalId: string | null;
+  from: V2;
+  to: V2;
+  startY: number;
+  peakY: number;
+  elapsed: number;
+  duration: number;
+}
+
+const GRAVITY = 19.2;
+const JUMP_VEL = 6.7;
+
 export class ValleySession {
   public readonly scene: THREE.Scene;
   public readonly camera: THREE.PerspectiveCamera;
   public readonly valley: ValleyData;
+  public readonly zoneId: CampaignZoneId;
   public readonly guards: GuardSim[] = [];
   public readonly companions: CompanionSim[] = [];
-  public readonly vitals: PlayerVitals = createPlayerVitals(3);
+  public readonly vitals: PlayerVitals;
   public readonly biteState = createBiteState();
 
   private readonly assets: AssetLoader;
@@ -137,6 +177,7 @@ export class ValleySession {
   private readonly guardRigs = new Map<string, CharacterRig>();
   private readonly compRigs = new Map<number, CharacterRig>();
   private readonly tracers: TracerFx[] = [];
+  private readonly plantedC4s: PlantedC4[] = [];
   private readonly pulseRing: THREE.Mesh;
   private readonly craneMarker: THREE.Mesh;
   private readonly sunLight: THREE.DirectionalLight;
@@ -148,14 +189,22 @@ export class ValleySession {
   public mode: SessionMode = 'title';
   public mood: SkyMood = 'dawn';
   public playerPos: V2 = { x: 4.5, z: 59.5 };
-  public playerYaw = Math.PI; // Faces -Z (North down Haven Road)
+  public playerYaw = Math.PI;
   public playerPitch = -0.02;
   public playerSpeed = 0;
+  public playerJumpY = 0;
+  public playerVy = 0;
+  public grounded = true;
   public stance: PlayerStance = 'stand';
   public adsActive = false;
-  public equippedWeapon: FpWeaponId = 'pistol';
-  public ammo: Record<FpWeaponId, number> = { none: 0, hatchet: 0, pistol: 4, rifle: 0 };
+  public equippedWeapon: FpWeaponId = 'none';
+  public equippedTool: EquippedToolId = 'none';
+  public ammo: Record<EquippedToolId, number> = { none: 0, hatchet: 0, pistol: 4, rifle: 0, stone: 4, c4: 2 };
   public unlockedRifle = false;
+  public unlockedPistol = false;
+  public unlockedStone = false;
+  public unlockedC4 = false;
+  public instinctUnlocked = false;
   public mainsPower = true;
   public alarmDisabled = false;
   public radioCaptured = false;
@@ -164,6 +213,16 @@ export class ValleySession {
   public timeSec = 0;
 
   private selectedClasses: [HeroClassId, HeroClassId] = ['brute', 'skittish'];
+  private mantle: MantleState = {
+    active: false,
+    portalId: null,
+    from: { x: 0, z: 0 },
+    to: { x: 0, z: 0 },
+    startY: 0,
+    peakY: 1.2,
+    elapsed: 0,
+    duration: 0.4,
+  };
   private craneSlot: 1 | 2 | null = null;
   private craneTarget: OrderTarget | null = null;
   private craneCamPos = new THREE.Vector3(4, 6, 65);
@@ -198,19 +257,23 @@ export class ValleySession {
     audio: RealAudio,
     callbacks: ValleySessionCallbacks,
     initialClasses: [HeroClassId, HeroClassId] = ['brute', 'skittish'],
-    maxHits = 3
+    maxHits = 3,
+    zoneId: CampaignZoneId = 'haven_road'
   ) {
     this.assets = assets;
     this.audio = audio;
     this.callbacks = callbacks;
+    this.zoneId = zoneId;
     this.selectedClasses = [initialClasses[0], initialClasses[1]];
-    this.vitals = createPlayerVitals(maxHits);
+
+    const save = campaignStore.getState();
+    const effectiveMaxHits = maxHits + (save.unlockedSkills.tough_hide ? 1 : 0);
+    this.vitals = createPlayerVitals(effectiveMaxHits);
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / Math.max(1, window.innerHeight), 0.08, 300);
     this.scene.add(this.camera);
 
-    // Balanced outdoor HDRI + sun/moon + hemisphere bounce
     this.hemiLight = new THREE.HemisphereLight(0xaec0dc, 0x453d34, 0.9);
     this.scene.add(this.hemiLight);
 
@@ -228,9 +291,29 @@ export class ValleySession {
     this.sunLight.shadow.bias = -0.0008;
     this.scene.add(this.sunLight);
 
-    // Build continuous walkable valley world
-    this.valley = buildHavenValley(assets);
+    this.valley = buildCampaignZone(zoneId, assets);
     this.scene.add(this.valley.group);
+    this.playerPos = { ...this.valley.playerStart };
+    this.playerYaw = this.valley.playerStartYaw;
+
+    // Gradual RPG loadout rules:
+    // Zone 1 (escape_pen) starts unarmed if pistol not yet unlocked; Zone 2+ grants Pistol once unlocked or in Haven Road
+    this.syncProgressionFromStore();
+    if (zoneId !== 'escape_pen') {
+      this.unlockedPistol = true;
+      this.unlockedStone = true;
+    }
+    const startWeapon: FpWeaponId = this.unlockedPistol ? 'pistol' : 'none';
+    this.equippedWeapon = startWeapon;
+    this.equippedTool = startWeapon;
+    this.ammo = {
+      none: 0,
+      hatchet: 0,
+      pistol: this.unlockedPistol ? 4 : 0,
+      rifle: this.unlockedRifle ? 4 : 0,
+      stone: this.unlockedStone ? 5 : 0,
+      c4: this.unlockedC4 ? 2 : 0,
+    };
 
     // Attach FP weapon rig directly to camera
     this.weaponRig = new FpsWeaponRig(assets, this.scene);
@@ -241,7 +324,7 @@ export class ValleySession {
     this.pulseRing = new THREE.Mesh(
       new THREE.RingGeometry(0.65, 1.0, 48),
       new THREE.MeshBasicMaterial({
-        color: 0x8dbbdc,
+        color: 0x66b8de,
         side: THREE.DoubleSide,
         transparent: true,
         opacity: 0.0,
@@ -255,7 +338,7 @@ export class ValleySession {
     // Subtle crane target ring marker
     this.craneMarker = new THREE.Mesh(
       new THREE.RingGeometry(0.6, 0.95, 28),
-      new THREE.MeshBasicMaterial({ color: 0xe2762b, side: THREE.DoubleSide, transparent: true, opacity: 0.9 })
+      new THREE.MeshBasicMaterial({ color: 0xd93829, side: THREE.DoubleSide, transparent: true, opacity: 0.92 })
     );
     this.craneMarker.rotation.x = -Math.PI / 2;
     this.craneMarker.visible = false;
@@ -264,17 +347,35 @@ export class ValleySession {
     // Bullet tracer pool
     for (let i = 0; i < 6; i++) {
       const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, -1)]);
-      const mat = new THREE.LineBasicMaterial({ color: 0xffe0a6, transparent: true, opacity: 0.85 });
+      const mat = new THREE.LineBasicMaterial({ color: 0xffc882, transparent: true, opacity: 0.85 });
       const line = new THREE.Line(geo, mat);
       line.visible = false;
       this.scene.add(line);
       this.tracers.push({ line, life: 0 });
     }
 
-    // Spawn Rocketbox guards + companions
+    // Spawn guards + active companions (Zone 1 starts solo unless player already captured it!)
     this.spawnGuards();
-    this.spawnCompanions(this.selectedClasses);
-    void this.setMood('dawn');
+    const allowStartPack = this.valley.startCompanionsEnabled || save.capturedZones.includes('escape_pen');
+    if (allowStartPack) {
+      this.spawnCompanions(this.selectedClasses);
+    }
+
+    const meta = campaignStore.getZoneMeta(zoneId);
+    void this.setMood(meta.mood);
+  }
+
+  public syncProgressionFromStore(): void {
+    const st = campaignStore.getState();
+    this.instinctUnlocked = st.unlockedSkills.instinct;
+    this.unlockedStone = st.unlockedSkills.stone || this.unlockedStone;
+    this.unlockedPistol = st.unlockedSkills.pistol || this.unlockedPistol;
+    this.unlockedC4 = st.unlockedSkills.c4 || this.unlockedC4;
+    this.unlockedRifle = st.unlockedSkills.rifle || this.unlockedRifle;
+    if (this.unlockedStone && this.ammo.stone === 0) this.ammo.stone = 5;
+    if (this.unlockedC4 && this.ammo.c4 === 0) this.ammo.c4 = 2;
+    const wantMax = 3 + (st.unlockedSkills.tough_hide ? 1 : 0);
+    this.vitals.maxHits = Math.max(this.vitals.maxHits, wantMax);
   }
 
   public async setMood(mood: SkyMood): Promise<void> {
@@ -336,18 +437,20 @@ export class ValleySession {
     this.compRigs.clear();
     this.companions.length = 0;
 
+    const ranks = campaignStore.getState().heroRanks;
     const starts: V2[] = [
       { x: this.playerPos.x - 2.3, z: this.playerPos.z - 2.8 },
       { x: this.playerPos.x + 2.1, z: this.playerPos.z - 2.4 },
     ];
     for (let i = 0; i < 2; i++) {
       const cls = classes[i];
-      const sim = new CompanionSim((i + 1) as 1 | 2, cls, starts[i], this.playerYaw);
+      const rank = ranks[cls] ?? 1;
+      const sim = new CompanionSim((i + 1) as 1 | 2, cls, starts[i], this.playerYaw, rank);
       this.companions.push(sim);
       const stats = HERO_ROLE_STATS[cls];
       const rig = new CharacterRig(this.assets, stats.look, {
         showInk: true,
-        eyeColor: i === 0 ? 0xe2762b : 0x8dbbdc,
+        eyeColor: i === 0 ? 0xe86a24 : 0x66b8de,
       });
       if (cls === 'kamikaze') {
         const tank = this.assets.clonePropSync('propane_tank');
@@ -359,21 +462,72 @@ export class ValleySession {
     }
   }
 
+  private recruitRescuedCompanion(cls: HeroClassId, pos: V2): void {
+    campaignStore.unlockHero(cls);
+    const ranks = campaignStore.getState().heroRanks;
+    const slot: 1 | 2 = this.companions.length === 0 ? 1 : 2;
+    const existing = this.companions.findIndex((c) => c.slot === slot);
+    if (existing >= 0) {
+      const oldRig = this.compRigs.get(slot);
+      if (oldRig) {
+        this.scene.remove(oldRig.root);
+        oldRig.dispose();
+        this.compRigs.delete(slot);
+      }
+      this.companions.splice(existing, 1);
+    }
+    const sim = new CompanionSim(slot, cls, { x: pos.x, z: pos.z + 1.0 }, this.playerYaw, ranks[cls] ?? 1);
+    this.companions.push(sim);
+    const stats = HERO_ROLE_STATS[cls];
+    const rig = new CharacterRig(this.assets, stats.look, {
+      showInk: true,
+      eyeColor: slot === 1 ? 0xe86a24 : 0x66b8de,
+    });
+    if (cls === 'kamikaze') {
+      const tank = this.assets.clonePropSync('propane_tank');
+      rig.attachPropToSpine(tank, [-0.04, -0.18, -0.02], [0, 0, Math.PI / 2], 0.54);
+    }
+    rig.setTransform(sim.x, this.valley.getGroundY(sim.x, sim.z), sim.z, sim.yawRad, 1, true);
+    this.scene.add(rig.root);
+    this.compRigs.set(slot, rig);
+  }
+
   public enterPlay(): void {
     this.mode = 'play';
     this.audio.unlock();
-    this.showSubtitle('CAMP', 'Two ahead at the roadblock. Hold A or B to assign a flank.', 4.5);
+    const meta = campaignStore.getZoneMeta(this.zoneId);
+    if (this.zoneId === 'escape_pen') {
+      this.showSubtitle('BREAKOUT', 'Climb through the cell window ahead (ACT / Space). Stay low.', 5.0);
+    } else {
+      this.showSubtitle(meta.name.toUpperCase(), meta.brief, 4.8);
+    }
   }
 
   public restart(): void {
-    this.playerPos = { x: 4.5, z: 59.5 };
-    this.playerYaw = Math.PI;
+    this.syncProgressionFromStore();
+    this.playerPos = { ...this.valley.playerStart };
+    this.playerYaw = this.valley.playerStartYaw;
     this.playerPitch = -0.02;
+    this.playerJumpY = 0;
+    this.playerVy = 0;
+    this.grounded = true;
+    this.mantle.active = false;
     this.stance = 'stand';
     this.adsActive = false;
-    this.equippedWeapon = 'pistol';
-    this.weaponRig.setWeapon('pistol');
-    this.ammo = { none: 0, hatchet: 0, pistol: 4, rifle: this.unlockedRifle ? 4 : 0 };
+
+    const startW: FpWeaponId = this.unlockedPistol || this.zoneId !== 'escape_pen' ? 'pistol' : 'none';
+    this.equippedWeapon = startW;
+    this.equippedTool = startW;
+    this.weaponRig.setWeapon(startW);
+    this.ammo = {
+      none: 0,
+      hatchet: 0,
+      pistol: this.unlockedPistol || this.zoneId !== 'escape_pen' ? 4 : 0,
+      rifle: this.unlockedRifle ? 4 : 0,
+      stone: this.unlockedStone || this.zoneId !== 'escape_pen' ? 5 : 0,
+      c4: this.unlockedC4 ? 2 : 0,
+    };
+
     this.mainsPower = true;
     this.alarmDisabled = false;
     this.radioCaptured = false;
@@ -385,6 +539,11 @@ export class ValleySession {
     this.biteState.active = false;
     this.pulseTimer = 0;
     this.pulseCooldown = 0;
+
+    // Clear planted C4s
+    for (const c4 of this.plantedC4s) this.scene.remove(c4.mesh);
+    this.plantedC4s.length = 0;
+
     this.setMainsPower(true);
     for (const d of this.valley.doors) {
       d.broken = false;
@@ -397,13 +556,31 @@ export class ValleySession {
         m.rotation.x = 0;
       }
     }
+    for (const w of this.valley.windows) {
+      if (w.kind === 'window') {
+        w.broken = false;
+        const gm = this.valley.windowMeshes.get(w.id);
+        if (gm) gm.visible = true;
+      }
+    }
     for (const g of this.valley.gear) {
       g.used = false;
       if (g.beacon) g.beacon.visible = true;
       if (g.mesh && g.kind !== 'camp_station' && g.kind !== 'car_alarm') g.mesh.visible = true;
     }
     this.spawnGuards();
-    this.spawnCompanions(this.selectedClasses);
+    const save = campaignStore.getState();
+    const allowPack = this.valley.startCompanionsEnabled || save.capturedZones.includes('escape_pen');
+    if (allowPack) {
+      this.spawnCompanions(this.selectedClasses);
+    } else {
+      for (const r of this.compRigs.values()) {
+        this.scene.remove(r.root);
+        r.dispose();
+      }
+      this.compRigs.clear();
+      this.companions.length = 0;
+    }
     this.mode = 'play';
     this.emitHud();
   }
@@ -417,21 +594,39 @@ export class ValleySession {
   }
 
   public cycleWeapon(): void {
-    const order: FpWeaponId[] = this.unlockedRifle
-      ? ['pistol', 'rifle', 'hatchet', 'none']
-      : ['pistol', 'hatchet', 'none'];
-    const idx = order.indexOf(this.equippedWeapon);
-    this.setWeapon(order[(idx + 1) % order.length]);
+    const order: EquippedToolId[] = ['none'];
+    if (this.unlockedStone) order.push('stone');
+    if (this.unlockedPistol) order.push('pistol');
+    if (this.unlockedRifle) order.push('rifle');
+    if (this.unlockedC4) order.push('c4');
+    order.push('hatchet');
+    const idx = order.indexOf(this.equippedTool);
+    this.setTool(order[(idx + 1) % order.length]);
   }
 
   public setWeapon(w: FpWeaponId): void {
     this.equippedWeapon = w;
+    this.equippedTool = w;
     this.weaponRig.setWeapon(w);
     if (w !== 'pistol' && w !== 'rifle') this.adsActive = false;
     this.audio.play('click');
   }
 
+  public setTool(t: EquippedToolId): void {
+    this.equippedTool = t;
+    if (t === 'pistol' || t === 'rifle' || t === 'hatchet' || t === 'none') {
+      this.equippedWeapon = t;
+      this.weaponRig.setWeapon(t);
+    } else {
+      this.equippedWeapon = 'none';
+      this.weaponRig.setWeapon('none');
+      this.adsActive = false;
+    }
+    this.audio.play('click');
+  }
+
   public toggleCrouch(): void {
+    if (this.mantle.active) return;
     if (this.stance === 'crouch') {
       this.stance = 'stand';
     } else {
@@ -440,6 +635,7 @@ export class ValleySession {
   }
 
   public setProne(prone: boolean): void {
+    if (this.mantle.active) return;
     this.stance = prone ? 'prone' : 'stand';
     if (prone) this.adsActive = false;
   }
@@ -457,6 +653,143 @@ export class ValleySession {
     if (this.equippedWeapon === 'pistol' || this.equippedWeapon === 'rifle') {
       this.adsActive = active;
     }
+  }
+
+  /**
+   * Finds a climbable building window or vaultable cover barrier directly in front of Cole.
+   */
+  public findClimbPortal(preferredKind?: 'window' | 'vault'): WindowPortal | null {
+    let best: WindowPortal | null = null;
+    let bestDist = 2.05;
+    for (const w of this.valley.windows) {
+      if (preferredKind && w.kind !== preferredKind) continue;
+      const d = dist2(this.playerPos, w.mid);
+      if (d > bestDist) continue;
+      const toW = yawToRad(this.playerPos, w.mid);
+      if (Math.abs(angleDiffRad(this.playerYaw, toW)) > 1.32) continue;
+      bestDist = d;
+      best = w;
+    }
+    return best;
+  }
+
+  private startMantle(portal: WindowPortal): boolean {
+    if (this.mantle.active || this.biteState.active || this.vitals.down) return false;
+    const dA = dist2(this.playerPos, portal.sideA);
+    const dB = dist2(this.playerPos, portal.sideB);
+    const dest = dA < dB ? portal.sideB : portal.sideA;
+
+    if (!portal.broken) {
+      portal.broken = true;
+      const gm = this.valley.windowMeshes.get(portal.id);
+      if (gm) gm.visible = false;
+      this.audio.play('gate', portal.mid);
+      const quietStep = campaignStore.getState().unlockedSkills.silent_step;
+      propagateNoise(this.guards, portal.mid, quietStep ? 5 : 9, this.makeGuardEnv());
+      this.showSubtitle('WINDOW', 'Glass shattered — climbing inside!', 2.2);
+    } else {
+      this.audio.play('step', portal.mid);
+    }
+
+    const fast = campaignStore.getState().unlockedSkills.silent_step;
+    this.adsActive = false;
+    this.stance = 'crouch';
+    this.playerVy = 0;
+    this.grounded = false;
+    this.mantle = {
+      active: true,
+      portalId: portal.id,
+      from: { x: this.playerPos.x, z: this.playerPos.z },
+      to: { x: dest.x, z: dest.z },
+      startY: this.playerJumpY,
+      peakY: Math.max(0.95, portal.sillY - this.valley.getGroundY(portal.mid.x, portal.mid.z) + 0.22),
+      elapsed: 0,
+      duration: fast ? 0.30 : 0.42,
+    };
+    return true;
+  }
+
+  /**
+   * Spacebar / mobile Jump & Window-Climb entry point.
+   * Facing a window or low cover barrier climbs/vaults straight through; otherwise jumps vertically.
+   */
+  public jumpOrClimb(): boolean {
+    if (this.mode !== 'play' || this.vitals.down || this.biteState.active || this.mantle.active) return false;
+    const win = this.findClimbPortal('window') ?? this.findClimbPortal('vault');
+    if (win) {
+      return this.startMantle(win);
+    }
+    if (!this.grounded) return false;
+    if (this.stance === 'prone') {
+      this.stance = 'stand';
+    }
+    this.playerVy = JUMP_VEL;
+    this.grounded = false;
+    this.adsActive = false;
+    this.audio.play('step', this.playerPos);
+    return true;
+  }
+
+  public throwStone(): boolean {
+    if (!this.unlockedStone || this.ammo.stone <= 0) return false;
+    this.ammo.stone--;
+    const land: V2 = {
+      x: clamp(this.playerPos.x + Math.sin(this.playerYaw) * 11.5, this.valley.bounds.x0 + 1, this.valley.bounds.x1 - 1),
+      z: clamp(this.playerPos.z + Math.cos(this.playerYaw) * 11.5, this.valley.bounds.z0 + 1, this.valley.bounds.z1 - 1),
+    };
+    this.audio.play('click', land);
+    const pulled = propagateNoise(this.guards, land, 13, this.makeGuardEnv());
+    this.pulledTotal += pulled;
+    this.showSubtitle('STONE LURE', pulled > 0 ? `Stone landed — ${pulled} guard turning to check.` : 'Stone tossed ahead.', 2.6);
+    return true;
+  }
+
+  public plantC4(): boolean {
+    if (!this.unlockedC4 || this.ammo.c4 <= 0) return false;
+    this.ammo.c4--;
+    const pos: V2 = {
+      x: this.playerPos.x + Math.sin(this.playerYaw) * 1.4,
+      z: this.playerPos.z + Math.cos(this.playerYaw) * 1.4,
+    };
+    const gy = this.valley.getGroundY(pos.x, pos.z);
+    const mesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.28, 0.12, 0.22),
+      new THREE.MeshStandardMaterial({ color: 0xd93829, emissive: 0xd93829, emissiveIntensity: 2.2 })
+    );
+    mesh.position.set(pos.x, gy + 0.08, pos.z);
+    this.scene.add(mesh);
+    this.plantedC4s.push({ pos, y: gy, fuse: 2.5, mesh });
+    this.audio.play('click', pos);
+    this.showSubtitle('C4 ARMED', 'Charge live — clear blast zone (2.5s)!', 2.4);
+    return true;
+  }
+
+  private detonateC4(c4: PlantedC4): void {
+    this.scene.remove(c4.mesh);
+    this.audio.play('boom', c4.pos);
+    const radius = 7.2;
+    for (const d of this.valley.doors) {
+      if (!d.broken && dist2(d.mid, c4.pos) <= radius) {
+        d.broken = true;
+        d.open = true;
+        d.box.off = true;
+        const m = this.valley.doorMeshes.get(d.id);
+        if (m) m.visible = false;
+      }
+    }
+    for (const g of this.guards) {
+      if (!g.alive) continue;
+      const d = dist2(g, c4.pos);
+      if (d <= radius) {
+        const dead = g.hurt(9 * (1 - (d / radius) * 0.35), c4.pos, true);
+        if (dead) {
+          this.markGuardDownVisual(g);
+          campaignStore.addSupply(10);
+        }
+      }
+    }
+    propagateNoise(this.guards, c4.pos, 48, this.makeGuardEnv());
+    this.checkVictory();
   }
 
   public triggerAcousticPulse(): boolean {
@@ -502,7 +835,6 @@ export class ValleySession {
       this.showSubtitle(comp.stats.name, this.craneTarget.syncMode ? 'Moving behind target — strike when ready.' : `Moving to ${this.craneTarget.label}.`, 3.0);
       this.audio.play('snarl', comp);
     } else if (!wasHold) {
-      // Quick tap: send to nearest contextual target OR recall
       if (comp.job === 'follow' || comp.job === 'wait_wire') {
         const auto = this.findBestAimTarget(comp.cls);
         if (auto) {
@@ -553,7 +885,7 @@ export class ValleySession {
   }
 
   public performContextAct(): void {
-    if (this.mode !== 'play' || this.vitals.down || this.biteState.active) return;
+    if (this.mode !== 'play' || this.vitals.down || this.biteState.active || this.mantle.active) return;
 
     // 1. In ADS with firearm -> manual shot!
     if (this.adsActive && (this.equippedWeapon === 'pistol' || this.equippedWeapon === 'rifle')) {
@@ -567,27 +899,53 @@ export class ValleySession {
       startBite(this.biteState, biteGuard.id);
       this.adsActive = false;
       this.audio.play('bite', biteGuard);
-      // Fire Sync Takedowns on the exact same beat!
       this.triggerArmedSyncCompanions();
       return;
     }
 
-    // 3. Interactable gear within 2.5m
+    // 3. Climbable building window directly ahead
+    const climbWin = this.findClimbPortal('window');
+    if (climbWin) {
+      this.startMantle(climbWin);
+      return;
+    }
+
+    // 4. Interactable gear within 2.6m
     const gear = this.findNearestGear();
     if (gear) {
       this.interactWithGear(gear);
       return;
     }
 
-    // 4. Hatchet swing or manual firearm shot
+    // 5. Vaultable low cover barrier
+    const vaultEdge = this.findClimbPortal('vault');
+    if (vaultEdge) {
+      this.startMantle(vaultEdge);
+      return;
+    }
+
+    // 6. Equipped gadget or weapon
+    if (this.equippedTool === 'stone') {
+      this.throwStone();
+      return;
+    }
+    if (this.equippedTool === 'c4') {
+      this.plantC4();
+      return;
+    }
     if (this.equippedWeapon === 'hatchet') {
       this.weaponRig.triggerFire(this.camera);
       this.audio.play('swing');
       for (const g of this.guards) {
         if (!g.alive || dist2(this.playerPos, g) > 2.35) continue;
         if (Math.abs(angleDiffRad(this.playerYaw, yawToRad(this.playerPos, g))) < 0.75) {
-          g.hurt(2.5, this.playerPos, true);
+          const dead = g.hurt(2.5, this.playerPos, true);
           this.audio.play('hit', g);
+          if (dead) {
+            this.markGuardDownVisual(g);
+            campaignStore.addSupply(10);
+            this.checkVictory();
+          }
           this.triggerArmedSyncCompanions();
           break;
         }
@@ -596,10 +954,14 @@ export class ValleySession {
     }
     if (this.equippedWeapon === 'pistol' || this.equippedWeapon === 'rifle') {
       this.firePlayerWeapon();
+      return;
     }
+
+    // 7. Open-ground unarmed tap -> Jump!
+    this.jumpOrClimb();
   }
 
-  public firePlayerWeapon(forcedTargetId?: string): boolean {
+  public firePlayerWeapon(forcedHeadTargetId?: string): boolean {
     if (this.fireCooldown > 0) return false;
     const w = this.equippedWeapon;
     if (w !== 'pistol' && w !== 'rifle') return false;
@@ -615,53 +977,79 @@ export class ValleySession {
     this.weaponRig.triggerFire(this.camera, false);
     this.audio.play(w === 'rifle' ? 'rifle' : 'pistol');
 
-    // Sync takedown companions strike on the exact same beat!
     this.triggerArmedSyncCompanions();
 
-    // Loud gunshot pulls guards within 45m!
+    // Loud gunshot pulls guards within 45m
     const gEnv = this.makeGuardEnv();
     propagateNoise(this.guards, this.playerPos, 45, gEnv);
 
     this.camera.getWorldPosition(this.tmpVecA);
     this.camera.getWorldDirection(this.tmpDir);
 
+    const maxRange = w === 'rifle' ? 85 : 42;
     let hitGuard: GuardSim | null = null;
     let isHead = false;
-    if (forcedTargetId) {
-      hitGuard = this.guards.find((g) => g.id === forcedTargetId && g.alive) ?? null;
+    let endPt: THREE.Vector3;
+
+    if (forcedHeadTargetId) {
+      hitGuard = this.guards.find((g) => g.id === forcedHeadTargetId && g.alive) ?? null;
       isHead = Boolean(hitGuard);
+      endPt = hitGuard
+        ? new THREE.Vector3(hitGuard.headPos.x, hitGuard.headPos.y, hitGuard.headPos.z)
+        : this.tmpVecA.clone().addScaledVector(this.tmpDir, maxRange);
     } else {
-      let bestAng = 0.095;
-      for (const g of this.guards) {
-        if (!g.alive) continue;
-        const hp = g.headPos;
-        const dx = hp.x - this.tmpVecA.x;
-        const dy = hp.y - this.tmpVecA.y;
-        const dz = hp.z - this.tmpVecA.z;
-        const d = Math.hypot(dx, dy, dz);
-        if (d > (w === 'rifle' ? 85 : 42)) continue;
-        const dot = Math.min(1, Math.max(-1, (dx * this.tmpDir.x + dy * this.tmpDir.y + dz * this.tmpDir.z) / d));
-        const ang = Math.acos(dot);
-        if (ang < bestAng && hasLOS(this.playerPos, this.tmpVecA.y, g, hp.y, this.valley.boxes, this.valley.rooms)) {
-          bestAng = ang;
-          hitGuard = g;
-          isHead = true;
+      const targets = this.guards.map((g) => ({
+        id: g.id,
+        headX: g.headPos.x,
+        headY: g.headPos.y,
+        headZ: g.headPos.z,
+        feetY: this.valley.getGroundY(g.x, g.z) + g.y,
+        alive: g.alive,
+      }));
+      const shot = raycastGuardShot({
+        camPos: { x: this.tmpVecA.x, y: this.tmpVecA.y, z: this.tmpVecA.z },
+        camDir: { x: this.tmpDir.x, y: this.tmpDir.y, z: this.tmpDir.z },
+        maxRange,
+        targets,
+        boxes: this.valley.boxes,
+      });
+      if (shot.hit && shot.guardId) {
+        hitGuard = this.guards.find((g) => g.id === shot.guardId && g.alive) ?? null;
+        isHead = shot.zone === 'head';
+      }
+      endPt = new THREE.Vector3(shot.hitPoint.x, shot.hitPoint.y, shot.hitPoint.z);
+    }
+
+    // Shatter any unbroken window pane intersected near the shot line
+    for (const win of this.valley.windows) {
+      if (win.kind !== 'window' || win.broken) continue;
+      const toW = new THREE.Vector3(win.mid.x - this.tmpVecA.x, win.sillY + 0.5 - this.tmpVecA.y, win.mid.z - this.tmpVecA.z);
+      const proj = toW.dot(this.tmpDir);
+      if (proj > 0.4 && proj < maxRange) {
+        const perp = toW.clone().addScaledVector(this.tmpDir, -proj).length();
+        if (perp < win.width * 0.5) {
+          win.broken = true;
+          const gm = this.valley.windowMeshes.get(win.id);
+          if (gm) gm.visible = false;
         }
       }
     }
 
-    const endPt = hitGuard
-      ? new THREE.Vector3(hitGuard.headPos.x, hitGuard.headPos.y, hitGuard.headPos.z)
-      : this.tmpVecA.clone().addScaledVector(this.tmpDir, 45);
     this.spawnTracer(this.tmpVecA.clone().addScaledVector(this.tmpDir, 0.45), endPt);
 
     if (hitGuard) {
-      const dmg = isHead ? 99 : w === 'rifle' ? 4 : 1.8;
-      const killed = hitGuard.hurt(dmg, this.playerPos, true);
+      // Exact head sphere = instant lethal headshot; torso hit wounds & staggers (NO vague insta-kill!)
+      const dmg = isHead ? 99 : w === 'rifle' ? 1.6 : 1.0;
+      const killed = hitGuard.hurt(dmg, this.playerPos, isHead);
       this.audio.play(isHead ? 'headshot' : 'hit', hitGuard);
       if (killed) {
         this.markGuardDownVisual(hitGuard);
+        const bonus = isHead ? 15 : 8;
+        campaignStore.addSupply(bonus);
+        if (isHead) this.showSubtitle('HEADSHOT', `Exact kill (+${bonus} Supply).`, 2.0);
         this.checkVictory();
+      } else {
+        this.showSubtitle('WOUNDED', `${hitGuard.def.name} staggered — aim for the head!`, 1.8);
       }
     }
     return true;
@@ -687,10 +1075,28 @@ export class ValleySession {
     }
     this.valley.searchlight.visible = on;
     if (!on) {
-      triggerBlackout(this.guards, { x: -2, z: -2 }, 38, 16);
+      triggerBlackout(this.guards, this.playerPos, 42, 16);
       this.audio.play('powerdown');
-      this.showSubtitle('RADIO', 'Power cut! Floodlights dead — garrison blind!', 3.6);
+      campaignStore.addSupply(20);
+      this.showSubtitle('SABOTAGE', 'Power cut! Floodlights dead (+20 Supply).', 3.6);
     }
+  }
+
+  private completeZoneVictory(): void {
+    this.radioCaptured = true;
+    this.audio.cue('win');
+    this.mode = 'victory';
+    const { nextZone, reward } = campaignStore.markZoneCaptured(this.zoneId);
+    this.syncProgressionFromStore();
+    this.showSubtitle('CAPTURED', `${this.valley.zoneTitle} secured (+${reward} Supply).`, 4.8);
+    this.callbacks.onOutcome(true, {
+      guardsDown: this.guards.filter((g) => !g.alive).length,
+      pulled: this.pulledTotal,
+      elapsed: this.timeSec,
+      zoneId: this.zoneId,
+      nextZoneId: nextZone?.id ?? null,
+      reward,
+    });
   }
 
   private interactWithGear(gear: WorldGear): void {
@@ -707,19 +1113,51 @@ export class ValleySession {
       if (gear.mesh) gear.mesh.visible = false;
       this.audio.play('loot');
       this.showSubtitle('SCAVENGE', '+3 Pistol rounds.', 2.4);
+    } else if (gear.kind === 'stone_pickup') {
+      this.unlockedStone = true;
+      campaignStore.unlockSkillFree('stone');
+      this.ammo.stone += 6;
+      this.setTool('stone');
+      if (gear.mesh) gear.mesh.visible = false;
+      this.audio.play('loot');
+      this.showSubtitle('UNLOCKED', 'Stone Lure — throw stones to pull patrols!', 3.2);
+    } else if (gear.kind === 'pistol_pickup') {
+      this.unlockedPistol = true;
+      campaignStore.unlockSkillFree('pistol');
+      this.ammo.pistol += 4;
+      this.setWeapon('pistol');
+      if (gear.mesh) gear.mesh.visible = false;
+      this.audio.play('loot');
+      this.showSubtitle('ARMORY', 'Service Pistol unlocked (4 rounds). Aim for the head.', 3.4);
+    } else if (gear.kind === 'c4_pickup') {
+      this.unlockedC4 = true;
+      campaignStore.unlockSkillFree('c4');
+      this.ammo.c4 += 2;
+      this.setTool('c4');
+      if (gear.mesh) gear.mesh.visible = false;
+      this.audio.play('loot');
+      this.showSubtitle('DEMOLITION', 'C4 Breaching Charges unlocked (+2)!', 3.2);
     } else if (gear.kind === 'rifle_pickup') {
       this.unlockedRifle = true;
+      campaignStore.unlockSkillFree('rifle');
       this.ammo.rifle += 4;
       this.setWeapon('rifle');
       if (gear.mesh) gear.mesh.visible = false;
       this.audio.play('loot');
-      this.showSubtitle('ARMORY', '7.62mm Bolt-Action Rifle — 4 rounds.', 3.2);
+      this.showSubtitle('ARMORY', '7.62mm Carbine Rifle unlocked (4 rounds).', 3.2);
+    } else if (gear.kind === 'hero_rescue' && gear.rescueHero) {
+      const heroName = HERO_ROLE_STATS[gear.rescueHero].name;
+      this.recruitRescuedCompanion(gear.rescueHero, gear.pos);
+      campaignStore.addSupply(25);
+      this.audio.play('gate', gear.pos);
+      this.showSubtitle('PACK RECRUIT', `${heroName} freed and joined your pack! (+25 Supply)`, 3.6);
     } else if (gear.kind === 'generator') {
       this.setMainsPower(false);
     } else if (gear.kind === 'alarm') {
       this.alarmDisabled = true;
+      campaignStore.addSupply(15);
       this.audio.play('click');
-      this.showSubtitle('SABOTAGE', 'Alarm cut — rally range halved.', 3.0);
+      this.showSubtitle('SABOTAGE', 'Alarm cut — rally range halved (+15 Supply).', 3.0);
     } else if (gear.kind === 'car_alarm') {
       this.audio.play('horn', gear.pos);
       const pulled = triggerRally(this.guards, gear.pos, 32, 1, this.makeGuardEnv());
@@ -729,17 +1167,9 @@ export class ValleySession {
       this.audio.play('gate', gear.pos);
       const pulled = triggerRally(this.guards, gear.pos, 26, 2, this.makeGuardEnv());
       this.pulledTotal += pulled.length;
-      this.showSubtitle('BREACH', 'Feral cage popped — chaos in the east yard!', 3.2);
+      this.showSubtitle('BREACH', 'Feral cage popped — chaos in the yard!', 3.2);
     } else if (gear.kind === 'radio') {
-      this.radioCaptured = true;
-      this.audio.cue('win');
-      this.mode = 'victory';
-      this.showSubtitle('OBJECTIVE', 'Haven Checkpoint seized.', 4.5);
-      this.callbacks.onOutcome(true, {
-        guardsDown: this.guards.filter((g) => !g.alive).length,
-        pulled: this.pulledTotal,
-        elapsed: this.timeSec,
-      });
+      this.completeZoneVictory();
     }
   }
 
@@ -854,14 +1284,7 @@ export class ValleySession {
   private checkVictory(): void {
     if (this.mode !== 'play') return;
     if (this.guards.every((g) => !g.alive)) {
-      this.radioCaptured = true;
-      this.mode = 'victory';
-      this.audio.cue('win');
-      this.callbacks.onOutcome(true, {
-        guardsDown: this.guards.length,
-        pulled: this.pulledTotal,
-        elapsed: this.timeSec,
-      });
+      this.completeZoneVictory();
     }
   }
 
@@ -1009,14 +1432,25 @@ export class ValleySession {
       if (this.pulseTimer <= 0) this.pulseRing.visible = false;
     }
 
-    // Title camera: moody slow drift behind campfire framing Haven Road & Rocketbox companions (like road.jpg!)
+    // Tick planted C4 fuses
+    for (let i = this.plantedC4s.length - 1; i >= 0; i--) {
+      const c4 = this.plantedC4s[i];
+      c4.fuse -= dt;
+      if (c4.fuse <= 0) {
+        this.plantedC4s.splice(i, 1);
+        this.detonateC4(c4);
+      }
+    }
+
+    // Title camera: moody slow drift framing current zone
     if (this.mode === 'title') {
-      const sway = Math.sin(this.timeSec * 0.18) * 1.6;
-      const camX = 3.6 + sway;
-      const camZ = 61.5;
-      const camY = this.valley.getGroundY(camX, camZ) + 2.35;
-      this.camera.position.set(camX, camY, camZ);
-      this.camera.lookAt(5.5, 1.5, 14);
+      const sway = Math.sin(this.timeSec * 0.18) * 1.4;
+      const [tx, ty, tz] = this.valley.titleCamPos;
+      const [lx, ly, lz] = this.valley.titleCamLook;
+      const camX = tx + sway;
+      const camY = this.valley.getGroundY(camX, tz) + ty;
+      this.camera.position.set(camX, camY, tz);
+      this.camera.lookAt(lx, ly, lz);
       this.weaponRig.update(dt, {
         adsActive: false,
         moveSpeed: 0,
@@ -1029,7 +1463,7 @@ export class ValleySession {
       this.skyDome?.position.copy(this.camera.position);
       for (const r of this.guardRigs.values()) r.update(dt);
       for (const r of this.compRigs.values()) r.update(dt);
-      this.audio.tick(dt, 'calm', { x: camX, z: camZ, yawRad: Math.PI });
+      this.audio.tick(dt, 'calm', { x: camX, z: tz, yawRad: this.valley.playerStartYaw });
       return;
     }
 
@@ -1037,10 +1471,10 @@ export class ValleySession {
     if (this.mode === 'victory') {
       this.orbitAngle += dt * 0.25;
       const r = 24;
-      const cx = 2 + Math.sin(this.orbitAngle) * r;
-      const cz = 2 + Math.cos(this.orbitAngle) * r;
+      const cx = Math.sin(this.orbitAngle) * r;
+      const cz = Math.cos(this.orbitAngle) * r;
       this.camera.position.set(cx, 12.5, cz);
-      this.camera.lookAt(2, 1.6, 2);
+      this.camera.lookAt(0, 1.6, 0);
       this.weaponRig.group.visible = false;
       this.skyDome?.position.copy(this.camera.position);
       for (const rig of this.guardRigs.values()) rig.update(dt);
@@ -1062,7 +1496,6 @@ export class ValleySession {
       this.playerYaw -= input.cameraDeltaX * sens;
       this.playerPitch = clamp(this.playerPitch - input.cameraDeltaY * sens, -1.05, 1.05);
     } else if (this.mode === 'crane_hold' && this.craneSlot) {
-      // Gently allow retargeting during hold-crane view
       this.playerYaw -= input.cameraDeltaX * 0.0025;
       const comp = this.companions.find((c) => c.slot === this.craneSlot);
       if (comp) {
@@ -1089,8 +1522,9 @@ export class ValleySession {
         if (g && g.alive) {
           g.hurt(99, this.playerPos, true);
           this.markGuardDownVisual(g);
-          this.ammo.pistol += 1; // Scavenge 1 round silently
-          this.showSubtitle('TAKEDOWN', 'Silent kill (+1 round).', 2.2);
+          this.ammo.pistol += 1;
+          campaignStore.addSupply(10);
+          this.showSubtitle('TAKEDOWN', 'Silent kill (+1 round, +10 Supply).', 2.2);
           this.checkVictory();
         }
         this.weaponRig.setBiteProgress(0);
@@ -1099,8 +1533,35 @@ export class ValleySession {
       this.weaponRig.setBiteProgress(0);
     }
 
-    // Movement (locked during committed bite or stagger)
-    if (this.mode === 'play' && !this.biteState.active && this.vitals.staggerTimer <= 0 && !this.vitals.down) {
+    // Smooth Window Climb-Through / Cover Vault Mantle OR Standard Movement + Jump Physics
+    if (this.mantle.active) {
+      this.mantle.elapsed += dt;
+      const t = clamp(this.mantle.elapsed / this.mantle.duration);
+      const ease = t * t * (3 - 2 * t);
+      this.playerPos.x = lerp(this.mantle.from.x, this.mantle.to.x, ease);
+      this.playerPos.z = lerp(this.mantle.from.z, this.mantle.to.z, ease);
+      this.playerJumpY = Math.sin(t * Math.PI) * this.mantle.peakY;
+      this.playerSpeed = 3.2;
+      if (t >= 1) {
+        this.mantle.active = false;
+        this.playerJumpY = 0;
+        this.playerVy = 0;
+        this.grounded = true;
+        resolveCircleBoxes(this.playerPos, 0.34, this.valley.boxes, this.valley.bounds, 0);
+      }
+    } else if (this.mode === 'play' && !this.biteState.active && this.vitals.staggerTimer <= 0 && !this.vitals.down) {
+      // Vertical jump integration
+      if (!this.grounded || this.playerVy !== 0) {
+        this.playerVy -= GRAVITY * dt;
+        this.playerJumpY += this.playerVy * dt;
+        if (this.playerJumpY <= 0) {
+          this.playerJumpY = 0;
+          this.playerVy = 0;
+          this.grounded = true;
+          this.audio.play('sneak', this.playerPos);
+        }
+      }
+
       const maxSpd =
         this.stance === 'prone'
           ? 1.8
@@ -1113,20 +1574,23 @@ export class ValleySession {
         const ny = input.moveY / Math.max(1, mag);
         const sinY = Math.sin(this.playerYaw);
         const cosY = Math.cos(this.playerYaw);
-        // Forward is (+sinY, +cosY), Right is (-cosY, +sinY)
         const vx = (sinY * ny - cosY * nx) * maxSpd;
         const vz = (cosY * ny + sinY * nx) * maxSpd;
         this.playerPos.x += vx * dt;
         this.playerPos.z += vz * dt;
-        resolveCircleBoxes(this.playerPos, 0.34, this.valley.boxes, this.valley.bounds, 0);
+        const gyMove = this.valley.getGroundY(this.playerPos.x, this.playerPos.z);
+        resolveCircleBoxes(this.playerPos, 0.34, this.valley.boxes, this.valley.bounds, gyMove + this.playerJumpY);
         this.playerSpeed = Math.hypot(vx, vz);
 
-        this.stepTimer -= dt;
-        if (this.stepTimer <= 0) {
-          this.stepTimer = this.stance === 'stand' ? (input.sprintHeld ? 0.34 : 0.48) : 0.65;
-          this.audio.play(this.stance === 'stand' ? 'step' : 'sneak', this.playerPos);
-          if (this.stance === 'stand' && input.sprintHeld) {
-            propagateNoise(this.guards, this.playerPos, 9, this.makeGuardEnv());
+        if (this.grounded) {
+          this.stepTimer -= dt;
+          if (this.stepTimer <= 0) {
+            this.stepTimer = this.stance === 'stand' ? (input.sprintHeld ? 0.34 : 0.48) : 0.65;
+            this.audio.play(this.stance === 'stand' ? 'step' : 'sneak', this.playerPos);
+            if (this.stance === 'stand' && input.sprintHeld) {
+              const quiet = campaignStore.getState().unlockedSkills.silent_step;
+              propagateNoise(this.guards, this.playerPos, quiet ? 5 : 9, this.makeGuardEnv());
+            }
           }
         }
       } else {
@@ -1143,10 +1607,10 @@ export class ValleySession {
 
     this.leanState = computeCoverLean(
       this.playerPos,
-      this.eyeYCur,
+      this.eyeYCur + this.playerJumpY,
       this.playerYaw,
       this.stance,
-      this.adsActive,
+      this.adsActive && this.grounded && !this.mantle.active,
       this.valley.boxes
     );
     const lk = 1 - Math.exp(-12 * dt);
@@ -1166,15 +1630,16 @@ export class ValleySession {
     } else {
       const bitePush = this.biteState.active ? 0.32 : 0;
       const biteRoll = this.biteState.active ? Math.sin(this.timeSec * 18) * 0.045 : 0;
+      const mantleRoll = this.mantle.active ? Math.sin((this.mantle.elapsed / this.mantle.duration) * Math.PI) * 0.08 : 0;
       this.camera.position.set(
         this.playerPos.x + this.smoothLean.x + Math.sin(this.playerYaw) * bitePush,
-        gy + this.eyeYCur + this.smoothLean.y,
+        gy + this.playerJumpY + this.eyeYCur + this.smoothLean.y,
         this.playerPos.z + this.smoothLean.z + Math.cos(this.playerYaw) * bitePush
       );
       this.camera.rotation.order = 'YXZ';
       this.camera.rotation.y = this.playerYaw + Math.PI;
       this.camera.rotation.x = this.playerPitch + this.recoilPitch;
-      this.camera.rotation.z = this.smoothLean.roll + biteRoll;
+      this.camera.rotation.z = this.smoothLean.roll + biteRoll + mantleRoll;
       const targetFov = this.biteState.active
         ? 50
         : this.adsActive
@@ -1185,14 +1650,14 @@ export class ValleySession {
     }
     this.skyDome?.position.copy(this.camera.position);
 
-    // Update FP weapon rig + ADS Head-Lock Auto-Fire
+    // Update FP weapon rig + Instinct-gated exact-headshot ADS Auto-Fire
     this.weaponRig.update(dt, {
       adsActive: this.adsActive && this.mode === 'play',
       moveSpeed: this.playerSpeed,
       lookDeltaX: this.lastLookDx,
       lookDeltaY: this.lastLookDy,
       leanRollRad: this.smoothLean.roll,
-      visible: this.mode === 'play',
+      visible: this.mode === 'play' && !this.mantle.active,
       groundY: gy,
     });
 
@@ -1208,6 +1673,7 @@ export class ValleySession {
       }));
       const evalRes = evaluateAdsHeadLock({
         adsActive: true,
+        instinctUnlocked: this.instinctUnlocked,
         ammo: this.ammo[this.equippedWeapon],
         fireCooldown: this.fireCooldown,
         maxRange: this.equippedWeapon === 'rifle' ? 80 : 40,
@@ -1385,6 +1851,9 @@ export class ValleySession {
         guardsDown: this.guards.filter((g) => !g.alive).length,
         pulled: this.pulledTotal,
         elapsed: this.timeSec,
+        zoneId: this.zoneId,
+        nextZoneId: null,
+        reward: 0,
       });
       this.emitHud();
     }
@@ -1392,12 +1861,14 @@ export class ValleySession {
 
   public getHudState(): ValleyHUDState {
     const biteCand = this.findBiteCandidate();
+    const nearWin = this.findClimbPortal('window');
     const nearGear = this.findNearestGear();
+    const nearVault = this.findClimbPortal('vault');
     const syncArmed = this.companions.some((c) => c.job === 'sync_ready' && c.syncArmed);
 
-    let actLabel = 'STRIKE';
-    let actEnabled = false;
-    let actKind: ValleyHUDState['actKind'] = 'none';
+    let actLabel = 'JUMP';
+    let actEnabled = this.grounded;
+    let actKind: ValleyHUDState['actKind'] = 'jump';
     if (this.adsActive && (this.equippedWeapon === 'pistol' || this.equippedWeapon === 'rifle')) {
       actLabel = this.ammo[this.equippedWeapon] > 0 ? 'FIRE' : 'EMPTY';
       actEnabled = this.ammo[this.equippedWeapon] > 0;
@@ -1406,9 +1877,25 @@ export class ValleySession {
       actLabel = syncArmed ? 'SYNC BITE' : 'BITE';
       actEnabled = true;
       actKind = syncArmed ? 'sync_bite' : 'bite';
+    } else if (nearWin) {
+      actLabel = 'CLIMB';
+      actEnabled = true;
+      actKind = 'climb';
     } else if (nearGear) {
       actLabel = nearGear.label;
       actEnabled = true;
+      actKind = 'interact';
+    } else if (nearVault) {
+      actLabel = 'VAULT';
+      actEnabled = true;
+      actKind = 'climb';
+    } else if (this.equippedTool === 'stone') {
+      actLabel = this.ammo.stone > 0 ? 'THROW' : 'EMPTY';
+      actEnabled = this.ammo.stone > 0;
+      actKind = 'interact';
+    } else if (this.equippedTool === 'c4') {
+      actLabel = this.ammo.c4 > 0 ? 'PLANT C4' : 'EMPTY';
+      actEnabled = this.ammo.c4 > 0;
       actKind = 'interact';
     } else if (this.equippedWeapon === 'pistol' || this.equippedWeapon === 'rifle') {
       actLabel = this.ammo[this.equippedWeapon] > 0 ? 'FIRE' : 'EMPTY';
@@ -1420,7 +1907,6 @@ export class ValleySession {
       actKind = 'fire';
     }
 
-    // Awareness chevron only while actively suspicious or fighting
     let maxSusp = 0;
     let alertGuard: GuardSim | null = null;
     for (const g of this.guards) {
@@ -1438,12 +1924,12 @@ export class ValleySession {
 
     const guardsAlive = this.guards.filter((g) => g.alive).length;
     const objective = !this.radioCaptured
-      ? this.playerPos.z > 24
-        ? 'Breach Haven Roadblock'
+      ? this.zoneId === 'escape_pen' && this.playerPos.z > 17
+        ? 'Climb out the cell window'
         : this.mainsPower
-          ? 'Cut power or capture Command Radio'
-          : 'Capture Command Radio'
-      : 'Checkpoint Secured';
+          ? `${this.valley.zoneTitle} · Cut power or seize radio`
+          : `${this.valley.zoneTitle} · Seize Command Radio`
+      : `${this.valley.zoneTitle} Secured`;
 
     const makeCompView = (idx: 0 | 1): CompanionHUDView => {
       const c = this.companions[idx];
@@ -1451,11 +1937,12 @@ export class ValleySession {
         return {
           slot: (idx + 1) as 1 | 2,
           cls: 'normie',
-          name: 'HOUND',
+          name: 'EMPTY',
           portrait: './a/h/biter.webp',
           hp: 0,
           maxHp: 1,
-          statusTag: 'OUT',
+          rank: 1,
+          statusTag: 'LOCK',
           alive: false,
           syncArmed: false,
           x: 0,
@@ -1469,6 +1956,7 @@ export class ValleySession {
         portrait: c.stats.portrait,
         hp: c.hp,
         maxHp: c.maxHp,
+        rank: c.rank,
         statusTag: c.statusTag,
         alive: c.alive,
         syncArmed: c.syncArmed,
@@ -1479,14 +1967,19 @@ export class ValleySession {
 
     const isArmed = this.equippedWeapon === 'pistol' || this.equippedWeapon === 'rifle';
     return {
+      zoneId: this.zoneId,
+      zoneTitle: this.valley.zoneTitle,
       mode: this.mode,
       objective,
+      supply: campaignStore.getState().supply,
+      instinctUnlocked: this.instinctUnlocked,
       hits: this.vitals.hits,
       maxHits: this.vitals.maxHits,
       stance: this.stance,
+      grounded: this.grounded,
       shine: this.shine,
-      weapon: this.equippedWeapon,
-      ammo: this.ammo[this.equippedWeapon],
+      weapon: this.equippedTool,
+      ammo: this.ammo[this.equippedTool],
       maxAmmo: 4,
       adsActive: this.adsActive,
       coverNear: this.leanState.nearCover,
@@ -1520,6 +2013,8 @@ export class ValleySession {
       playerX: this.playerPos.x,
       playerZ: this.playerPos.z,
       playerYawRad: this.playerYaw,
+      worldBounds: this.valley.bounds,
+      mapOutlineRects: this.valley.mapOutlineRects,
       coop: this.coopHud,
       radarGuards: this.guards.map((g) => ({
         id: g.id,
@@ -1548,6 +2043,13 @@ export class ValleySession {
         broken: d.broken,
         open: d.open,
         kind: d.kind,
+      })),
+      radarWindows: this.valley.windows.map((w) => ({
+        id: w.id,
+        x: w.mid.x,
+        z: w.mid.z,
+        kind: w.kind,
+        broken: w.broken,
       })),
     };
   }

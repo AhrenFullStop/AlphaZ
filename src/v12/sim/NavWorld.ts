@@ -44,6 +44,25 @@ export interface DoorSim {
   box: BoxCol;
 }
 
+export interface WindowPortal {
+  id: string;
+  label: string;
+  kind: 'window' | 'vault';
+  /** Center of the sill/edge */
+  mid: V2;
+  /** Width of opening along its span */
+  width: number;
+  /** Height of the sill or vault top */
+  sillY: number;
+  /** Two clear landing points on opposite sides of the window or barrier */
+  sideA: V2;
+  sideB: V2;
+  /** True once glass is shattered (or if open/vault) */
+  broken: boolean;
+  /** Optional glass BoxCol disabled when broken */
+  glassBox?: BoxCol;
+}
+
 export interface LightSource {
   x: number;
   y: number;
@@ -330,7 +349,114 @@ const DOOR_COST: Record<NavAgentKind, { door: number; wire: number; gate: number
 };
 
 /**
- * Fast 1.5m-cell grid A* pathfinder with role-specific traversal costs for doors, gates, and wire.
+ * Checks if a horizontal corridor of width 2*clearance between a and b is clear of solid boxes/closed doors.
+ * Used for string-pull path smoothing so agents never shave building corners.
+ */
+export function hasClearCorridor(
+  a: V2,
+  b: V2,
+  clearance: number,
+  boxes: BoxCol[],
+  doors: DoorSim[],
+  kind: NavAgentKind = 'guard'
+): boolean {
+  const dx = b.x - a.x;
+  const dz = b.z - a.z;
+  const len = Math.hypot(dx, dz);
+  if (len < 0.05) return true;
+  const nx = -dz / len;
+  const nz = dx / len;
+  const costs = DOOR_COST[kind];
+
+  const samples = Math.max(2, Math.ceil(len / 0.45));
+  const offsets = [0, clearance, -clearance];
+  for (const off of offsets) {
+    for (let i = 0; i <= samples; i++) {
+      const t = i / samples;
+      const px = a.x + dx * t + nx * off;
+      const pz = a.z + dz * t + nz * off;
+      for (const d of doors) {
+        if (d.open || d.broken) continue;
+        const dc = d.kind === 'wire' ? costs.wire : d.kind === 'gate' ? costs.gate : costs.door;
+        if (dc >= 900 && px >= d.x0 - 0.2 && px <= d.x1 + 0.2 && pz >= d.z0 - 0.2 && pz <= d.z1 + 0.2) {
+          return false;
+        }
+      }
+      for (const box of boxes) {
+        if (box.off || box.tag?.startsWith('door:')) continue;
+        const y0 = box.y0 ?? 0;
+        if (y0 > 1.35 || box.h < 0.3) continue;
+        if (box.see && costs.wire < 900) continue;
+        if (px >= box.x0 - 0.14 && px <= box.x1 + 0.14 && pz >= box.z0 - 0.14 && pz <= box.z1 + 0.14) {
+          return false;
+        }
+      }
+    }
+  }
+  return true;
+}
+
+/**
+ * Tangential wall-slide movement step so guards & companions smoothly glide around corners
+ * instead of getting stuck vibrating against a barrier or building edge.
+ */
+export function stepWithWallSlide(
+  pos: V2,
+  target: V2,
+  moveSpeed: number,
+  dt: number,
+  radius: number,
+  boxes: BoxCol[],
+  bounds?: WorldBounds,
+  yFoot = 0
+): { moved: number; blocked: boolean } {
+  const startX = pos.x;
+  const startZ = pos.z;
+  const yaw = yawToRad(pos, target);
+  const stepDist = moveSpeed * dt;
+  if (stepDist <= 1e-5) return { moved: 0, blocked: false };
+
+  const p = { x: startX + Math.sin(yaw) * stepDist, z: startZ + Math.cos(yaw) * stepDist };
+  resolveCircleBoxes(p, radius, boxes, bounds, yFoot);
+  let moved = Math.hypot(p.x - startX, p.z - startZ);
+
+  if (moved >= stepDist * 0.42) {
+    pos.x = p.x;
+    pos.z = p.z;
+    return { moved, blocked: false };
+  }
+
+  // Direct motion was blocked by a corner or edge — try tangential ±62° slide vectors
+  let bestP = p;
+  let bestScore = -1e9;
+  const baseGoalDist = dist2({ x: startX, z: startZ }, target);
+
+  for (const angOff of [1.08, -1.08, 1.48, -1.48]) {
+    const sy = yaw + angOff;
+    const cand = { x: startX + Math.sin(sy) * stepDist, z: startZ + Math.cos(sy) * stepDist };
+    resolveCircleBoxes(cand, radius, boxes, bounds, yFoot);
+    const cMoved = Math.hypot(cand.x - startX, cand.z - startZ);
+    if (cMoved < stepDist * 0.3) continue;
+    const progress = baseGoalDist - dist2(cand, target);
+    const score = cMoved * 0.8 + progress * 1.1;
+    if (score > bestScore) {
+      bestScore = score;
+      bestP = cand;
+      moved = cMoved;
+    }
+  }
+
+  pos.x = bestP.x;
+  pos.z = bestP.z;
+  return { moved, blocked: moved < stepDist * 0.35 };
+}
+
+/**
+ * Corner-safe 1.0m-cell grid A* pathfinder with:
+ * - 0.56m obstacle inflation pad
+ * - Strict no-diagonal-corner-cutting (both cardinal neighbors must be walkable)
+ * - Nearest-walkable-cell projection for start/goal flush against walls
+ * - Line-of-sight corridor string-pulling to eliminate staircase zig-zags
  */
 export function findPath(
   from: V2,
@@ -339,11 +465,16 @@ export function findPath(
   doors: DoorSim[],
   bounds: WorldBounds,
   kind: NavAgentKind = 'guard',
-  cell = 1.6
+  cell = 1.0
 ): V2[] {
   const cols = Math.ceil((bounds.x1 - bounds.x0) / cell);
   const rows = Math.ceil((bounds.z1 - bounds.z0) / cell);
-  if (cols <= 0 || rows <= 0) return [to];
+  if (cols <= 0 || rows <= 0) return [{ x: to.x, z: to.z }];
+
+  // Fast direct-line shortcut if the corridor is completely unobstructed
+  if (dist2(from, to) < 28 && hasClearCorridor(from, to, 0.48, boxes, doors, kind)) {
+    return [{ x: to.x, z: to.z }];
+  }
 
   const toIdx = (x: number, z: number): [number, number] => [
     clamp(Math.floor((x - bounds.x0) / cell), 0, cols - 1) | 0,
@@ -356,31 +487,70 @@ export function findPath(
 
   const key = (ix: number, iz: number) => iz * cols + ix;
   const costs = DOOR_COST[kind];
+  const total = cols * rows;
+  const costCache = new Float32Array(total);
+  costCache.fill(-1);
 
   const cellCost = (ix: number, iz: number): number => {
+    if (ix < 0 || ix >= cols || iz < 0 || iz >= rows) return Infinity;
+    const k = key(ix, iz);
+    if (costCache[k] >= 0) return costCache[k];
     const p = toWorld(ix, iz);
-    const pad = 0.36;
+    const pad = 0.56;
+    let res = 1;
     for (const d of doors) {
       if (d.open || d.broken) continue;
       if (p.x >= d.x0 - pad && p.x <= d.x1 + pad && p.z >= d.z0 - pad && p.z <= d.z1 + pad) {
-        return d.kind === 'wire' ? costs.wire : d.kind === 'gate' ? costs.gate : costs.door;
+        res = Math.max(res, d.kind === 'wire' ? costs.wire : d.kind === 'gate' ? costs.gate : costs.door);
       }
     }
-    for (const b of boxes) {
-      if (b.off) continue;
-      if (b.tag?.startsWith('door:')) continue;
-      if (p.x >= b.x0 - pad && p.x <= b.x1 + pad && p.z >= b.z0 - pad && p.z <= b.z1 + pad) {
-        return b.see ? costs.wire : Infinity;
+    if (res < 900) {
+      for (const b of boxes) {
+        if (b.off || b.tag?.startsWith('door:')) continue;
+        const y0 = b.y0 ?? 0;
+        if (y0 > 1.35 || b.h < 0.3) continue; // Overhead lintels don't block ground walking
+        if (p.x >= b.x0 - pad && p.x <= b.x1 + pad && p.z >= b.z0 - pad && p.z <= b.z1 + pad) {
+          res = Math.max(res, b.see ? costs.wire : Infinity);
+          if (!Number.isFinite(res)) break;
+        }
       }
     }
-    return 1;
+    costCache[k] = res;
+    return res;
   };
 
-  const [sx, sz] = toIdx(from.x, from.z);
-  const [gx, gz] = toIdx(to.x, to.z);
+  // Project start/goal onto nearest walkable cell if flush against an obstacle
+  const findNearestOpen = (ix: number, iz: number): [number, number] => {
+    if (cellCost(ix, iz) < 900) return [ix, iz];
+    for (let r = 1; r <= 3; r++) {
+      let best: [number, number] | null = null;
+      let bestD = 1e9;
+      for (let dz = -r; dz <= r; dz++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (Math.abs(dx) !== r && Math.abs(dz) !== r) continue;
+          const nx = ix + dx;
+          const nz = iz + dz;
+          if (nx < 0 || nx >= cols || nz < 0 || nz >= rows) continue;
+          if (cellCost(nx, nz) < 900) {
+            const d = dx * dx + dz * dz;
+            if (d < bestD) {
+              bestD = d;
+              best = [nx, nz];
+            }
+          }
+        }
+      }
+      if (best) return best;
+    }
+    return [ix, iz];
+  };
+
+  const [rawSx, rawSz] = toIdx(from.x, from.z);
+  const [rawGx, rawGz] = toIdx(to.x, to.z);
+  const [sx, sz] = findNearestOpen(rawSx, rawSz);
+  const [gx, gz] = findNearestOpen(rawGx, rawGz);
   if (sx === gx && sz === gz) return [{ x: to.x, z: to.z }];
 
-  const total = cols * rows;
   const gScore = new Float32Array(total);
   gScore.fill(1e9);
   const came = new Int32Array(total);
@@ -410,7 +580,7 @@ export function findPath(
   let bestGoalDist = Math.hypot(gx - sx, gz - sz);
   let iters = 0;
 
-  while (open.length > 0 && iters++ < 1400) {
+  while (open.length > 0 && iters++ < 2600) {
     let minIdx = 0;
     for (let i = 1; i < open.length; i++) {
       if (open[i].f < open[minIdx].f) minIdx = i;
@@ -437,6 +607,14 @@ export function findPath(
       if (closed[nk]) continue;
       const c = nk === goalK ? 1 : cellCost(nx, nz);
       if (!Number.isFinite(c) || c >= 900) continue;
+
+      // STRICT NO-DIAGONAL-CORNER-CUTTING: both orthogonal neighbors must be clear!
+      if (ox !== 0 && oz !== 0) {
+        const c1 = cellCost(cur.ix + ox, cur.iz);
+        const c2 = cellCost(cur.ix, cur.iz + oz);
+        if (!Number.isFinite(c1) || c1 >= 900 || !Number.isFinite(c2) || c2 >= 900) continue;
+      }
+
       const tentative = gScore[cur.k] + stepCost * c;
       if (tentative < gScore[nk]) {
         gScore[nk] = tentative;
@@ -446,19 +624,38 @@ export function findPath(
     }
   }
 
-  const out: V2[] = [];
+  const raw: V2[] = [];
   let node = bestNode;
   while (node !== -1 && node !== startK) {
     const ix = node % cols;
     const iz = Math.floor(node / cols);
-    out.push(toWorld(ix, iz));
+    raw.push(toWorld(ix, iz));
     node = came[node];
   }
-  out.reverse();
-  if (bestNode === goalK && out.length > 0) {
-    out[out.length - 1] = { x: to.x, z: to.z };
-  } else if (out.length === 0) {
-    out.push({ x: to.x, z: to.z });
+  raw.reverse();
+  if (bestNode === goalK && raw.length > 0 && cellCost(rawGx, rawGz) < 900) {
+    raw[raw.length - 1] = { x: to.x, z: to.z };
+  } else if (raw.length === 0) {
+    raw.push(bestNode === goalK ? { x: to.x, z: to.z } : toWorld(gx, gz));
   }
-  return out;
+
+  // Corridor string-pull smoothing: keep only essential corner waypoints
+  if (raw.length <= 2) return raw;
+  const smoothed: V2[] = [];
+  let anchor: V2 = from;
+  let i = 0;
+  while (i < raw.length) {
+    let farthest = i;
+    const maxLook = Math.min(raw.length - 1, i + 10);
+    for (let j = maxLook; j > i; j--) {
+      if (hasClearCorridor(anchor, raw[j], 0.46, boxes, doors, kind)) {
+        farthest = j;
+        break;
+      }
+    }
+    smoothed.push(raw[farthest]);
+    anchor = raw[farthest];
+    i = farthest + 1;
+  }
+  return smoothed;
 }

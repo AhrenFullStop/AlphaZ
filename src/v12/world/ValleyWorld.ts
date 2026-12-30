@@ -1,9 +1,23 @@
 import * as THREE from 'three';
 import { ensureUv1, type AssetLoader, type SurfaceId } from '../assets/AssetLoader';
-import type { BoxCol, DoorSim, LightSource, RoomBound, V2, WorldBounds } from '../sim/NavWorld';
+import type { BoxCol, DoorSim, LightSource, RoomBound, V2, WindowPortal, WorldBounds } from '../sim/NavWorld';
 import type { GuardDef } from '../sim/GuardAI';
+import type { HeroClassId } from '../sim/CompanionAI';
+import type { CampaignZoneId } from '../state/CampaignStore';
 
-export type GearKind = 'generator' | 'alarm' | 'car_alarm' | 'cage' | 'radio' | 'ammo' | 'rifle_pickup' | 'camp_station';
+export type GearKind =
+  | 'generator'
+  | 'alarm'
+  | 'car_alarm'
+  | 'cage'
+  | 'radio'
+  | 'ammo'
+  | 'rifle_pickup'
+  | 'pistol_pickup'
+  | 'stone_pickup'
+  | 'c4_pickup'
+  | 'hero_rescue'
+  | 'camp_station';
 
 export interface WorldGear {
   id: string;
@@ -12,27 +26,47 @@ export interface WorldGear {
   pos: V2;
   y: number;
   used: boolean;
+  rescueHero?: HeroClassId;
   mesh?: THREE.Object3D;
   beacon?: THREE.Mesh;
 }
 
+export interface MapRectMeta {
+  x0: number;
+  z0: number;
+  x1: number;
+  z1: number;
+  label?: string;
+  fill?: string;
+}
+
 export interface ValleyData {
+  zoneId: CampaignZoneId;
+  zoneTitle: string;
   group: THREE.Group;
   bounds: WorldBounds;
   boxes: BoxCol[];
   doors: DoorSim[];
+  windows: WindowPortal[];
   rooms: RoomBound[];
   lights: LightSource[];
   lightObjects: Array<{ sim: LightSource; light: THREE.Light; bulb?: THREE.MeshStandardMaterial }>;
   gear: WorldGear[];
   guardDefs: GuardDef[];
   doorMeshes: Map<string, THREE.Object3D>;
+  windowMeshes: Map<string, THREE.Object3D>;
   campfireLight: THREE.PointLight;
   campfireFlames: THREE.Mesh[];
   searchlight: THREE.SpotLight;
   searchlightTarget: THREE.Object3D;
   culvertEntry: V2;
   culvertExit: V2;
+  playerStart: V2;
+  playerStartYaw: number;
+  titleCamPos: [number, number, number];
+  titleCamLook: [number, number, number];
+  mapOutlineRects: MapRectMeta[];
+  startCompanionsEnabled: boolean;
   getGroundY: (x: number, z: number) => number;
   roadX: (z: number) => number;
 }
@@ -84,7 +118,7 @@ function makeSeededRng(seed = 42): () => number {
   };
 }
 
-class GeoBatch {
+export class GeoBatch {
   p: number[] = [];
   n: number[] = [];
   u: number[] = [];
@@ -153,7 +187,19 @@ class GeoBatch {
   }
 }
 
-function makeChainlinkMaterial(): THREE.MeshStandardMaterial {
+export function makeGlassMaterial(): THREE.MeshStandardMaterial {
+  return new THREE.MeshStandardMaterial({
+    color: 0xa8c6d8,
+    roughness: 0.14,
+    metalness: 0.2,
+    transparent: true,
+    opacity: 0.34,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+}
+
+export function makeChainlinkMaterial(): THREE.MeshStandardMaterial {
   const S = 128;
   const c = document.createElement('canvas');
   c.width = c.height = S;
@@ -189,7 +235,7 @@ function makeChainlinkMaterial(): THREE.MeshStandardMaterial {
   });
 }
 
-function makeSpruceMaterial(): THREE.MeshStandardMaterial {
+export function makeSpruceMaterial(): THREE.MeshStandardMaterial {
   const W = 256;
   const H = 512;
   const c = document.createElement('canvas');
@@ -234,7 +280,7 @@ function makeSpruceMaterial(): THREE.MeshStandardMaterial {
   });
 }
 
-function makeBushMaterial(): THREE.MeshStandardMaterial {
+export function makeBushMaterial(): THREE.MeshStandardMaterial {
   const S = 256;
   const c = document.createElement('canvas');
   c.width = c.height = S;
@@ -274,11 +320,13 @@ export function buildHavenValley(assets: AssetLoader): ValleyData {
   group.name = 'haven_valley_world';
   const boxes: BoxCol[] = [];
   const doors: DoorSim[] = [];
+  const windows: WindowPortal[] = [];
   const rooms: RoomBound[] = [];
   const lights: LightSource[] = [];
   const lightObjects: ValleyData['lightObjects'] = [];
   const gear: WorldGear[] = [];
   const doorMeshes = new Map<string, THREE.Object3D>();
+  const windowMeshes = new Map<string, THREE.Object3D>();
   const rnd = makeSeededRng(109);
 
   const surf = (id: SurfaceId): THREE.MeshStandardMaterial =>
@@ -288,6 +336,7 @@ export function buildHavenValley(assets: AssetLoader): ValleyData {
   const rustMat = new THREE.MeshStandardMaterial({ color: 0x62301b, roughness: 0.78, metalness: 0.35 });
   const darkMat = new THREE.MeshStandardMaterial({ color: 0x101111, roughness: 0.95, metalness: 0.05 });
   const fenceMat = makeChainlinkMaterial();
+  const glassMat = makeGlassMaterial();
   const batches = new Map<string, GeoBatch>();
   const batchMat: Record<string, THREE.Material> = {
     concrete_wall_007: surf('concrete_wall_007'),
@@ -332,6 +381,7 @@ export function buildHavenValley(assets: AssetLoader): ValleyData {
     return b;
   };
 
+  let winSeq = 0;
   const addWall = (
     x0: number,
     z0: number,
@@ -366,8 +416,42 @@ export function buildHavenValley(assets: AssetLoader): ValleyData {
     let cursor = 0;
     for (const o of [...ops].sort((p, q) => p.a - q.a)) {
       part(cursor, o.a, 0, h);
-      part(o.a, o.a + o.w, o.h ?? 2.3, h);
-      if (o.sill) part(o.a, o.a + o.w, 0, o.sill);
+      const topY = o.h ?? 2.3;
+      part(o.a, o.a + o.w, topY, h);
+      if (o.sill) {
+        part(o.a, o.a + o.w, 0, o.sill);
+        // Emit real climbable + shatterable WindowPortal & translucent glass pane!
+        const winId = `win_${++winSeq}`;
+        const midSpan = o.a + o.w * 0.5;
+        const midX = ver ? x0 : x0 + midSpan;
+        const midZ = ver ? z0 + midSpan : z0;
+        const paneH = Math.max(0.5, topY - o.sill);
+        // Crisp dark steel window sill trim
+        if (ver) {
+          B('steel').box(x0 - t * 0.65, o.sill - 0.03, z0 + o.a, x0 + t * 0.65, o.sill + 0.04, z0 + o.a + o.w, 1);
+        } else {
+          B('steel').box(x0 + o.a, o.sill - 0.03, z0 - t * 0.65, x0 + o.a + o.w, o.sill + 0.04, z0 + t * 0.65, 1);
+        }
+        const glassMesh = new THREE.Mesh(
+          new THREE.PlaneGeometry(o.w - 0.06, paneH - 0.06),
+          glassMat
+        );
+        glassMesh.position.set(midX, o.sill + paneH * 0.5, midZ);
+        if (ver) glassMesh.rotation.y = Math.PI / 2;
+        group.add(glassMesh);
+        windowMeshes.set(winId, glassMesh);
+        windows.push({
+          id: winId,
+          label: 'CLIMB WINDOW',
+          kind: 'window',
+          mid: { x: midX, z: midZ },
+          width: o.w,
+          sillY: o.sill,
+          sideA: ver ? { x: midX - 1.15, z: midZ } : { x: midX, z: midZ - 1.15 },
+          sideB: ver ? { x: midX + 1.15, z: midZ } : { x: midX, z: midZ + 1.15 },
+          broken: false,
+        });
+      }
       cursor = o.a + o.w;
     }
     part(cursor, len, 0, h);
@@ -426,6 +510,20 @@ export function buildHavenValley(assets: AssetLoader): ValleyData {
         gy + opts.col.h,
         { y0: gy, cover: opts.col.cover }
       );
+      if (opts.col.cover && opts.col.h >= 0.75 && opts.col.h <= 1.25 && opts.col.w >= 1.6) {
+        const halfSpan = Math.max(opts.col.d * 0.5 + 0.75, 1.05);
+        windows.push({
+          id: `vault_${++winSeq}`,
+          label: 'VAULT COVER',
+          kind: 'vault',
+          mid: { x, z },
+          width: opts.col.w,
+          sillY: gy + opts.col.h,
+          sideA: { x, z: z - halfSpan },
+          sideB: { x, z: z + halfSpan },
+          broken: true,
+        });
+      }
     } else if (opts.col === true) {
       g.updateMatrixWorld(true);
       const bb = new THREE.Box3().setFromObject(g);
@@ -1173,22 +1271,36 @@ export function buildHavenValley(assets: AssetLoader): ValleyData {
   ];
 
   return {
+    zoneId: 'haven_road',
+    zoneTitle: 'HAVEN ROADBLOCK',
     group,
     bounds: VALLEY_BOUNDS,
     boxes,
     doors,
+    windows,
     rooms,
     lights,
     lightObjects,
     gear,
     guardDefs,
     doorMeshes,
+    windowMeshes,
     campfireLight,
     campfireFlames,
     searchlight,
     searchlightTarget,
     culvertEntry,
     culvertExit,
+    playerStart: { x: 4.5, z: 59.5 },
+    playerStartYaw: Math.PI,
+    titleCamPos: [3.6, 2.35, 61.5],
+    titleCamLook: [5.5, 1.5, 14],
+    mapOutlineRects: [
+      { x0: YARD.x0, z0: YARD.z0, x1: YARD.x1, z1: YARD.z1, label: 'COMPOUND', fill: '#17191b' },
+      { x0: rx0, z0: rz0, x1: rx1, z1: rz1, label: 'BARRACKS', fill: '#222428' },
+      { x0: bx0, z0: bz0, x1: bx1, z1: bz1, label: 'BOOTH', fill: '#222428' },
+    ],
+    startCompanionsEnabled: true,
     getGroundY: sampleValleyGroundY,
     roadX: roadCenterX,
   };

@@ -5,7 +5,7 @@ import {
   findPath,
   hasLOS,
   lerp,
-  resolveCircleBoxes,
+  stepWithWallSlide,
   yawToRad,
   type BoxCol,
   type DoorSim,
@@ -100,7 +100,10 @@ export class GuardSim {
   private waitTimer = 0.8;
   private path: V2[] = [];
   private pathIdx = 0;
+  private pathGoal: V2 | null = null;
   private repathTimer = 0;
+  private stuckTimer = 0;
+  private stuckAnchor: V2;
   private sweepPhase: number;
   private blindShotTimer = 0;
   private seenPlayerAlpha = 0;
@@ -115,6 +118,7 @@ export class GuardSim {
     this.maxHp = def.role === 'heavy' ? 6 : def.role === 'commander' ? 4 : 2;
     this.hp = this.maxHp;
     this.lastKnownPos = { x: this.x, z: this.z };
+    this.stuckAnchor = { x: this.x, z: this.z };
     this.sweepPhase = (def.id.charCodeAt(0) * 1.73) % (Math.PI * 2);
   }
 
@@ -196,9 +200,12 @@ export class GuardSim {
   public goTo(dest: V2, env: GuardEnv, force = false): void {
     if (this.def.role === 'tower') return;
     if (!force && this.path.length > 0 && this.repathTimer > 0) return;
+    this.pathGoal = { x: dest.x, z: dest.z };
     this.path = findPath(this, dest, env.boxes, env.doors, env.bounds, 'guard');
     this.pathIdx = 0;
-    this.repathTimer = 1.4;
+    this.repathTimer = 1.25;
+    this.stuckTimer = 0;
+    this.stuckAnchor = { x: this.x, z: this.z };
   }
 
   public computePlayerSightRate(player: PlayerPerception, env: GuardEnv): number {
@@ -241,7 +248,7 @@ export class GuardSim {
     }
     const wp = this.path[this.pathIdx];
     const d = dist2(this, wp);
-    if (d < 0.45) {
+    if (d < 0.52) {
       this.pathIdx++;
       if (this.pathIdx >= this.path.length) {
         this.speed = 0;
@@ -252,10 +259,28 @@ export class GuardSim {
     const yaw = yawToRad(this, tgt);
     this.turnToward(yaw, 8.5, dt);
     this.speed = moveSpeed;
-    const p = { x: this.x + Math.sin(yaw) * moveSpeed * dt, z: this.z + Math.cos(yaw) * moveSpeed * dt };
-    resolveCircleBoxes(p, 0.32, env.boxes, env.bounds, this.y);
+
+    const p: V2 = { x: this.x, z: this.z };
+    const res = stepWithWallSlide(p, tgt, moveSpeed, dt, 0.32, env.boxes, env.bounds, this.y);
     this.x = p.x;
     this.z = p.z;
+
+    // Automatic stuck detection & corner-escape repathing
+    this.stuckTimer += dt;
+    if (this.stuckTimer >= 0.45) {
+      const net = dist2(this, this.stuckAnchor);
+      this.stuckAnchor = { x: this.x, z: this.z };
+      this.stuckTimer = 0;
+      if (net < 0.16 || res.blocked) {
+        if (this.pathIdx + 1 < this.path.length && dist2(this, this.path[this.pathIdx]) < 1.35) {
+          this.pathIdx++;
+        } else if (this.pathGoal) {
+          this.path = findPath(this, this.pathGoal, env.boxes, env.doors, env.bounds, 'guard');
+          this.pathIdx = 0;
+          this.repathTimer = 0.8;
+        }
+      }
+    }
     return false;
   }
 
